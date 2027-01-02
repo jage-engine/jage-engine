@@ -62,6 +62,9 @@
 #include "jage/ui/text_layout.hpp"
 #include "jage/ui/glyph_sets.hpp"
 #include "jage/ui/world.hpp"
+#include "jage/ui/panel_renderer.hpp"
+#include "jage/physics/physics.hpp"
+#include "jage/scene/transform.hpp"
 
 namespace jage::scripting::bindings::ui_faults {
 namespace {
@@ -896,6 +899,9 @@ struct Doc {
         return repaint;
     }
     float width = 0, height = 0;  // explicit size, 0: from the target or the screen
+    std::uint64_t surface = 0;
+    ecs::Entity panel_entity{};
+    bool panel_input = false, panel_visible = false, laid_out = false;
     bool passive = false;
     bool measured = false, custom_insets = false, covered = false;
     float last_x = kNoPointer, last_y = kNoPointer;  // where the pointer was last placed, in the layout
@@ -947,6 +953,14 @@ struct ProjectFaceRead {
     std::atomic<bool> done{false};
 };
 
+struct PanelHost {
+    std::unique_ptr<ui::PanelView> view, secondary;
+    std::unique_ptr<ecs::Query> cameras;
+    renderer::ExtractedCamera camera;
+    std::uint32_t width = 0, height = 0;
+    bool active = false;
+};
+
 struct LabelHost {
     std::uint64_t id = 0;
     std::unique_ptr<ecs::Query> query, camera;
@@ -963,6 +977,9 @@ struct State {
     std::unordered_map<const ui::Element*, Doc*> roots;
     std::unordered_map<const ui::Document*, Doc*> panels;
     std::map<std::uint64_t, LabelHost> labels;
+    std::map<std::uint64_t, PanelHost> surfaces, previews;
+    std::uint64_t panel_world = 0, panel_focus = 0;
+    std::array<std::uint64_t, 16> hand{};
     std::uint64_t label_world = 0;
     ui::LabelOptions label_options;
     std::uint64_t next_doc = 1;
@@ -1369,6 +1386,7 @@ float panel_scale(const JageUiPanel& p, float target_w, float target_h) {
 // The target the panel draws into: its texture, else the screen; headless, the reference size or 1920 x 1080.
 void target_size(const Doc& d, float& w, float& h) {
     JageTextureInfo info{};
+    if (d.surface) { w = d.width; h = d.height; return; }
     if (d.panel.target_texture != 0 && api().texture_info(d.panel.target_texture, &info) != 0) { w = static_cast<float>(info.width); h = static_cast<float>(info.height); return; }
     if (host().width != 0 && host().height != 0) { w = static_cast<float>(host().width); h = static_cast<float>(host().height); return; }
     w = d.panel.reference_width > 0 ? d.panel.reference_width : 1920.0f;
@@ -1377,7 +1395,7 @@ void target_size(const Doc& d, float& w, float& h) {
 
 void refresh_insets(Doc& d) {
     if (d.custom_insets) return;
-    if (d.panel.target_texture != 0) { d.doc->set_safe_insets({}); return; }
+    if (d.surface || d.panel.target_texture != 0) { d.doc->set_safe_insets({}); return; }
     const auto area = host().geometry ? host().safe_area : platform::safe_area_insets(host().window);
     float w = 0, h = 0;
     target_size(d, w, h);
@@ -1408,12 +1426,18 @@ void ensure_measure(Doc& d) {
     d.doc->set_caret_locator(d.painter->caret_locator());
 }
 
-bool screen(const Doc* d) { return d != nullptr && d->panel.target_texture == 0; }
+bool screen(const Doc* d) { return d != nullptr && !d->surface && d->panel.target_texture == 0; }
 
 bool visible_screen(const Doc* d) {
     if (!screen(d) || d->passive) return false;
     const auto& root = d->doc->root().style();
     return root.display != ui::Display::None && root.visibility != ui::Visibility::Hidden;
+}
+
+bool panel_input(const Doc* d) {
+    if (!d || !d->panel_input || d->surface != state().panel_world) return false;
+    const auto& style = d->doc->root().style();
+    return style.display != ui::Display::None && style.visibility != ui::Visibility::Hidden;
 }
 
 bool input_screen(const Doc* d) {
@@ -1430,7 +1454,7 @@ void focus_cues(bool visible) {
     State& s = state();
     if (s.focus_visible == visible) return;
     s.focus_visible = visible;
-    for (const auto& [id, d] : s.docs) if (screen(d.get())) d->doc->set_focus_visible(visible);
+    for (const auto& [id, d] : s.docs) if (screen(d.get()) || panel_input(d.get())) d->doc->set_focus_visible(visible);
 }
 
 // A direct touch's UI pointer id is its finger id plus one; the mouse is pointer 0.
@@ -1440,9 +1464,29 @@ bool touch_pointer(const platform::Event& e, std::uint32_t& pointer) {
     return true;
 }
 
+bool panel_point(float x, float y, ui::WorldPanelHit& hit, const Doc* captured = nullptr) {
+    auto& s = state();
+    if (!s.panel_world) return false;
+    auto& h = s.surfaces.at(s.panel_world);
+    if (!h.camera.valid || !h.width || !h.height) return false;
+    const schema::Vec2 point{x * pointer_scale(), y * pointer_scale()};
+    const auto& c = h.camera;
+    const auto ray = renderer::screen_point_to_ray(c.camera, c.world, h.width, h.height, point);
+    if (captured) {
+        const auto* panel = h.view->find(captured->panel_entity);
+        return panel && ui::project_on_world_panel(*panel, ray, hit);
+    }
+    const auto v = renderer::screen_to_viewport_point(c.camera, h.width, h.height, {point.x, point.y, 0});
+    auto* world = ui_presented();
+    return world && world->id() == s.panel_world && v.x >= 0 && v.y >= 0 && v.x <= 1 && v.y <= 1 &&
+           ui::pick_world_panel(*world, h.view->surfaces(), ray, 0, hit);
+}
+
 // The screen panel a pointer at window point x, y goes to: a capture first, then the front one with an element under it other than its root; null: none.
 Doc* pointer_taker(float x, float y, std::uint32_t pointer, bool press = false) {
     State& s = state();
+    if (!press && s.panel_world) for (const auto& o : s.owners)
+        if (o.pointer == pointer && o.held && !o.ending && !o.cancelled && panel_input(doc(o.doc))) return doc(o.doc);
     for (auto it = s.order.rbegin(); it != s.order.rend(); ++it) {
         Doc* candidate = doc(*it);
         // a new press is held by an explicit capture only: a pressed element belongs to the contact before it
@@ -1459,12 +1503,15 @@ Doc* pointer_taker(float x, float y, std::uint32_t pointer, bool press = false) 
         const ui::Element* hit = ui::pick(candidate->doc->root(), x * scale, y * scale);
         if (candidate->doc->modal() || (hit != nullptr && hit != &candidate->doc->root())) return candidate;
     }
+    ui::WorldPanelHit hit;
+    if (panel_point(x, y, hit))
+        for (auto& [id, d] : s.docs) if (panel_input(d.get()) && d->panel_entity == hit.entity) return d.get();
     return nullptr;
 }
 
 bool takes_pointer(const Doc& document, float x, float y, std::uint32_t pointer) {
     const Doc* taker = pointer_taker(x, y, pointer);
-    return taker == nullptr || taker == &document;
+    return taker == &document || (!taker && !document.surface);
 }
 
 Doc* keyboard_taker() {
@@ -1475,8 +1522,9 @@ Doc* keyboard_taker() {
         if (!visible_screen(candidate)) continue;
         if (top == nullptr) top = candidate;
         if (candidate->doc->focused() != nullptr) return candidate;
-        if (candidate->doc->modal()) break;
+        if (candidate->doc->modal()) return top;
     }
+    if (auto* focused = doc(s.panel_focus); panel_input(focused)) return focused;
     return top;
 }
 
@@ -1486,9 +1534,10 @@ bool takes_keyboard(const Doc& document) {
 
 void blur_other_screen_documents(std::uint64_t keep_id) {
     State& s = state();
+    s.panel_focus = doc(keep_id) && doc(keep_id)->surface ? keep_id : 0;
     for (const std::uint64_t id : s.frame_order) {
         if (id == keep_id) continue;
-        if (Doc* other = doc(id); input_screen(other) && other->doc->focused() != nullptr)
+        if (Doc* other = doc(id); (input_screen(other) || panel_input(other)) && other->doc->focused() != nullptr)
             other->doc->focus(nullptr);
     }
 }
@@ -1558,7 +1607,7 @@ std::uint64_t claim_of(std::size_t event) {
     return kEveryDocument;
 }
 
-bool holds(std::uint64_t document) { return document != kEveryDocument && screen(doc(document)); }
+bool holds(std::uint64_t document) { return document != kEveryDocument && (screen(doc(document)) || panel_input(doc(document))); }
 
 constexpr platform::MouseButton kButtons[] = {platform::MouseButton::Left, platform::MouseButton::Right, platform::MouseButton::Middle, platform::MouseButton::Button4, platform::MouseButton::Button5};
 
@@ -1575,6 +1624,14 @@ void send_touch(Doc& d, const platform::Event& e, std::uint32_t pointer, bool se
     const float to_panel = pointer_scale() / panel_scale(d.panel, w, h);
     ui::PointerEvent touch;
     touch.x = e.x * to_panel; touch.y = e.y * to_panel;
+    if (d.surface) {
+        ui::WorldPanelHit hit;
+        if (e.type == platform::EventType::TouchCancelled || !panel_point(e.x, e.y, hit, &d)) {
+            d.doc->pointer_cancel(pointer);
+            return;
+        }
+        touch.x = hit.x; touch.y = hit.y;
+    }
     touch.pointer_id = pointer;
     touch.touch = true;
     touch.button = ui::PointerButton::Left;
@@ -1622,6 +1679,7 @@ void route_touch(const platform::Event& e, std::size_t index) {
     const auto keep = [&e](Owner& o) { o.barrel = e.barrel; o.upper = e.upper; o.turn = e.turn; };
     if (e.type == platform::EventType::TouchBegan) {
         target = claim_of(index);
+        if (target == kEveryDocument && state().panel_focus) blur_other_screen_documents(0);
         hold(pointer, target, e.x, e.y, e.pressure, e.radius, e.tilt_x, e.tilt_y, e.pointer_kind, e.eraser);
         if (Owner* const o = owner(pointer)) keep(*o);
     } else if (Owner* o = owner(pointer)) {
@@ -1645,7 +1703,7 @@ void route_touch(const platform::Event& e, std::size_t index) {
     } else return;
     if (e.type == platform::EventType::TouchEnded || e.type == platform::EventType::TouchCancelled) let_go(pointer);
     const bool unclaimed_end = target == kEveryDocument && (e.type == platform::EventType::TouchEnded || e.type == platform::EventType::TouchCancelled);
-    if (e.type != platform::EventType::TouchBegan && !unclaimed_end)
+    if (e.type != platform::EventType::TouchBegan && !unclaimed_end && !panel_input(doc(target)))
         for (auto it = s.order.rbegin(); it != s.order.rend(); ++it) {
             const Doc* candidate = doc(*it);
             if (!visible_screen(candidate)) continue;
@@ -1653,9 +1711,9 @@ void route_touch(const platform::Event& e, std::size_t index) {
             if (candidate->doc->modal()) break;
         }
     if (target != kEveryDocument) {
-        if (!input_screen(doc(target))) return;
+        if (!input_screen(doc(target)) && !panel_input(doc(target))) return;
         if (e.type == platform::EventType::TouchBegan) blur_other_screen_documents(target);
-        if (Doc* d = doc(target); input_screen(d)) send_touch(*d, e, pointer, settle, settle_meta);
+        if (Doc* d = doc(target); input_screen(d) || panel_input(d)) send_touch(*d, e, pointer, settle, settle_meta);
         return;
     }
     if (e.type == platform::EventType::TouchMoved) return;
@@ -1672,10 +1730,16 @@ void route_window_event(Doc& d, const platform::Event& e, std::string_view typed
     ui::PointerEvent pe;
     // the pointer goes where an event says it is, a press and a release included: no move has to come before them
     const auto place = [&](float x, float y, std::uint32_t pointer_id = 0, bool hover_attrs = false, float move_pressure = 0.0f) {
-        if (!takes_pointer(d, x, y, pointer_id)) { d.doc->pointer_leave(); return; }
+        if (!takes_pointer(d, x, y, pointer_id)) { d.last_x = d.last_y = kPointerAway; d.doc->pointer_leave(); return; }
         pe.pointer_id = pointer_id;
         pe.x = x * to_panel;
         pe.y = y * to_panel;
+        if (d.surface) {
+            ui::WorldPanelHit hit;
+            if (!panel_point(x, y, hit, &d)) { d.doc->pointer_cancel(pointer_id); return; }
+            pe.x = hit.x;
+            pe.y = hit.y;
+        }
         pe.shift = e.mods.shift;
         pe.ctrl = e.mods.control;
         pe.alt = e.mods.alt;
@@ -1828,6 +1892,8 @@ void route_navigation(float dt, bool lost) {
     }
 }
 
+void cancel_panel(Doc& d);
+
 // The frame's window events in their order, each to the screen panels it reaches, then what the frame leaves.
 void route_input(float dt) {
     State& s = state();
@@ -1847,6 +1913,9 @@ void route_input(float dt) {
             d->doc->pointer_cancel();
         }
     }
+    if (blocked && s.panel_world) for (const auto id : s.frame_order) {
+        if (Doc* d = doc(id); panel_input(d)) cancel_panel(*d);
+    }
     const std::uint32_t window = host().window;
     const auto typed = platform::frame_text_copy();  // a frame with text types its characters, its character keys stay out
     const auto events = platform::frame_events();
@@ -1865,6 +1934,7 @@ void route_input(float dt) {
                 continue;
             case platform::EventType::WindowBlur:
                 lost = true;
+                s.hand = {};
                 for (Owner& o : s.owners) o.held = false;
                 for (const auto& [id, d] : s.docs) d->doc->window_blur();  // screen and texture panels alike
                 break;
@@ -1880,17 +1950,20 @@ void route_input(float dt) {
                     const std::uint64_t taker_id = taker->id;
                     if (e.button == platform::MouseButton::Left || e.button == platform::MouseButton::Right || e.button == platform::MouseButton::Middle)
                         blur_other_screen_documents(taker_id);
-                    if (Doc* d = doc(taker_id); input_screen(d)) route_window_event(*d, e, typed);
+                    if (Doc* d = doc(taker_id); input_screen(d) || panel_input(d)) route_window_event(*d, e, typed);
                 } else {
+                    if (s.panel_focus) blur_other_screen_documents(0);
                     for (const std::uint64_t id : s.frame_order) if (Doc* d = doc(id); input_screen(d)) route_window_event(*d, e, typed);
                 }
                 continue;
             }
             case platform::EventType::MouseUp: {
                 if ((gate & JAGE_INPUT_GATE_MOUSE_BUTTONS) != 0) continue;
-                if (e.button == platform::MouseButton::Left) let_go(0);
+                const auto* held = owner(0);
+                if (held && held->cancelled) { let_go(0); continue; }
                 if (Doc* taker = pointer_taker(e.x, e.y, 0); taker != nullptr) route_window_event(*taker, e, typed);
                 else for (const std::uint64_t id : s.frame_order) if (Doc* d = doc(id); input_screen(d)) route_window_event(*d, e, typed);
+                if (e.button == platform::MouseButton::Left) let_go(0);
                 continue;
             }
             case platform::EventType::MouseScroll: {
@@ -1908,7 +1981,9 @@ void route_input(float dt) {
                 continue;
             default: break;
         }
-        for (const std::uint64_t id : s.frame_order) if (Doc* d = doc(id); input_screen(d)) route_window_event(*d, e, typed);
+        for (const std::uint64_t id : s.frame_order)
+            if (Doc* d = doc(id); input_screen(d) || (panel_input(d) && (e.type == platform::EventType::MouseMove || e.type == platform::EventType::MouseLeave)))
+                route_window_event(*d, e, typed);
     }
     route_navigation(dt, lost);
     // a touch the system took away without an event (input suspended) is cancelled
@@ -1924,7 +1999,7 @@ void route_input(float dt) {
     if (!platform::mouse_down(platform::MouseButton::Left)) let_go(0);
     for (const std::uint64_t id : s.frame_order) {
         Doc* d = doc(id);
-        if (!input_screen(d)) continue;
+        if (!input_screen(d) && !panel_input(d)) continue;
         // a document that has not seen the pointer yet (a screen opened under a resting mouse) takes it where it stands
         if (float x = 0, y = 0; d->last_x == kNoPointer && !platform::cursor_captured(window) && viewed_position(window, x, y)) {
             platform::Event rest;
@@ -1983,6 +2058,11 @@ void doc_destroy(std::uint64_t id) {
     if (it == s.docs.end()) return;
     std::unique_ptr<Doc> d = std::move(it->second);
     s.docs.erase(it);
+    if (d->surface) {
+        for (auto& owner : s.owners) if (owner.doc == id) owner.cancelled = true;
+        for (auto& held : s.hand) if (held == id) held = 0;
+        if (s.panel_focus == id) s.panel_focus = 0;
+    }
     sort_documents();
     s.roots.erase(&d->doc->root());
     if (s.dispatching > 0) {
@@ -3033,7 +3113,7 @@ std::uint32_t ui_element_query_snapshot(std::uint64_t h, const char* selector, s
 
 }  // namespace
 
-void draw_targets();
+void draw_targets(const renderer::RenderSettings* scene = nullptr, std::uint64_t preview_world = 0);
 void sweep_images();
 void settle_fonts();
 void forget_settled_images();
@@ -3115,6 +3195,217 @@ void refresh_project_faces(State& s) {
 }
 
 namespace {
+std::mutex panel_mutex;
+std::map<renderer::Renderer*, std::unique_ptr<ui::PanelRenderer>> panel_sources;
+
+ui::PanelRenderer* panel_source(renderer::Renderer* renderer) {
+    std::lock_guard lock(panel_mutex);
+    const auto it = panel_sources.find(renderer);
+    return it != panel_sources.end() ? it->second.get() : nullptr;
+}
+
+PanelHost& panel_host(ecs::World& world, bool preview = false) {
+    auto& h = (preview ? state().previews : state().surfaces)[world.id()];
+    if (!h.view) {
+        keep_world(world);
+        h.view = std::make_unique<ui::PanelView>(world);
+        h.cameras = std::make_unique<ecs::Query>(world, ecs::QueryDesc{{ecs::type_id<renderer::Camera>()}, {}, {}, {}, false});
+    }
+    return h;
+}
+
+void cancel_panel(Doc& d) {
+    auto& s = state();
+    for (auto& owner : s.owners) if (owner.doc == d.id) owner.cancelled = true;
+    for (auto& held : s.hand) if (held == d.id) held = 0;
+    if (s.panel_focus == d.id) s.panel_focus = 0;
+    d.panel_input = false;
+    d.last_x = d.last_y = kNoPointer;
+    d.mouse_buttons = 0;
+    d.doc->pointer_cancel();
+    if (!d.closed) d.doc->focus(nullptr);
+}
+
+void size_panel(Doc& d, const ui::PanelSurface& surface, float scale, std::uint64_t image) {
+    const auto& c = surface.panel.clear;
+    JageUiPanel panel{};
+    panel.clear = 1;
+    panel.clear_r = c.r; panel.clear_g = c.g; panel.clear_b = c.b; panel.clear_a = c.a;
+    panel.scale = scale;
+    panel.target_texture = image;
+    d.width = static_cast<float>(surface.width);
+    d.height = static_cast<float>(surface.height);
+    if (d.doc->pixel_grid() != scale) {
+        d.doc->set_pixel_grid(scale);
+        if (d.painter) d.painter->set_pixel_grid(scale);
+        d.changed = true;
+    }
+    doc_set_panel(d.id, &panel);
+    ensure_measure(d);
+}
+
+bool prepare_panels(ecs::World& world, const renderer::RenderSettings& settings, bool scene) {
+    auto& s = state();
+    auto& h = panel_host(world, scene);
+    auto* source = panel_source(host().renderer);
+    if (!h.view->any() && !h.active && (scene || !s.panel_world)) {
+        if (source && !source->empty()) { gate(); source->start(0); }
+        return false;
+    }
+    JAGE_PROFILE_ZONE("ui.world.panels", "ui");
+    h.camera = renderer::Renderer::upcoming_camera(world, settings, *h.cameras);
+    h.view->gather_panels(h.camera);
+    h.width = scene || !host().width ? settings.width : host().width;
+    h.height = scene || !host().height ? settings.height : host().height;
+    if (!scene) s.panel_world = world.id();
+    if (source) {
+        gate();
+        source->start(world.id());
+    }
+    h.active = h.view->any();
+    s.frame_order.assign(s.order.begin(), s.order.end());
+    for (const auto id : s.frame_order) {
+        auto* d = doc(id);
+        if (!d || !d->surface || (scene && d->surface != world.id())) continue;
+        d->panel_visible = false;
+        if (d->surface != world.id() || !h.view->find(d->panel_entity)) {
+            if (!scene && d->panel_input) cancel_panel(*d);
+        }
+    }
+    const auto prepare = [&](const ui::PanelSurface& surface, bool primary) {
+        const auto id = ui_document_of_entity(world, surface.entity);
+        auto* d = doc(id);
+        if (!d || d->panel_visible) return;
+        const float scale = settings.world_panel_scale;
+        const auto image = source ? source->target(surface, scale) : 0;
+        size_panel(*d, surface, scale, image);
+        d->panel_visible = !source || image;
+        const bool active = primary && surface.panel.interactive && d->panel_visible;
+        if (!scene) {
+            if (!active && d->panel_input) {
+                cancel_panel(*d);
+                if (!doc(id)) return;
+            }
+            d->panel_input = active;
+        }
+        if (scene || !d->laid_out) {
+            (void)d->update(0);
+            d->laid_out = true;
+        }
+    };
+    for (const auto& surface : h.view->surfaces()) prepare(surface, true);
+    if (h.active && !scene) {
+        for (auto& chunk : h.cameras->chunks()) {
+            const auto cameras = chunk.get_read<renderer::Camera>();
+            for (std::uint32_t i = 0; i < chunk.count; ++i) {
+                if (!chunk.enabled(i) || chunk.entities()[i].id() == h.camera.entity) continue;
+                renderer::ExtractedCamera camera;
+                camera.camera = cameras[i];
+                camera.valid = true;
+                camera.world = scene::world_matrix(world, chunk.entities()[i]);
+                if (!h.secondary) h.secondary = std::make_unique<ui::PanelView>(world);
+                h.secondary->gather_panels(camera);
+                for (const auto& surface : h.secondary->surfaces()) prepare(surface, false);
+            }
+        }
+    }
+    if (source) source->finish();
+    if (!scene && !h.active) s.panel_world = 0;
+    return h.active;
+}
+
+renderer::Ray panel_ray(const float* ray) {
+    return {{ray[0], ray[1], ray[2]}, {ray[3], ray[4], ray[5]}};
+}
+
+PanelHost& ray_view(ecs::World& world) {
+    auto& h = panel_host(world);
+    if (state().panel_world != world.id()) {
+        h.camera = renderer::Renderer::upcoming_camera(world, render_settings_bound(), *h.cameras);
+        if (h.camera.valid && h.camera.entity && !render_settings_bound().view)
+            h.camera.world = scene::world_matrix(world, ecs::Entity::from_id(h.camera.entity));
+        h.view->gather_panels(h.camera, true);
+    }
+    return h;
+}
+
+std::uint64_t panel_raycast(JageWorld* w, const float* ray, float reach, float* values) {
+    if (!w || !ray || !values) return 0;
+    auto& world = world_of(w);
+    auto& h = ray_view(world);
+    ui::WorldPanelHit hit;
+    if (!ui::pick_world_panel(world, h.view->surfaces(), panel_ray(ray), reach, hit) && !hit.blocked) return 0;
+    values[0] = hit.distance; values[1] = hit.x; values[2] = hit.y;
+    values[3] = hit.point.x; values[4] = hit.point.y; values[5] = hit.point.z;
+    values[6] = hit.blocked ? 1.0f : 0.0f;
+    return hit.entity.id();
+}
+
+void panel_focus(JageWorld* w, std::uint64_t entity) {
+    if (!w) return;
+    auto& world = world_of(w);
+    auto& h = ray_view(world);
+    const auto* surface = h.view->find(ecs::Entity::from_id(entity));
+    if (!surface || !surface->panel.interactive) return;
+    const auto id = ui_document_of_entity(world, surface->entity);
+    blur_other_screen_documents(id);
+    if (auto* d = doc(id)) {
+        state().panel_focus = id;
+        if (!d->doc->focused()) d->doc->focus_next();
+    }
+}
+
+std::int32_t panel_pointer(JageWorld* w, const float* ray, std::uint32_t kind, std::uint32_t pointer, float wheel) {
+    if (!w || !ray || pointer < 16 || pointer >= 32 || !kind || kind > 5) return 0;
+    auto& world = world_of(w);
+    auto& h = ray_view(world);
+    auto& held = state().hand[pointer - 16];
+    const auto r = panel_ray(ray);
+    ui::WorldPanelHit hit;
+    Doc* d = doc(held);
+    if (kind == 5 || kind == 1 || (d && (d->surface != world.id() || !h.view->find(d->panel_entity)))) {
+        held = 0;
+        if (d) d->doc->pointer_cancel(pointer);
+        if (kind != 1) return d != nullptr;
+        d = nullptr;
+    }
+    if (d) {
+        if (!ui::project_on_world_panel(*h.view->find(d->panel_entity), r, hit)) {
+            held = 0;
+            d->doc->pointer_cancel(pointer);
+            return 1;
+        }
+    } else {
+        if (kind == 2 || !ui::pick_world_panel(world, h.view->surfaces(), r, 0, hit)) return 0;
+        d = doc(ui_document_of_entity(world, hit.entity));
+        if (!d) return 0;
+        if (!d->laid_out) {
+            size_panel(*d, *h.view->find(hit.entity), 1, 0);
+            (void)d->update(0);
+            d->laid_out = true;
+        }
+    }
+    ui::PointerEvent event;
+    event.pointer_id = pointer;
+    event.x = hit.x; event.y = hit.y;
+    event.button = ui::PointerButton::Left;
+    event.touch = true;
+    event.pointer_type = ui::PointerType::Touch;
+    event.pressure = kind == 1 || (kind == 3 && held) ? 1.0f : 0.0f;
+    switch (kind) {
+        case 1:
+            state().panel_focus = held = d->id;
+            blur_other_screen_documents(held);
+            if (auto* target = doc(held)) target->doc->pointer_down(event);
+            break;
+        case 2: held = 0; d->doc->pointer_up(event); break;
+        case 3: d->doc->pointer_move(event); break;
+        case 4: event.wheel_y = wheel * ui::kWheelUnitsPerNotch; d->doc->pointer_wheel(event); break;
+        default: return 0;
+    }
+    return 1;
+}
+
 LabelHost& labels(ecs::World& world) {
     auto& h = state().labels[world.id()];
     if (!h.query) {
@@ -3219,6 +3510,24 @@ void label_release(JageWorld* w, std::uint32_t id) { if (auto* l = existing(w)) 
 void label_settle(JageWorld* w) { if (auto* l = existing(w)) l->settle(); }
 }  // namespace
 
+void ui_mark_panel(std::uint64_t document, std::uint64_t world, ecs::Entity entity) {
+    if (auto* d = doc(document)) {
+        d->surface = world;
+        d->panel_entity = entity;
+    }
+}
+
+void ui_release_panels(ecs::World& world) {
+    auto& s = state();
+    s.previews.erase(world.id());
+    s.surfaces.erase(world.id());
+    if (world.id() == s.panel_world) {
+        s.panel_world = s.panel_focus = 0;
+        s.hand = {};
+        if (auto* source = panel_source(host().renderer)) source->start(0);
+    }
+}
+
 void ui_release_labels(ecs::World& world) {
     auto& all = state().labels;
     auto it = all.find(world.id());
@@ -3263,6 +3572,7 @@ void ui_frame(float dt) {
     relayout_arrived_images();
     forget_settled_images();
     update_labels(dt);
+    if (auto* shown = ui_presented()) prepare_panels(*shown, render_settings_bound(), false);
     claim_frame();
     s.frame_order.assign(s.order.begin(), s.order.end());
     for (const std::uint64_t id : s.frame_order) {
@@ -3272,7 +3582,7 @@ void ui_frame(float dt) {
     const Doc* typed_in = keyboard_taker();
     host().text_entry.store(typed_in != nullptr && typed_in->doc->captures_keyboard(), std::memory_order_relaxed);
     s.routed_frame = s.claimed_frame;
-    for (const std::uint64_t id : s.frame_order) if (Doc* d = doc(id)) { follow_project_localization(*d); (void)d->update(dt); }
+    for (const std::uint64_t id : s.frame_order) if (Doc* d = doc(id); d && (!d->surface || d->panel_visible)) { follow_project_localization(*d); (void)d->update(dt); }
     while (s.dispatching == 0 && !s.closed.empty()) {
         auto freed = std::move(s.closed);
         s.closed.clear();
@@ -3291,7 +3601,7 @@ void ui_layout_screen() {
     const std::vector<std::uint64_t> ids = state().order;
     for (const std::uint64_t id : ids) {
         Doc* d = doc(id);
-        if (d == nullptr || d->panel.target_texture != 0) continue;
+        if (!screen(d)) continue;
         ensure_measure(*d);
         layout_size(*d);
         (void)d->update(0.0f);
@@ -3783,7 +4093,7 @@ void record_panels(State& s, renderer::Renderer& renderer, bool mips) {
     for (Doc* d : s.target_docs) d->target_revision = s.targets_submitted ? renderer.drawable_texture_revision(d->panel.target_texture) : 0;
 }
 
-void draw_targets() {
+void draw_targets(const renderer::RenderSettings* scene, std::uint64_t preview_world) {
     State& s = state();
     s.targets_submitted = 0;
     if (s.panel_graph) s.panel_graph->rest();
@@ -3792,6 +4102,7 @@ void draw_targets() {
     auto& drawn = s.target_docs;
     drawn.clear();
     for (Doc* d : s.target_order) {
+        if (d->surface ? (!d->panel_visible || d->surface != (scene ? preview_world : s.panel_world)) : scene != nullptr) continue;
         const auto& root = d->doc->root().style();
         if (root.display == ui::Display::None || root.visibility == ui::Visibility::Hidden) {
             d->changed = true;
@@ -3802,7 +4113,7 @@ void draw_targets() {
     auto& panels = s.target_lists;
     if (drawn.empty() || !r->device().takes_work() || !ensure_hdr_canvas()) { panels.clear(); return; }
     if (r->has_staged_texture_ops()) render_apply_staged(*r);
-    const bool mips = render_settings_bound().world_panel_mips;
+    const bool mips = (scene ? *scene : render_settings_bound()).world_panel_mips;
     s.change_levels.clear();
     std::erase_if(drawn, [&](Doc* d) {
         const auto target = r->render_texture_target(d->panel.target_texture);
@@ -3875,7 +4186,7 @@ void ui_prepare_screen(std::uint32_t format) {
     for (const std::uint64_t id : s.order) {
         Doc* d = doc(id);
         if (d == nullptr) continue;
-        if (d->panel.target_texture != 0) continue;
+        if (!screen(d)) continue;
         if (s.screen_sizes.size() == s.screen.size()) s.screen.emplace_back();
         paint(*d, *s.canvas, s.screen[s.screen_sizes.size()]);
         s.texts_painted += d->painter->texts_painted();
@@ -4002,7 +4313,7 @@ void ui_cancel_mouse_pointers() {
     for (Owner& o : s.owners) if (o.pointer == 0) o.held = false;
     const std::vector<std::uint64_t> ids = s.order;
     for (const std::uint64_t id : ids) {
-        if (Doc* d = doc(id); screen(d)) {
+        if (Doc* d = doc(id); screen(d) || panel_input(d)) {
             d->doc->pointer_cancel(0);
             d->mouse_buttons = 0;
             d->last_x = d->last_y = kPointerAway;
@@ -4014,6 +4325,10 @@ void ui_reset() {
     State& s = state();
     s.released_reported.clear();
     s.warned_issues = std::make_shared<std::unordered_set<std::string>>();
+    s.previews.clear();
+    s.surfaces.clear();
+    s.panel_world = s.panel_focus = 0;
+    s.hand = {};
     s.labels.clear();
     s.label_world = 0;
     s.docs.clear();
@@ -4097,9 +4412,16 @@ void world_text_extension(renderer::Renderer& r, bool attach) {
         auto& source = sources[&r];
         source = ui::world_text_source(r, &world_fonts);
         r.add_procedural_source(source.get());
+        const std::lock_guard panel_lock(panel_mutex);
+        auto& panels = panel_sources[&r];
+        panels = ui::PanelRenderer::make(r);
+        r.add_procedural_source(panels.get());
     } else if (auto it = sources.find(&r); it != sources.end()) {
         r.remove_procedural_source(it->second.get());
         sources.erase(it);
+        const std::lock_guard panel_lock(panel_mutex);
+        r.remove_procedural_source(panel_sources.at(&r).get());
+        panel_sources.erase(&r);
     }
 }
 [[maybe_unused]] const bool world_text_registered = (renderer::register_renderer_extension(&world_text_extension), true);
@@ -4131,6 +4453,9 @@ void fill_ui(JageApi& t) {
     t.ui_label_keep = serialized<&label_keep>();
     t.ui_label_release = serialized<&label_release>();
     t.ui_label_settle = serialized<&label_settle>();
+    t.ui_panel_raycast = serialized<&panel_raycast>();
+    t.ui_panel_pointer = serialized<&panel_pointer>();
+    t.ui_panel_focus = serialized<&panel_focus>();
     t.ui_world_text_set = serialized<&world_text_set>();
     t.ui_world_text_measure = serialized<&world_text_measure>();
     ui::set_ui_sound_asset_resolver(&project_ui_sound);
@@ -4404,14 +4729,66 @@ std::size_t ui_element_handles() {
 }
 
 ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer) { return detail::world_fonts(renderer, true); }
-core::json::Value ui_world_stats(const ecs::World* world) {
+core::json::Value ui_world_pick(ecs::World& world, const renderer::ExtractedCamera& camera, std::uint32_t width, std::uint32_t height, schema::Vec2 point) {
+    const std::lock_guard lock(detail::services_mutex());
+    using core::json::Value;
+    ui::PanelView view(world);
+    view.gather_panels(camera);
+    physics::sync(world);
+    ui::WorldPanelHit hit;
+    const auto ray = renderer::screen_point_to_ray(camera.camera, camera.world, width, height, point);
+    const bool found = ui::pick_world_panel(world, view.surfaces(), ray, 0, hit);
+    std::string element;
+    if (found) {
+        if (auto* d = detail::doc(detail::ui_document_of_entity(world, hit.entity))) {
+            if (!d->laid_out) {
+                detail::size_panel(*d, *view.find(hit.entity), 1, 0);
+                (void)d->update(0);
+                d->laid_out = true;
+            }
+            if (auto* el = ui::pick(d->doc->root(), hit.x, hit.y)) element = el->name();
+        }
+    }
+    return Value(core::json::Object{{"hit", Value(found)}, {"blocked", Value(hit.blocked)}, {"entity", Value(std::to_string(hit.entity.id()))},
+                                    {"element", Value(element)}, {"x", Value(static_cast<double>(hit.x))}, {"y", Value(static_cast<double>(hit.y))},
+                                    {"distance", Value(static_cast<double>(hit.distance))}});
+}
+
+void ui_release_scene_canvases(rhi::Device& device) {
+    const std::lock_guard lock(detail::services_mutex());
+    if (detail::host().device != &device && detail::state().canvas_device == &device) detail::ui_release_device();
+}
+
+void ui_scene_panels(renderer::Renderer& renderer, ecs::World& world, const renderer::RenderSettings& settings) {
+    const std::lock_guard lock(detail::services_mutex());
+    auto& host = detail::host();
+    auto* previous = std::exchange(host.renderer, &renderer);
+    auto* device = std::exchange(host.device, &renderer.device());
+    if (detail::prepare_panels(world, settings, true)) detail::draw_targets(&settings, world.id());
+    host.device = device;
+    host.renderer = previous;
+}
+
+core::json::Value ui_world_stats(ecs::World* world) {
     const std::lock_guard lock(detail::services_mutex());
     const auto& all = detail::state().labels;
     auto it = world ? all.find(world->id()) : all.end();
     const auto s = it != all.end() && it->second.layer ? it->second.layer->stats() : ui::LabelLayer::Stats{};
     using core::json::Value;
     const auto count = [](std::uint32_t n) { return Value(static_cast<std::int64_t>(n)); };
-    return Value(core::json::Object{{"labels", count(s.labels)}, {"candidates", count(s.candidates)}, {"shown", count(s.shown)},
+    const auto* source = detail::panel_source(detail::host().renderer);
+    std::uint32_t texts = 0;
+    if (world) {
+        ecs::Query signs(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldText>()}, {}, {}, {}, false});
+        for (auto& chunk : signs.chunks()) {
+            const auto values = chunk.get_read<ui::WorldText>();
+            for (std::uint32_t i = 0; i < chunk.count; ++i) if (chunk.enabled(i) && values[i].enabled) ++texts;
+        }
+    }
+    const auto& views = world && detail::state().panel_world == world->id() ? detail::state().surfaces : detail::state().previews;
+    const auto panels = world ? views.find(world->id()) : views.end();
+    const auto visible = panels == views.end() ? 0u : static_cast<std::uint32_t>(panels->second.view->surfaces().size());
+    return Value(core::json::Object{{"texts", count(texts)}, {"panels", count(visible)}, {"panel_bytes", Value(static_cast<std::int64_t>(source ? source->bytes() : 0))}, {"labels", count(s.labels)}, {"candidates", count(s.candidates)}, {"shown", count(s.shown)},
                                     {"blocked", count(s.blocked)}, {"occluded", count(s.occluded)}, {"rays", count(s.rays)}, {"moved", count(s.moved)}});
 }
 

@@ -560,6 +560,38 @@ jage engine module install android
 
 If you keep the NDK in another place, set `ANDROID_NDK_ROOT` to its folder. The message of a failed build names the version it needs. Classes for encryption use Android's own library, so they work as on a computer.
 
+### Using a world panel
+
+A WorldPanel on a Transform shows the entity document. Fill it once, or look up a control in the authored markup. Keep the document while the component and entity live.
+
+```csharp
+var terminal = world.Create<Jage.Components.Transform, Jage.Components.WorldPanel>();
+world.Set(terminal, new Jage.Components.Transform { position = new Vec3(0, 1.5f, -2) });
+world.Set(terminal, new Jage.Components.WorldPanel());
+var panel = Jage.UI.WorldPanels.Document(world, terminal);
+var button = new Jage.UI.Button { Text = "Next camera" };
+button.Clicked += NextCamera;
+panel.Root.Add(button);
+```
+
+For a live monitor, keep the render texture for the life of the display. Put the panel on its own layer. Exclude that layer from the second camera and render once before showing the monitor. Here `feed` has a Camera and a Transform. Add the picture above the button.
+
+```csharp
+var picture = new Jage.Rendering.RenderTexture(1024, 432);
+Jage.Rendering.Cameras.SetTarget(world, feed, picture);
+if (Jage.Rendering.Cameras.Render(world, feed))
+{
+    var video = new Jage.UI.Image { Texture = picture };
+    video.Style.Width = 512;
+    video.Style.Height = 216;
+    panel.Root.Insert(0, video);
+}
+```
+
+Window pointers already work. For a controller, send Down, Move and Up on the same id with `WorldPanels.Pointer(world, ray, kind, 16)`. Cancel instead of Up when tracking ends. Wheel takes a number of notches as the final argument. `WorldPanels.Focus(world, terminal)` gives the panel navigation.
+
+`WorldPanels.Raycast(world, ray, 3, out var hit)` looks up to three metres away. A blocked ray returns false and sets `hit.Blocked`. X and Y are document points. See [Pointer rays](13-ui.md#pointer-rays).
+
 ## Engine reference
 
 See [Server authority and cheat protection](53-cheat-protection.md) for managed game checks and protection providers.
@@ -578,6 +610,8 @@ See [Server authority and cheat protection](53-cheat-protection.md) for managed 
 `JAGE_ABI_VOICE` appends the server's `net_voice_relay` and `net_voice_route`, the client's `voice_chat` and the owned UTF-8 snapshot `voice_devices` in rows 795 to 798 after `net_relay_route`. Free the snapshot with `memory_free`. Voice operations 0 through 6 start, stop, advance a frame, read speaking, read payload bytes, read concealed frames and configure input. The managed entry points are `NetWorlds.VoiceRelay`, `NetWorlds.VoiceRoute` and `Jage.Audio.VoiceChat` (chapter 30).
 
 ## The C ABI
+
+The three rows of `JAGE_ABI_WORLD_PANELS` follow `sky_daylight`, rows 998 to 1000. The prefix hash at 1000 is `0x968c93b3911b7918`. A ray is six floats, origin then direction. The caller supplies space for seven result floats. The entity document uses the existing ui_document_of_entity row. Edit Mode systems cannot drive the player's panel input.
 
 The ten rows of `JAGE_ABI_WORLD_LABELS` follow `render_refresh_lighting` (rows 986 to 995,
 `abi_prefix_hash(995)` `0x3e5347e1d82bc63b`). The caller owns the buffers for the placement and flags.
@@ -713,6 +747,7 @@ The generator reads the attribute from the game's assembly and every assembly it
 - Appended: `JAGE_ABI_LIGHTING`, row 985, `abi_prefix_hash(985)` `0x5416ab72d5fa26d7`: `render_refresh_lighting` says that the light changed at once, in a world box of six doubles or everywhere, C# `Application.RefreshLighting` (chapter 15, "The light changes at once"). Without a renderer it does nothing. Edit Mode allows it.
 - Appended: `JAGE_ABI_PEN_TABLET`, row 996, `abi_prefix_hash(996)` `0x2a3d471296faaf03`: `input_tablet_snapshot(tablet, text)` gives the key and the name of `JagePenState.tablet` as one owned text with a line end between them, C# `Pen.Tablet` ("Touch and pen input in game code" below). Edit Mode permits it.
 - `JAGE_ABI_DAYLIGHT` appends row 997 after `input_tablet_snapshot`, with `abi_prefix_hash(997)` equal to `0xe9908bde8b8da56c`. The read-only `sky_daylight` query writes sunrise, sunset and noon height to three floats. Its return is 0 without a Sky, 1 for two crossings, 2 for polar day and 3 for polar night (chapter 38).
+- `JAGE_ABI_WORLD_PANELS` appends `ui_panel_raycast`, `ui_panel_pointer` and `ui_panel_focus` in rows 998 to 1000, with `abi_prefix_hash(1000)` equal to `0x968c93b3911b7918` (section "Using a world panel").
 
 ### Player reporting
 

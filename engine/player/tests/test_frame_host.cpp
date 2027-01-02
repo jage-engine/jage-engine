@@ -50,6 +50,8 @@
 #include "jage/scene/synthetic.hpp"
 #include "jage/streaming/client_package.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "jage/ui/document.hpp"
+#include "jage/ui/world.hpp"
 #include "jage/terrain/render.hpp"
 #include "jage/renderer/streamed_assets.hpp"
 #include "jage/scripting/bindings.hpp"
@@ -57,6 +59,7 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/backend.hpp"
+#include "jage/platform/pointer.hpp"
 #include "jage/platform/termination.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
@@ -93,6 +96,8 @@
 #include "jage/test/timing.hpp"
 #include "jage/text/unicode.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "jage/ui/document.hpp"
+#include "jage/ui/world.hpp"
 #include "jage/vfx/graph_tools.hpp"
 #include "jage/vfx/particle_graph.hpp"
 #include "jage/vfx/vfx.hpp"
@@ -2166,6 +2171,120 @@ JAGE_TEST(frame_host, recording_with_a_capture_rate_refuses_real_time_sound) {
         jage::scripting::api().sim_set_capture_framerate(sim, 50);
         JAGE_CHECK(game.frame() && !cap::recording() && times.size() == 1);
     });
+}
+
+JAGE_TEST(world_panel, a_world_panel_claims_contacts_after_the_hud_and_cancels_when_it_goes) {
+    using namespace jage;
+    namespace b = scripting::bindings;
+    namespace p = platform;
+    using E = platform::EventType;
+    const ClockGuard clocks;
+    jobs::ScopedStart jobs;
+    ecs::World world;
+    sim::Simulation sim(world, 60);
+    auto options = offscreen_options();
+    options.width = 320; options.height = 180;
+    pl::Host host(options);
+    if (!attach_offscreen(host, world, sim)) return;
+    b::bind_window(0, 320, 180, 1);
+    p::suspend_input(false);
+    b::set_input_closed(false);
+    const auto camera = world.create<scene::Transform, renderer::Camera>();
+    world.get<renderer::Camera>(camera)->orthographic = true;
+    world.get<renderer::Camera>(camera)->ortho_size = 0.9f;
+    const auto panel = world.create<scene::Transform, ui::WorldPanel>();
+    world.get<scene::Transform>(panel)->position = {0, 0, -2};
+    auto& surface = *world.get<ui::WorldPanel>(panel);
+    surface.size = {2, 1};
+    surface.pixels_per_metre = 100;
+    (void)scene::compose_scheduled(world);
+    const auto id = b::ui_document_of(world, panel);
+    const auto& api = scripting::api();
+    const std::string markup = R"(<UI>
+        <Button name="go" text="Go" style="position: absolute; left: 0; top: 0; width: 96px; height: 44px"/>
+        <Slider name="drag" low="0" high="10" style="position: absolute; left: 0; top: 56px; width: 98px; height: 32px"/>
+        <ScrollView name="list" style="position: absolute; left: 100px; top: 0; width: 100px; height: 100px">
+            <Label text="Station" style="height: 300px; flex-shrink: 0"/>
+        </ScrollView>
+    </UI>)";
+    JAGE_CHECK(id != 0 && api.ui_document_load(id, markup.data(), static_cast<std::uint32_t>(markup.size())));
+    auto* doc = b::ui_document(id);
+    if (!doc || !doc->find("go") || !doc->find("drag") || !doc->find("list")) { JAGE_CHECK(false); return; }
+    int clicks = 0;
+    doc->find("go")->on_click = [&](ui::Element&) { ++clicks; };
+    const auto send = [&](E type, float x, float y) {
+        p::Event event;
+        event.type = type; event.x = x; event.y = y;
+        event.touch = 2;
+        event.button = p::MouseButton::Left;
+        p::backend::queue_event(event);
+    };
+    const auto step = [&] {
+        std::vector<p::Event> events;
+        (void)p::poll_events(events);
+        b::frame(1.0f / 60);
+    };
+    step();
+    JAGE_CHECK(doc->width() == 200 && doc->height() == 100 && b::ui_targets_submitted() != 0);
+    for (int i = 0; i < 600; ++i) {
+        b::frame(1.0f / 60);
+        if (b::ui_targets_submitted()) { JAGE_CHECK(false); break; }
+    }
+    const float ray[] = {-0.7f, 0.3f, 0, 0, 0, -1};
+    float hit[7]{};
+    const auto picked = api.ui_panel_raycast(scripting::handle(world), ray, 5, hit);
+    JAGE_CHECK(picked == panel.id() && hit[0] == 2);
+    send(E::MouseDown, 90, 60);
+    step();
+    JAGE_CHECK(b::detail::ui_holds_contact(p::kMousePointer));
+    send(E::MouseUp, 90, 60);
+    step();
+    JAGE_CHECK(clicks == 1 && doc->focused() == doc->find("go"));
+    send(E::TouchBegan, 90, 60);
+    step();
+    JAGE_CHECK(b::detail::ui_holds_contact(2));
+    send(E::TouchEnded, 90, 60);
+    step();
+    JAGE_CHECK(clicks == 2 && b::detail::ui_holds_contact(2));
+    send(E::TouchBegan, 90, 60);
+    send(E::TouchCancelled, 90, 60);
+    step();
+    JAGE_CHECK(clicks == 2);
+    send(E::TouchBegan, 73, 112);
+    send(E::TouchMoved, 304, 112);
+    send(E::TouchEnded, 304, 112);
+    step();
+    JAGE_CHECK(doc->find("drag")->value() > 9);
+    send(E::MouseMove, 195, 91);
+    send(E::MouseScroll, 0, -1);
+    step();
+    JAGE_CHECK(doc->find("list")->box().scroll_y > 0);
+    const auto hud = api.ui_document_create(320, 180);
+    const std::string button = R"(<UI><Button name="top" style="width: 320px; height: 180px"/></UI>)";
+    JAGE_CHECK(api.ui_document_load(hud, button.data(), static_cast<std::uint32_t>(button.size())));
+    int front = 0;
+    b::ui_document(hud)->find("top")->on_click = [&](ui::Element&) { ++front; };
+    step();
+    send(E::MouseDown, 90, 60);
+    send(E::MouseUp, 90, 60);
+    step();
+    JAGE_CHECK(front == 1 && clicks == 2 && !doc->focused());
+    api.ui_document_destroy(hud);
+    send(E::TouchBegan, 90, 60);
+    step();
+    world.get<ui::WorldPanel>(panel)->enabled = false;
+    step();
+    JAGE_CHECK(!doc->captured(3) && !doc->focused());
+    world.get<ui::WorldPanel>(panel)->enabled = true;
+    send(E::TouchEnded, 90, 60);
+    step();
+    JAGE_CHECK(clicks == 2);
+    send(E::MouseDown, 90, 60);
+    step();
+    world.destroy(panel);
+    send(E::MouseUp, 90, 60);
+    step();
+    JAGE_CHECK(!b::ui_document(id) && clicks == 2);
 }
 
 JAGE_TEST(frame_host, play_in_the_editor_copies_every_glyph_of_a_frame_before_its_text_draws) {

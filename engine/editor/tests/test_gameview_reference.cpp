@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/audio/audio.hpp"
 #include "jage/core/frame_thread.hpp"
@@ -270,6 +271,56 @@ JAGE_TEST(gameview_reference, a_sign_created_at_the_focus_shows_before_play_and_
     JAGE_CHECK(player_shot(root, pass, without) && without.rgba.size() == player.rgba.size() && without.rgba != player.rgba);
 }
 
+
+JAGE_TEST(gameview_reference, a_monitor_in_edit_mode_and_the_command_line_share_the_authored_button) {
+    if (!jage::test::require_native_backend("a world panel in the Scene view")) return;
+    const jage::test::TempDir dir("monitor", false);
+    const std::string root = p::join(dir.path(), "project"), output = p::join(dir.path(), "screen.png");
+    std::string error, id;
+    JAGE_CHECK(jage::scene::Project::create(root, "town", error));
+    JAGE_CHECK(p::create_directories(p::join(root, "assets")));
+    JAGE_CHECK(p::write_text(p::join(root, "assets/monitor.xml"), R"(<UI><Button name="feed" text="Live" style="width: 100%; height: 100%; background-color: #1ea873"/></UI>)"));
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        auto app = std::make_unique<ed::EditorApp>(s, true);
+        bool ok = app->init(error) && app->open_project(root, error) && (s.active() || s.open_scene("main", error));
+        if (ok) { app->set_size(1280, 800); ok = s.run("window.show", obj({{"panel", j::Value("viewport")}})).ok && app->frame(0.016f); }
+        ok = ok && s.run("asset.scan").ok;
+        const auto asset = ok ? s.assets()->find_path("monitor.xml") : nullptr;
+        s.camera.focus = 2.0f;
+        s.camera.pitch = 0;
+        ok = ok && asset && s.run("object.create", obj({{"kind", j::Value("camera")}, {"name", j::Value("Station")}})).ok;
+        ok = ok && s.run("object.create", obj({{"kind", j::Value("panel")}})).ok;
+        id = s.primary().str();
+        ok = ok && s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("WorldPanel")}, {"field", j::Value("markup")}, {"value", j::Value(asset->id.str())}})).ok;
+        auto& view = ed::scene_view(s);
+        ok = ok && s.run("scene.save").ok && app->frame(0.016f) && view.render_now(error);
+        JAGE_CHECK(ok && !s.playing() && view.renderer() && view.renderer()->procedural_draws() > 0);
+        if (ok) {
+            const auto pick = s.run("ui.world.pick", obj({{"x", j::Value(static_cast<double>(view.width()) / 2)}, {"y", j::Value(static_cast<double>(view.height()) / 2)}}));
+            std::printf("    Scene view %s\n", pick.ok ? j::write_line(pick.value).c_str() : pick.error.c_str());
+            JAGE_CHECK(pick.ok && pick.value.find("id") && pick.value.find("id")->as_string() == id && pick.value.find("element")->as_string() == "feed");
+        } else std::printf("    Monitor setup failed: %s\n", error.c_str());
+        app.reset();
+        s.shutdown();
+        if (!ok) return;
+    }
+    const std::string_view args[] = {"ui", "world", "pick", root, "main", "--camera", "Station", "--size", "640x360", "--at", "320,180", "--json"};
+    p::ProcessResult result;
+    const bool picked = jage::test::run_process(JAGE_CLI_BINARY, args, result);
+    std::printf("    Command line %s\n", result.stdout_text.c_str());
+    JAGE_CHECK(picked && result.stdout_text.contains(id) && result.stdout_text.contains("\"element\":\"feed\""));
+    const std::string_view render[] = {"ui", "world", "render", root, "main", "--camera", "Station", "--size", "640x360", "--out", output};
+    Shot shot;
+    const bool drawn = jage::test::run_process(JAGE_CLI_BINARY, render, result);
+    std::printf("    Monitor %s\n", result.stdout_text.c_str());
+    JAGE_CHECK(drawn && read_png(output, shot) && shot.width == 640 && shot.height == 360);
+    if (shot.rgba.size() == 640 * 360 * 4) {
+        const auto at = (180 * 640 + 300) * 4;
+        JAGE_CHECK(shot.rgba[at + 1] > shot.rgba[at]);
+    }
+}
 
 JAGE_TEST(gameview_reference, a_name_plate_shows_in_the_scene_view_game_view_and_player_without_play_code) {
     if (!jage::test::require_native_backend("a world label in the Scene view")) return;

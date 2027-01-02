@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "jage/scripting/scripting.hpp"
 #include "jage/scripting/text_output.hpp"
 #include "jage/ui/components.hpp"
+#include "jage/ui/world_panels.hpp"
 #include "jage/ui/document.hpp"
 #include "jage/ui/panel_settings.hpp"
 
@@ -63,6 +65,7 @@ struct Entry {
     ecs::Entity entity;
     std::uint64_t doc = 0;  // 0 while its markup does not resolve
     UiDocument applied{};
+    bool surface = false, missing = false, invalid_size = false;
     std::string markup;  // the markup's path below assets
     std::uint32_t issues = 0;
     std::uint64_t seen = 0;
@@ -85,7 +88,7 @@ struct Entry {
 
 struct WorldQuery {
     const ecs::World* world = nullptr;
-    std::unique_ptr<ecs::Query> query;
+    std::unique_ptr<ecs::Query> query, surfaces;
 };
 
 struct LookJob;
@@ -94,11 +97,13 @@ struct Registry {
     std::map<Key, Entry> entries;
     std::map<Key, std::uint64_t> refused;  // the markup id whose refusal was reported for an entity
     std::unordered_map<std::uint64_t, WorldQuery> queries;
+    std::unordered_set<std::uint64_t> panel_errors;
     struct Font { std::uint32_t face = 0, users = 0; };
     std::map<std::pair<std::string, std::uint64_t>, Font> fonts;  // by family and font asset: the face and the documents that use it
     std::uint64_t sync = 0;
     std::uint64_t serial = 0;          // moves when a scene document is made, loads its markup or ends
     std::uint64_t presented = 0;       // the world id the last sync presented
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> sequences;
     std::vector<std::pair<ecs::Entity, UiDocument>> wanted;  // the sync's scratch
     core::Nanoseconds next_look = 0;
     std::uint64_t reloads = 0;  // hot reloads that changed a document or the project's terms
@@ -413,11 +418,23 @@ void fail(Entry& e, const ecs::World& w, const UiDocument& c) {
     core::emit(core::Severity::Warning, "ui", "UiDocument of " + entity_label(w, e.entity) + ": markup " + hex(c.markup.id) + " does not resolve");
 }
 
+void panel_error(Entry& e, const ecs::World& w, std::uint64_t asset, std::string_view field, std::size_t before) {
+    e.missing = true;
+    e.stamp = asset_stamp();
+    if (!registry().panel_errors.insert(asset).second) return;
+    std::string why = "the asset does not resolve";
+    const auto* d = ui_document_by_id(e.doc);
+    if (d && d->issues().size() > before) why = d->issues()[before].message;
+    core::emit(core::Severity::Error, "ui-world", "WorldPanel of " + entity_label(w, e.entity) + ": fix " + std::string(field) + " " + hex(asset) + ": " + why);
+}
+
 // panel and theme first, then the markup with the sheets it names, then the component's own stylesheet, which so wins
 bool make(Entry& e, const ecs::World& w, const UiDocument& c) {
     const JageApi& a = api();
     std::string text;
-    if (!asset_text(c.markup.id, text)) { fail(e, w, c); return false; }
+    const bool resolved = asset_text(c.markup.id, text);
+    if (!resolved && !e.surface) { fail(e, w, c); return false; }
+    e.missing = false;
     drop(e);
     registry().refused.erase({w.id(), e.entity.id()});
     e.doc = a.ui_document_create(0, 0);
@@ -425,16 +442,25 @@ bool make(Entry& e, const ecs::World& w, const UiDocument& c) {
     e.reloads = 0;
     e.panel_file = apply_panel(e.doc, c, e.theme, e.theme_sounds, e.theme_id, e.fonts);
     e.good.clear();
-    (void)load_text(e, c.markup.id, text);
+    if (resolved) {
+        const auto before = issue_count(e.doc);
+        const bool ok = load_text(e, c.markup.id, text);
+        if (e.surface && (!ok || issue_count(e.doc) > before)) panel_error(e, w, c.markup.id, "markup", before);
+    } else {
+        if (c.markup.id) panel_error(e, w, c.markup.id, "markup", issue_count(e.doc));
+        e.load = ++registry().serial;
+    }
     const ui::Document* made = ui_document_by_id(e.doc);
     e.styles = made != nullptr ? made->markup_stylesheets() : std::vector<std::string>();
     e.sheet = c.stylesheet.id != 0 ? asset_path(c.stylesheet.id) : std::string();
     if (c.stylesheet.id != 0) {
         const std::size_t before = issue_count(e.doc);
-        if (!add_sheet(e.doc, c.stylesheet.id))
-            core::emit(core::Severity::Warning, "ui", "UiDocument of " + entity_label(w, e.entity) + ": stylesheet " + hex(c.stylesheet.id) + " does not resolve");
+        const bool ok = add_sheet(e.doc, c.stylesheet.id);
+        if (e.surface && (!ok || issue_count(e.doc) > before)) panel_error(e, w, c.stylesheet.id, "style", before);
+        else if (!ok) core::emit(core::Severity::Warning, "ui", "UiDocument of " + entity_label(w, e.entity) + ": stylesheet " + hex(c.stylesheet.id) + " does not resolve");
         e.issues += static_cast<std::uint32_t>(issue_count(e.doc) - before);
     }
+    if (e.missing) (void)a.ui_document_load(e.doc, "<UI/>", 5);
     apply_language(e.doc, c);
     e.applied = c;
     if (!c.visible || !e.shown) show(e);
@@ -524,6 +550,8 @@ bool update(Entry& e, const ecs::World& w, const UiDocument& c) {
         if (c.markup.id == o.markup.id && e.stamp == asset_stamp()) { e.applied = c; return false; }
         return make(e, w, c);
     }
+    if (e.surface && (c.markup.id != o.markup.id || c.stylesheet.id != o.stylesheet.id || (e.missing && e.stamp != asset_stamp())))
+        return make(e, w, c);
     if (c.localization.empty() && !o.localization.empty()) return make(e, w, c);
     if (c.markup.id != o.markup.id) {
         std::string text;
@@ -893,15 +921,30 @@ JageWorld* presented() {
     return row != nullptr && !stub ? row() : nullptr;
 }
 
+UiDocument surface_document(const ui::WorldPanel& panel) {
+    UiDocument value;
+    value.markup = panel.markup;
+    value.stylesheet = panel.style;
+    return value;
+}
+
 std::uint64_t of_entity(const ecs::World& w, ecs::Entity entity) {
     ui::link_ui_components();
     if (!w.alive(entity) || !w.enabled(entity)) return 0;
     const UiDocument* c = w.get_read<UiDocument>(entity);
-    if (c == nullptr) return 0;
+    const auto* panel = w.get_read<ui::WorldPanel>(entity);
+    UiDocument value;
+    if (!c && panel) {
+        value = surface_document(*panel);
+        c = &value;
+    }
+    if (!c) return 0;
     Registry& r = registry();
     const Key key{w.id(), entity.id()};
     auto it = r.entries.find(key);
-    if (it != r.entries.end() && alive(it->second.doc)) return it->second.doc;
+    if (it != r.entries.end() && alive(it->second.doc) && it->second.surface == (panel != nullptr) &&
+        (!panel || (it->second.applied.markup.id == c->markup.id && it->second.applied.stylesheet.id == c->stylesheet.id && !it->second.missing)))
+        return it->second.doc;
     keep_world(w);
     Entry& e = it != r.entries.end() ? it->second : r.entries[key];
     e.entity = entity;
@@ -909,8 +952,11 @@ std::uint64_t of_entity(const ecs::World& w, ecs::Entity entity) {
     // a world the screen does not show keeps its documents hidden until it is presented
     JageWorld* p = presented();
     e.shown = p == nullptr || world_of(p).id() == w.id();
-    if (it != r.entries.end()) (void)update(e, w, *c);
+    const bool moved = e.surface != (panel != nullptr);
+    e.surface = panel != nullptr;
+    if (!moved && it != r.entries.end()) (void)update(e, w, *c);
     else (void)make(e, w, *c);
+    if (panel) ui_mark_panel(e.doc, w.id(), entity);
     if (e.doc != 0 && !e.watched && looking()) watch(e);
     return e.doc;
 }
@@ -1008,6 +1054,7 @@ void ui_documents_sync() {
         ecs::QueryDesc desc;
         desc.all = {ecs::type_id<UiDocument>()};
         q.query = std::make_unique<ecs::Query>(w, std::move(desc));
+        q.surfaces = std::make_unique<ecs::Query>(w, ecs::QueryDesc{{ecs::type_id<ui::WorldPanel>()}, {ecs::type_id<UiDocument>()}, {}, {}, false});
     }
     std::vector<std::pair<ecs::Entity, UiDocument>>& wanted = r.wanted;
     wanted.clear();
@@ -1016,17 +1063,33 @@ void ui_documents_sync() {
         const std::span<const UiDocument> values = v.get_read<UiDocument>();
         for (std::uint32_t row = 0; row < v.count; ++row) if (v.enabled(row)) wanted.emplace_back(entities[row], values[row]);
     });
+    for (auto& chunk : q.surfaces->chunks()) {
+        const auto values = chunk.get_read<ui::WorldPanel>();
+        for (std::uint32_t i = 0; i < chunk.count; ++i)
+            if (chunk.enabled(i)) wanted.emplace_back(chunk.entities()[i], surface_document(values[i]));
+    }
     std::ranges::sort(wanted, [](const auto& a, const auto& b) { return a.first.id() < b.first.id(); });
     const std::uint64_t sync = ++r.sync;
     const bool look_now = looking();
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> sequences;  // document, its tie-break, in entity order
+    auto& sequences = r.sequences;
+    sequences.clear();
     for (const auto& [entity, value] : wanted) {
         const auto [it, made] = r.entries.try_emplace(Key{w.id(), entity.id()});
         Entry& e = it->second;
         e.seen = sync;
         if (!e.shown) { e.shown = true; if (e.doc != 0) show(e); }
-        if (made || (e.doc != 0 && !alive(e.doc))) { e.entity = entity; (void)make(e, w, value); }
+        const auto* panel = w.get_read<ui::WorldPanel>(entity);
+        const bool surface = panel != nullptr;
+        std::uint32_t width = 0, height = 0;
+        const bool invalid = panel && !ui::panel_layout(*panel, width, height);
+        if (invalid && !e.invalid_size)
+            core::emit(core::Severity::Error, "ui-world", "WorldPanel of " + entity_label(w, entity) + ": choose a positive size and 16 to 4096 points per metre, at most 4096 points per side.");
+        e.invalid_size = invalid;
+        const bool moved = e.surface != surface;
+        e.surface = surface;
+        if (made || moved || (e.doc != 0 && !alive(e.doc))) { e.entity = entity; (void)make(e, w, value); }
         else (void)update(e, w, value);
+        if (surface) ui_mark_panel(e.doc, w.id(), entity);
         if (look_now && e.doc != 0 && !e.watched) watch(e);
         if (e.doc != 0) sequences.emplace_back(e.doc, ui_document_sequence(e.doc));
     }
@@ -1053,6 +1116,7 @@ void ui_documents_reset() {
     for (auto& item : r.entries) leave_fonts(item.second.fonts);
     r.entries.clear();
     r.refused.clear();
+    r.panel_errors.clear();
     r.queries.clear();
     r.fonts.clear();
     r.presented = 0;
@@ -1076,6 +1140,7 @@ void ui_documents_world_destroyed(ecs::World& world) {
         return true;
     });
     std::erase_if(r.refused, [&](const auto& item) { return item.first.first == id; });
+    ui_release_panels(world);
     ui_release_labels(world);
     r.queries.erase(id);
 }

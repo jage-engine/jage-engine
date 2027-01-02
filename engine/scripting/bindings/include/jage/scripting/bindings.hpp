@@ -35,6 +35,7 @@ class Renderer;
 class QualitySettings;
 class StreamedAssets;
 struct ProjectShaders;
+struct ExtractedCamera;
 struct RenderSettings;
 struct DrawBindings;
 }  // namespace jage::renderer
@@ -201,7 +202,11 @@ void ui_take_canvases(std::shared_ptr<UiCanvases> made);
 void load_ui_fonts();
 [[nodiscard]] ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer);
 [[nodiscard]] ui::LabelOptions ui_label_settings();
-[[nodiscard]] core::json::Value ui_world_stats(const ecs::World* world);
+void ui_scene_panels(renderer::Renderer& renderer, ecs::World& world, const renderer::RenderSettings& settings);
+void ui_release_scene_canvases(rhi::Device& device);
+[[nodiscard]] core::json::Value ui_world_pick(ecs::World& world, const renderer::ExtractedCamera& camera,
+                                               std::uint32_t width, std::uint32_t height, schema::Vec2 point);
+[[nodiscard]] core::json::Value ui_world_stats(ecs::World* world);
 // A default face whose file came after its first use (an engine part) is read on its next one.
 void retry_ui_fonts();
 // The wall-clock player's: a glyph or a fallback face the set lacks is made on a background job; otherwise at once.

@@ -4,6 +4,8 @@
 
 A scene stores objects, their components and the links between them. Create a separate scene when a room or level should load as a unit.
 
+Scene validation checks [WorldPanel](13-ui.md#world-panels) size in layout points. If either dimension times pixels_per_metre exceeds 4096, reduce the density or size on the named entity.
+
 ### Make a room
 
 Run these commands from a project folder. Choose a new scene name so you can easily find what changed.

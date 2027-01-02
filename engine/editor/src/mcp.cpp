@@ -769,6 +769,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"ui.show", ChannelClass::Open, "", ""},
     {"ui.stylesheet.new", ChannelClass::Checked, "", ""},
     {"ui.world.list", ChannelClass::Open, "", ""},
+    {"ui.world.pick", ChannelClass::Open, "", ""},
     {"ui.world.stats", ChannelClass::Open, "", ""},
     {"vegetation.get", ChannelClass::Open, "", ""},
     {"vegetation.info", ChannelClass::Open, "", ""},

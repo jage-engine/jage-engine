@@ -706,7 +706,7 @@ def tween(*args: str) -> CliResult:
     "the tween package: its systems and components, the 31 eases with their path, error and digest, and the bench of loads A to D, idle, the keep window and the Fields write set (CLI: jage tween info | eases [--samples N] | bench [--load A|A-stage|B|C|D|idle|window|write-set|all] [--entities N] [--workers N] [--steps N] [--rounds N])"
 
 def ui(*args: str) -> CliResult:
-    "check, lay out, validate, render, export evidence and inspect UI markup documents (CLI: jage ui check [<project, folder or file>]... [--json] (every mistake in markup and stylesheets as file:line:column, the one you want while you write a screen) | layout <markup> [--style <uss>]... [--theme <theme.json>] [--size WxH] [--safe-insets top,right,bottom,left] | validate <markup> [--style <uss>]... [--theme <theme.json>] (whether one screen opens with the stylesheets and the theme named here, as the game puts them together; use check for the rest) | sounds <markup> [--style <uss>]... [--theme <theme.json>] [--json] | render <markup> --out <png> [--style <uss>]... [--size WxH] [--safe-insets top,right,bottom,left] [--font family=file[:scripts]]... [--default-fonts] | evidence <markup> --out <dir> [--project <dir>] [--style <uss>]... [--size WxH] [--resolutions <list>] [--targets <list>] [--locale <code>] [--longest-locale <code>] [--product <name>] [--screen-id <id>] [--screen-kind <kind>] [--cancel <action>] [--cancel-reason <text>] [--scene-samples <list>] [--options <list>] [--font family=file[:scripts]]... [--default-fonts] [--no-captures] [--json] | profile <markup> [--style <uss>]... [--size WxH] [--font family=file[:scripts]]... [--default-fonts] [--frames N] | reference [--write] [--dir <ref dir>] | types | world list|labels <project> <scene> [--camera <name>] [--size WxH] [--scale s] [--frames n] [--json])"
+    "check, lay out, validate, render, export evidence and inspect UI markup documents (CLI: jage ui check [<project, folder or file>]... [--json] (every mistake in markup and stylesheets as file:line:column, the one you want while you write a screen) | layout <markup> [--style <uss>]... [--theme <theme.json>] [--size WxH] [--safe-insets top,right,bottom,left] | validate <markup> [--style <uss>]... [--theme <theme.json>] (whether one screen opens with the stylesheets and the theme named here, as the game puts them together; use check for the rest) | sounds <markup> [--style <uss>]... [--theme <theme.json>] [--json] | render <markup> --out <png> [--style <uss>]... [--size WxH] [--safe-insets top,right,bottom,left] [--font family=file[:scripts]]... [--default-fonts] | evidence <markup> --out <dir> [--project <dir>] [--style <uss>]... [--size WxH] [--resolutions <list>] [--targets <list>] [--locale <code>] [--longest-locale <code>] [--product <name>] [--screen-id <id>] [--screen-kind <kind>] [--cancel <action>] [--cancel-reason <text>] [--scene-samples <list>] [--options <list>] [--font family=file[:scripts]]... [--default-fonts] [--no-captures] [--json] | profile <markup> [--style <uss>]... [--size WxH] [--font family=file[:scripts]]... [--default-fonts] [--frames N] | reference [--write] [--dir <ref dir>] | types | world list|labels|pick|render <project> <scene> [--at X,Y] [--out file.png] [--camera <name>] [--size WxH] [--scale s] [--frames n] [--json])"
 
 def update(*args: str) -> CliResult:
     "update the command line, editor and player (jage engine update). Install the newest engine the feeds offer, check it and carry over export packages before switching. Keep the newest --keep (2) engines, the running engine and any --keep-commit (CLI: jage update [--from <feed dir, URL or name> [--token-file <file>] [--pin <sha256>]] [--keep <n>] [--keep-commit <commit>]... [--json | --progress])"
@@ -1507,7 +1507,7 @@ class Session:
     def net_view(self, *, world: str | None = None) -> dict[str, Any]:
         "View Multiplayer World: picks the world of multiplayer play the viewport, the inspector and the play commands see (editor command net.view)"
     def object_create(self, *, kind: str | None = None, name: str | None = None, parent: str | None = None, position: list[Any] | None = None, asset: str | None = None, file: str | None = None, intensity: float | None = None, id: str | None = None, stable: str | None = None, brush: str | None = None, brush_stable: str | None = None) -> dict[str, Any]:
-        "Create Object: creates a shape, 3D text, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it (editor command object.create)"
+        "Create Object: creates a shape, 3D text, a world panel, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it (editor command object.create)"
     def object_why(self, *, id: str | None = None, question: str | None = None, other: str | None = None, element: str | None = None, view: str | None = None, show: bool | None = None) -> dict[str, Any]:
         "Why?: explains what stops the object and offers ordinary editor commands (editor command object.why)"
     def ocean_add(self, *, preset: str | None = None, level: float | None = None, tier: str | None = None, seed: float | None = None, weather: str | None = None, wind_speed: float | None = None, wind_direction: float | None = None, render_distance: float | None = None, surf_height: float | None = None, surf_wavelength: float | None = None, surf_speed: float | None = None, surf_band: float | None = None, surf_reach: float | None = None, surf_foam: float | None = None, surf_variation: float | None = None, surf_breakup: float | None = None, surf_channels: float | None = None, surf_drying: float | None = None, caustics: float | None = None, shafts: float | None = None, underwater_distortion: float | None = None, name: str | None = None, entity: str | None = None, stable: str | None = None) -> dict[str, Any]:
@@ -2193,9 +2193,11 @@ class Session:
     def ui_stylesheet_new(self, *, name: str | None = None, folder: str | None = None) -> dict[str, Any]:
         "New Style Sheet: writes <folder>/<name>.uss from a starter below assets (editor command ui.stylesheet.new)"
     def ui_world_list(self) -> dict[str, Any]:
-        "List World UI: lists the signs and labels of the open scene with their fields (editor command ui.world.list)"
+        "List World UI: lists the signs, panels and labels of the open scene with their fields (editor command ui.world.list)"
+    def ui_world_pick(self, *, x: float, y: float) -> dict[str, Any]:
+        "Pick World Panel: finds the panel and element at a Scene view pixel, including a blocking collider (editor command ui.world.pick)"
     def ui_world_stats(self) -> dict[str, Any]:
-        "World UI Counts: counts the labels that showed, moved or were blocked and the rays cast in the last play frame (editor command ui.world.stats)"
+        "World UI Counts: counts world panels, texture bytes, labels and rays in the last play frame (editor command ui.world.stats)"
     def vegetation_get(self, *, world: str | None = None, chunk: list[Any] | None = None, rect: list[Any] | None = None, world_rect: list[Any] | None = None) -> dict[str, Any]:
         "Get Vegetation Cells: the cells of a chunk rect or world rect of the world as [type, density, growth, bits] row by row (editor command vegetation.get)"
     def vegetation_info(self, *, world: str | None = None) -> dict[str, Any]:
@@ -13617,6 +13619,42 @@ class WorldOrigin:
     request: Vec3d
     requested: bool
     space: WorldSpace
+    def to_dict(self) -> dict[str, Any]: ...
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self: ...
+    def __copy__(self) -> Self: ...
+    def __eq__(self, other: object) -> bool: ...
+
+class WorldPanel:
+    schema_name: ClassVar[str]
+    schema_hash: ClassVar[int]
+    schema_version: ClassVar[int]
+    schema_module: ClassVar[str]
+    is_component: ClassVar[bool]
+    internal: ClassVar[bool]
+    dtype: ClassVar[numpy.dtype[Any]]
+    def __init__(self, *, markup: int | None = None, style: int | None = None, size: Vec2 | None = None, pixels_per_metre: float | None = None, pivot: Vec2 | None = None, facing: WorldFacing | None = None, lighting: WorldLighting | None = None, depth: WorldDepth | None = None, double_sided: bool | None = None, material: int | None = None, clear: Color | None = None, sort_bias: float | None = None, max_distance: float | None = None, sorting_layer: int | None = None, order_in_layer: int | None = None, interactive: bool | None = None, line_of_sight: bool | None = None, interact_distance: float | None = None, blocking_layers: int | None = None, layers: int | None = None, enabled: bool | None = None) -> None: ...
+    markup: int
+    style: int
+    size: Vec2
+    pixels_per_metre: float
+    pivot: Vec2
+    facing: WorldFacing
+    lighting: WorldLighting
+    depth: WorldDepth
+    double_sided: bool
+    material: int
+    clear: Color
+    sort_bias: float
+    max_distance: float
+    sorting_layer: int
+    order_in_layer: int
+    interactive: bool
+    line_of_sight: bool
+    interact_distance: float
+    blocking_layers: int
+    layers: int
+    enabled: bool
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self: ...

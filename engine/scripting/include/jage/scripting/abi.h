@@ -1178,7 +1178,13 @@ typedef struct JageSuspendState JageSuspendState;
     JAGE_ABI_LIGHTING(X) \
     JAGE_ABI_WORLD_LABELS(X) \
     JAGE_ABI_PEN_TABLET(X) \
-    JAGE_ABI_DAYLIGHT(X)
+    JAGE_ABI_DAYLIGHT(X) \
+    JAGE_ABI_WORLD_PANELS(X)
+
+#define JAGE_ABI_WORLD_PANELS(X) \
+    X(uint64_t, ui_panel_raycast, (JageWorld* world, const float* ray, float reach, float* hit), "pick a panel, return distance, layout x and y, point and obstruction") \
+    X(int32_t, ui_panel_pointer, (JageWorld* world, const float* ray, uint32_t kind, uint32_t pointer, float wheel), "drive a panel pointer with id 16 through 31") \
+    X(void, ui_panel_focus, (JageWorld* world, uint64_t entity), "give keyboard input to a world panel")
 
 #define JAGE_ABI_WORLD_LABELS(X) \
     X(uint64_t, ui_label_document, (JageWorld* world), "the screen document of this world's labels") \

@@ -5890,6 +5890,34 @@ Component, version 2, 112 bytes, hash `0x4e2572f72a3e109d`.
 | `requested` | `bool` | bool | 104 | true while a request is pending |
 | `space` | `WorldSpace` | uint8 | 105 | coordinate space of the floating origin: Flat or Geodetic |
 
+### `WorldPanel`
+
+Component, version 1, 96 bytes, hash `0xf36a51f66a14d7db`.
+
+| Field | Python | NumPy | Offset | Notes |
+|---|---|---|---|---|
+| `markup` | `int` | uint64 (asset id) | 0 | UI markup, empty for a document filled by game code |
+| `style` | `int` | uint64 (asset id) | 8 | stylesheet applied after the markup's own sheets |
+| `size` | `Vec2` | {x, y: float32} | 16 | width and height in metres before the Transform scales them; min 0.0001 |
+| `pixels_per_metre` | `float` | float32 | 24 | layout points per metre, at most 4096 points on either side; range 16 to 4096 |
+| `pivot` | `Vec2` | {x, y: float32} | 28 | point at the Transform, from (0,0) top left to (1,1) bottom right |
+| `facing` | `WorldFacing` | uint8 | 36 | Fixed has its front at +Z, Billboard faces each camera, BillboardUp turns around Y |
+| `lighting` | `WorldLighting` | uint8 | 37 | Unlit still takes exposure and fog |
+| `depth` | `WorldDepth` | uint8 | 38 | AlwaysOnTop draws over solids, line_of_sight still applies to presses |
+| `double_sided` | `bool` | bool | 39 | show the back and accept presses there |
+| `material` | `int` | uint64 (asset id) | 40 | optional surface material whose base map takes the document |
+| `clear` | `Color` | {r, g, b, a: float32} | 48 | colour behind the document; range 0 to 1 |
+| `sort_bias` | `float` | float32 | 64 | added to the distance in the transparent order |
+| `max_distance` | `float` | float32 | 68 | hide and stop updating beyond this distance in metres, zero for no limit; min 0 |
+| `sorting_layer` | `int` | uint32 | 72 |  |
+| `order_in_layer` | `int` | int16 | 76 |  |
+| `interactive` | `bool` | bool | 78 | accept pointer input |
+| `line_of_sight` | `bool` | bool | 79 | colliders between the pointer and the panel stop a press |
+| `interact_distance` | `float` | float32 | 80 | maximum reach in metres, zero for no limit; min 0 |
+| `blocking_layers` | `int` | uint16 | 84 | physics layers which stop a press |
+| `layers` | `int` | uint32 | 88 |  |
+| `enabled` | `bool` | bool | 92 |  |
+
 ### `WorldPosition`
 
 Component, version 1, 56 bytes, hash `0x121adfe064cf5400`.
@@ -6747,7 +6775,7 @@ No fields (a tag).
 | `net_simulate` | `net.simulate` | `client` (number), `profile` (string), `latency_ms` (number), `jitter_ms` (number), `loss` (number), `bandwidth_kbps` (number) | changes the network simulator of a client while it plays: a named profile and single values on top |
 | `net_status` | `net.status` |  | the server and every client of multiplayer play: ticks, ghosts, round trip, corrections and the fields that decided most of them, bytes per ghost type, link losses, missed inputs, the client clock's skips, error, lock, placements and step pairs |
 | `net_view` | `net.view` | `world` (string) | picks the world of multiplayer play the viewport, the inspector and the play commands see |
-| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, 3D text, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
+| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, 3D text, a world panel, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
 | `object_why` | `object.why` | `id` (string), `question` (string), `other` (string), `element` (string), `view` (string), `show` (bool) | explains what stops the object and offers ordinary editor commands |
 | `ocean_add` | `ocean.add` | `preset` (string), `level` (number), `tier` (string), `seed` (number), `weather` (string), `wind_speed` (number), `wind_direction` (number), `render_distance` (number), `surf_height` (number), `surf_wavelength` (number), `surf_speed` (number), `surf_band` (number), `surf_reach` (number), `surf_foam` (number), `surf_variation` (number), `surf_breakup` (number), `surf_channels` (number), `surf_drying` (number), `caustics` (number), `shafts` (number), `underwater_distortion` (number), `name` (string), `entity` (string), `stable` (string) | gives the world its FFT ocean or edits it: preset, sea level, tier, seed and the weather link (manual 37) |
 | `operation_cancel` | `operation.cancel` | `id` (number, required) | ends a running operation's child and what it started; its install wrote beside its target, so nothing is left where a build looks; answers ok with its state, stage cancelled, once it ended; a package operation stops at its next step (with a frame loop the answer is its running state with stopping at once) and is refused past its step write |
@@ -7090,8 +7118,9 @@ No fields (a tag).
 | `ui_reload` | `ui.reload` | `entity` (string) | reads a scene UI document's files again now (every document without `entity`) and redraws the Game tab; a file saved in the last 50 ms may still be written and waits for the next look |
 | `ui_show` | `ui.show` | `path` (string, required) | selects the open scene's object whose UiDocument uses a markup or a stylesheet and shows the Game tab; refused with the reason when none does |
 | `ui_stylesheet_new` | `ui.stylesheet.new` | `name` (string), `folder` (string) | writes <folder>/<name>.uss from a starter below assets |
-| `ui_world_list` | `ui.world.list` |  | lists the signs and labels of the open scene with their fields |
-| `ui_world_stats` | `ui.world.stats` |  | counts the labels that showed, moved or were blocked and the rays cast in the last play frame |
+| `ui_world_list` | `ui.world.list` |  | lists the signs, panels and labels of the open scene with their fields |
+| `ui_world_pick` | `ui.world.pick` | `x` (number, required), `y` (number, required) | finds the panel and element at a Scene view pixel, including a blocking collider |
+| `ui_world_stats` | `ui.world.stats` |  | counts world panels, texture bytes, labels and rays in the last play frame |
 | `vegetation_get` | `vegetation.get` | `world` (string), `chunk` (array), `rect` (array), `world_rect` (array) | the cells of a chunk rect or world rect of the world as [type, density, growth, bits] row by row |
 | `vegetation_info` | `vegetation.info` | `world` (string) | the world's vegetation table in counts (classes, plants, keys, covers, places, the greatest reach) and, where the scene view draws its cells, the stage's statistics, each class's geometry pages and the cells whose cover does not grow on the layer painted under them |
 | `vegetation_levels` | `vegetation.levels` | `world` (string), `plant` (number, required), `model` (string), `name` (string), `from` (array), `share` (array) | the levels of a plant of the world's cover table with their meshes, distances and shares and, where the scene view draws its cells, the triangles of one plant and the places drawn; with model, from or share they are set, checked and written (one undo step) |

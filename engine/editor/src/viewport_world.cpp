@@ -76,6 +76,7 @@
 #include "jage/renderer/project_assets.hpp"
 #include "jage/scripting/bindings.hpp"
 #include "jage/ui/world.hpp"
+#include "jage/ui/world_panels.hpp"
 #include "jage/ui/painter.hpp"
 #include "jage/ui/renderer.hpp"
 #include "jage/rendergraph/graph.hpp"
@@ -719,6 +720,7 @@ SceneView::~SceneView() {
     for (const auto& job : sprite_dropped_) jobs::wait(job->done);
     drop_scene();
     if (device_ != nullptr) device_->wait_idle();
+    if (device_) scripting::bindings::ui_release_scene_canvases(*device_);
     graph_.reset();
     id_pass_.reset();
     picture_ids_.reset();
@@ -743,6 +745,7 @@ void SceneView::use_device(rhi::Device* device) {
     reopen_world_ = reopen_world_ || (stream_ != nullptr && world_options_ != nullptr);  // an open world opens again on the new device's renderer
     drop_scene();
     if (device_ != nullptr) device_->wait_idle();
+    if (device_) scripting::bindings::ui_release_scene_canvases(*device_);
     graph_.reset();
     id_pass_.reset();
     picture_ids_.reset();
@@ -2949,9 +2952,10 @@ bool SceneView::draw_in_frame(std::string& error) {
     if (world == nullptr) { error = "no world to draw"; return false; }
     ecs::Query label_query(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldLabel>()}, {}, {}, {}, false});
     const bool labels = label_query.any();
+    ecs::Query panels(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldPanel>()}, {}, {}, {}, false});
     if (!s_.playing() && s_.assets() && scripting::bindings::bound_assets() != s_.assets()) {
         ecs::Query signs(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldText>()}, {}, {}, {}, false});
-        if (labels || signs.any()) {
+        if (labels || signs.any() || panels.any()) {
             s_.bind_script_assets();
             scripting::bindings::set_ui_glyph_clock(s_.in_window());
         }
@@ -3085,6 +3089,7 @@ bool SceneView::draw_in_frame(std::string& error) {
         }
     }
     rs.view = &cam;
+    scripting::bindings::ui_scene_panels(*renderer_, *world, rs);
     if (!s_.playing() && cloth_playing_) rs.time_seconds = cloth_time_;
     if (s_.playing() && s_.simulation() != nullptr) {
         const sim::Simulation& played = *s_.simulation();
@@ -4419,6 +4424,19 @@ bool SceneView::drawn_bounds(std::span<const std::uint64_t> entities, float lo[3
     bool any = false;
     for (int c = 0; c < 3; ++c) { lo[c] = 1e30f; hi[c] = -1e30f; }
     if (renderer_ == nullptr) return false;
+    if (auto* world = shown_world(); world && view_camera_) for (auto id : entities) {
+        const auto entity = ecs::Entity::from_id(id);
+        const auto* panel = world->get_read<ui::WorldPanel>(entity);
+        if (!panel) continue;
+        ui::PanelSurface surface{entity, *panel, scene::world_of(*world, entity)};
+        if (!ui::place_panel(surface, *view_camera_)) continue;
+        for (float x : {0.0f, 1.0f}) for (float y : {0.0f, 1.0f}) {
+            const auto point = surface.pose.transform_point({(x - panel->pivot.x)*panel->size.x, (panel->pivot.y - y)*panel->size.y, 0});
+            const float p[] = {point.x, point.y, point.z};
+            for (int i = 0; i < 3; ++i) { lo[i] = std::min(lo[i], p[i]); hi[i] = std::max(hi[i], p[i]); }
+        }
+        any = true;
+    }
     if (!as_drawn && systems_drawn_ && !s_.playing()) {
         measure();
         const schema::Vec3 at = renderer_->render_origin();

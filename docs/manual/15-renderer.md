@@ -3381,6 +3381,8 @@ levels; the temporal method's share comes and goes with it; `a_textures_own_bias
 
 `Renderer::drawable_texture_revision` returns zero for a missing drawable texture. It changes when a texture is made or replaced and after a camera, blit, material, texture draw or UI panel writes it. An external panel writer calls `render_texture_written` after recording a successful draw. Reads and unchanged bindings keep the revision. A panel that samples the picture or owns its target uses it to decide when to draw again (chapter 13, "Panels in a render texture").
 
+A [WorldPanel](13-ui.md#world-panels) has a render texture on the renderer that draws it. The panel source shares a unit quad. It places each panel for the camera collecting the draw, using the same axes and pivot as the input ray. The default Lit or Unlit material blends the premultiplied texture in the transparent order. With smaller levels off the quad fades between two and three texture rows per screen pixel. `ui.world.panel_scale` sets texture density independently of layout.
+
 A render texture is shown in the world by a material that samples it, or by a `SpriteRenderer` over a runtime sprite of it (`Renderer::create_sprite`, C#'s `Sprite.Create`; chapter 46, "Pages and bindings"): text in the world is a UI document drawn into a render texture and shown that way, and sorts by that renderer's `sorting_layer` and `order_in_layer`.
 
 The default render texture is RGBA16Float on an HDR device and RGBA8 sRGB on an LDR device.

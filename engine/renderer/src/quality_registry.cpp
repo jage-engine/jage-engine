@@ -195,6 +195,10 @@ JAGE_RENDER_FEATURE_KEY(.key = "aa.temporal_quality", .setting = "aa_temporal_qu
                         .off = "low", .apply = ApplyClass::Resource, .cost = CostClass::PerPixel, .depends = "aa.method", .status = OffStatus::Coherent,
                         .off_image = "the low resolve omits the previous depth test", .evidence = "renderer.taa_history", .cost_note = "manual 15 \"Temporal anti-aliasing cost\": 0.342 ms low, 0.485 ms high resolve at 1920 x 1080 on Metal",
                         .group = "Edges", .label = "Temporal detail", .description = "Higher quality preserves fine lines as the camera moves.");
+JAGE_RENDER_FEATURE_KEY(.key = "ui.world.panel_scale", .subsystem = "ui", .setting = "world_panel_scale", .binding = "RenderSettings::world_panel_scale, pixels per point on world panels", .states = "0.5|0.75|1",
+                        .apply = ApplyClass::Resource, .cost = CostClass::Memory, .status = OffStatus::NotApplicable,
+                        .evidence = "renderer.world_panels", .cost_note = "manual 13 World panels: half density takes a quarter of the pixels",
+                        .group = "Sharpness and scale", .label = "World panel detail", .description = "Fewer pixels per point save memory and blur small text on panels.");
 JAGE_RENDER_FEATURE_KEY(.key = "ui.world.panel_mips", .subsystem = "ui", .setting = "world_panel_mips", .binding = "RenderSettings::world_panel_mips, the smaller levels of texture panels", .states = "false|true",
                         .off = "false", .apply = ApplyClass::Resource, .cost = CostClass::Memory, .status = OffStatus::Coherent,
                         .off_image = "a minified panel samples its full size bilinearly", .evidence = "services.ui_inplace", .cost_note = "manual 13 Panels in a render texture: one third more pixels on square power-of-two targets",

@@ -11107,6 +11107,9 @@ JAGE_TEST(world_ui, label_handles_expire_and_warm_attachment_and_set_text_alloca
     const Results r = call("WorldUi", w, s);
     if (r.empty()) return;
     JAGE_CHECK(r.at("attached") == "True" && r.at("stale") == "True");
+    JAGE_CHECK(r.at("panel") == "True");
+    JAGE_CHECK(r.at("click") == "True");
+    JAGE_CHECK(r.at("drag") == "True");
     JAGE_CHECK(r.at("allocated") == "0" && r.at("original") == "True");
 }
 

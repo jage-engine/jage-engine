@@ -156,6 +156,7 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `ui.world.label_budget` | ui | world_label_budget | settings | 0\|64\|256\|1024 | 0 | frame | cpu |  |  | coherent | no name plates or markers | renderer.world_labels | manual 13 World labels: placement per candidate |
 | `ui.world.occlusion_rays` | ui | world_occlusion_rays | settings | 0\|16\|32\|64 | 0 | frame | cpu |  |  | coherent | a wall leaves labels visible | renderer.world_labels | manual 13 World labels: one physics ray per check |
 | `ui.world.panel_mips` | ui | world_panel_mips | settings | false\|true | false | resource | memory |  |  | coherent | a minified panel samples its full size bilinearly | services.ui_inplace | manual 13 Panels in a render texture: one third more pixels on square power-of-two targets |
+| `ui.world.panel_scale` | ui | world_panel_scale | settings | 0.5\|0.75\|1 |  | resource | memory |  |  | parameter |  | renderer.world_panels | manual 13 World panels: half density takes a quarter of the pixels |
 | `ui.world.text_min_pixels` | ui | world_text_min_pixels | settings | 12\|8\|6 |  | frame | per instance |  |  | parameter |  | renderer.world_text | manual 13 World text: each visible page run adds one transparent draw |
 | `vegetation.cells` | vegetation | vegetation_cells | settings | false\|true | false | frame | per instance |  |  | coherent | the world without its vegetation cells: the bare terrain under the same light, placed plants and trees unchanged | renderer.coherent_off vegetation.cells (cells-meadow) | manual 48 "Quality keys" |
 | `vegetation.density` | renderer | vegetation_density | settings | 0.25..1 | 0.5 | frame | per instance |  |  | coherent | the density past 24 m from the camera, all within 12 m, a smoothstep between: half the far cells' places by their rank, the same ones every frame; a plant crossing the band shrinks out | renderer.coherent_off vegetation.density (cells-meadow); vegetation.render the_lever_halves_the_cells_and_low_draws_its_forms | manual 15 "Density and memory levers" |
@@ -366,7 +367,7 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 
 ## Gaps
 
-2 of 183 keys.
+2 of 184 keys.
 
 - `lights.clusters`: no switch. no lever: the cluster grid is fixed at 16 x 9 x 24 and no project or profile key sets it
 - `lights.record_caps`: no switch. lights past 1024 records are dropped: missing light, no lever; every shadow view keeps its record (a storage buffer in every profile)

@@ -798,6 +798,7 @@ Several scenes can be open at once; one is active, and the commands, the Inspect
 | `volume` | a global Volume with a new, empty profile in `assets/volumes`; it changes the picture of a camera with `post_processing` on |
 | `reflection-probe` | a ReflectionProbe that captures its surroundings by itself when the scene starts, 10 m to a side |
 | `decal` | a DecalProjector pointing down, half a metre to each side of the ground, with a new `Decal` material in `assets/materials` |
+| `panel` | World Panel under World creates a WorldPanel at the focus. Set Markup, Size, Pixels Per Metre and interaction in the Inspector (chapter 13, "World panels"). |
 | `label` | World Label under World creates a WorldLabel at the focus. Set the text, offset and priority in the Inspector (chapter 13, "World labels"). |
 | `text` | 3D Text under World places a WorldText with the word Text at the view's focus. Edit the word, size in metres and face in the Inspector (chapter 13, "World text"). |
 | `terrain` | the row is grey because terrain belongs to a streamed world |
@@ -966,7 +967,7 @@ Tests: `editor.play_code` (`csharp_components_are_editable_in_edit_mode_before_f
 
 ### Labels in the Scene view
 
-The Scene view draws the edited world's WorldLabel components over its own camera picture with the project's fonts. A still edit settles the places at once. The Game view follows the play camera and the label clock. The editor command `ui.world.list` lists the active scene's signs and labels with their ids and fields. In Play, `ui.world.stats` reports the last label count, candidates, shown, moved, blocked, occluded and rays. Both are available through the command line and MCP.
+The Scene view draws the edited world's WorldLabel components over its own camera picture with the project's fonts. A still edit settles the places at once. The Game view follows the play camera and the label clock. A World Panel shows its document in the Scene view. Click to select as usual. Use `ui.world.pick x=320 y=180` to inspect a point and Play to press, scroll or drag. The editor command `ui.world.list` lists the active scene's signs, panels and labels with their ids and fields. In Play, `ui.world.stats` reports panel count and texture bytes, the last label count, candidates, shown, moved, blocked, occluded and rays. Both are available through the command line and MCP.
 
 ### The Scene view's systems
 

@@ -333,6 +333,7 @@ void render_settings_from_json(const Value& renderer, RenderSettings& s, std::ve
         else if (key == "aa_temporal_quality") { if ((c = choice({"low", "high"})) >= 0) s.aa_temporal_quality = c == 0 ? AaTemporalQuality::Low : AaTemporalQuality::High; }
         else if (key == "world_label_budget") clamped(s.world_label_budget, 0.0, 1024.0);
         else if (key == "world_occlusion_rays") clamped(s.world_occlusion_rays, 0.0, 64.0);
+        else if (key == "world_panel_scale") clamped(s.world_panel_scale, 0.5, 1.0);
         else if (key == "world_panel_mips") flag(s.world_panel_mips);
         else if (key == "world_text_min_pixels") clamped(s.world_text_min_pixels, 1.0, 256.0);
         else if (key == "aa_sharpness") clamped(s.aa_sharpness, 0.0, 1.0);
@@ -577,6 +578,7 @@ Value render_settings_to_json(const RenderSettings& s) {
     o.emplace_back("aa_temporal_quality", Value(s.aa_temporal_quality == AaTemporalQuality::High ? "high" : "low"));
     o.emplace_back("world_label_budget", Value(static_cast<int>(s.world_label_budget)));
     o.emplace_back("world_occlusion_rays", Value(static_cast<int>(s.world_occlusion_rays)));
+    o.emplace_back("world_panel_scale", Value(static_cast<double>(s.world_panel_scale)));
     o.emplace_back("world_panel_mips", Value(s.world_panel_mips));
     o.emplace_back("world_text_min_pixels", Value(static_cast<double>(s.world_text_min_pixels)));
     o.emplace_back("aa_sharpness", Value(static_cast<double>(s.aa_sharpness)));
@@ -753,6 +755,7 @@ Value quality_preset(std::string_view tier) {
     Object o;
     o.emplace_back("world_label_budget", Value(tier == "low" || tier == "deck" ? 256 : 1024));
     o.emplace_back("world_occlusion_rays", Value(tier == "low" || tier == "deck" ? 16 : tier == "medium" ? 32 : 64));
+    o.emplace_back("world_panel_scale", Value(tier == "low" || tier == "deck" ? 0.5 : 1.0));
     o.emplace_back("world_panel_mips", Value(tier != "low" && tier != "deck"));
     o.emplace_back("world_text_min_pixels", Value(tier == "low" || tier == "deck" ? 12 : tier == "medium" ? 8 : 6));
     if (tier == "medium" || tier == "high") o.emplace_back("occlusion", Value("auto"));

@@ -2,6 +2,7 @@
 #include <memory>
 #include <string_view>
 #include <string>
+#include "jage/ui/components.hpp"
 #include "jage/ui/label_layout.hpp"
 
 #include "jage/core/json.hpp"
@@ -20,6 +21,29 @@ struct TextStyle;
 enum class WorldFacing : std::uint8_t { Fixed, Billboard, BillboardUp };
 enum class WorldLighting : std::uint8_t { Unlit, Lit };
 enum class WorldDepth : std::uint8_t { Tested, AlwaysOnTop };
+
+struct PanelMaterialAssetTag { static constexpr std::string_view name = "material"; };
+struct WorldPanel {
+    schema::AssetRef<UiMarkupAssetTag> markup{};
+    schema::AssetRef<StyleSheetAssetTag> style{};
+    schema::Vec2 size{1, 0.5f};
+    float pixels_per_metre = 512;
+    schema::Vec2 pivot{0.5f, 0.5f};
+    WorldFacing facing = WorldFacing::Fixed;
+    WorldLighting lighting = WorldLighting::Unlit;
+    WorldDepth depth = WorldDepth::Tested;
+    bool double_sided = false;
+    schema::AssetRef<PanelMaterialAssetTag> material{};
+    schema::Color clear{0, 0, 0, 0};
+    float sort_bias = 0, max_distance = 0;
+    std::uint32_t sorting_layer = 0;
+    std::int16_t order_in_layer = 0;
+    bool interactive = true, line_of_sight = true;
+    float interact_distance = 0;
+    std::uint16_t blocking_layers = 0xffff;
+    std::uint32_t layers = 1;
+    bool enabled = true;
+};
 
 struct WorldLabel {
     schema::StringId text{};
@@ -120,3 +144,4 @@ using WorldFontSource = WorldFonts (*)(renderer::Renderer&, bool terms);
 
 JAGE_SCHEMA_TRAITS_NAMED(jage::ui::WorldLabel, "WorldLabel");
 JAGE_SCHEMA_TRAITS_NAMED(jage::ui::WorldText, "WorldText");
+JAGE_SCHEMA_TRAITS_NAMED(jage::ui::WorldPanel, "WorldPanel");

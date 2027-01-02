@@ -6325,16 +6325,16 @@ JAGE_TEST(commands, create_makes_the_objects_with_their_files_in_one_step) {
     JAGE_CHECK(f.ok);
     if (!f.ok) return;
     ed::Session& s = f.s;
-    for (const auto& [kind, type, field] : {std::array<const char*, 3>{"audio-source", "AudioSource", ""}, {"text", "WorldText", ""}, {"label", "WorldLabel", ""}, {"volume", "Volume", "profile"}, {"reflection-probe", "ReflectionProbe", ""}, {"decal", "DecalProjector", "material"}}) {
+    for (const auto& [kind, type, field] : {std::array<const char*, 3>{"audio-source", "AudioSource", ""}, {"text", "WorldText", ""}, {"label", "WorldLabel", ""}, {"panel", "WorldPanel", ""}, {"volume", "Volume", "profile"}, {"reflection-probe", "ReflectionProbe", ""}, {"decal", "DecalProjector", "material"}}) {
         const std::size_t steps = f.steps(), entities = s.active()->doc->entity_count();
         const ed::CommandResult r = s.run("object.create", obj({{"kind", j::Value(kind)}}));
         std::printf("    %s: %s\n", kind, r.ok ? j::write_line(r.value).c_str() : r.error.c_str());
         const jage::scene::Entity* e = s.active()->doc->find(s.primary());
         JAGE_CHECK(r.ok && e != nullptr && e->components.contains(type) && e->components.contains("Transform") && f.steps() == steps + 1);
         if (!r.ok || e == nullptr || !e->components.contains(type)) continue;
-        if (std::string_view(kind) == "label") {
+        if (std::string_view(kind) == "label" || std::string_view(kind) == "panel") {
             const auto listed = s.run("ui.world.list", obj({}));
-            JAGE_CHECK(listed.ok && j::write_line(listed.value).find("WorldLabel") != std::string::npos);
+            JAGE_CHECK(listed.ok && j::write_line(listed.value).find(type) != std::string::npos);
             JAGE_CHECK(s.run("ui.world.stats", obj({})).ok);
         }
         if (std::string_view(kind) == "text") {

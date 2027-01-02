@@ -4262,6 +4262,34 @@ Version 2, 112 bytes.
 | requested | bool | `false` |  |  | true while a request is pending |
 | space | enum WorldSpace | `"Geodetic"` |  |  | coordinate space of the floating origin: Flat or Geodetic |
 
+## WorldPanel
+
+Version 1, 96 bytes, client only (no server chunk package carries it).
+
+| Field | Kind | Default | Constraints | Flags | Doc |
+|---|---|---|---|---|---|
+| markup | assetRef | `"0"` |  |  | UI markup, empty for a document filled by game code |
+| style | assetRef | `"0"` |  |  | stylesheet applied after the markup's own sheets |
+| size | vec2 | `[   1.0,   0.5 ]` | min 0.0001  |  | width and height in metres before the Transform scales them |
+| pixels_per_metre | f32 | `512.0` | min 16 max 4096  |  | layout points per metre, at most 4096 points on either side |
+| pivot | vec2 | `[   0.5,   0.5 ]` |  |  | point at the Transform, from (0,0) top left to (1,1) bottom right |
+| facing | enum WorldFacing | `"Fixed"` |  |  | Fixed has its front at +Z, Billboard faces each camera, BillboardUp turns around Y |
+| lighting | enum WorldLighting | `"Unlit"` |  |  | Unlit still takes exposure and fog |
+| depth | enum WorldDepth | `"Tested"` |  |  | AlwaysOnTop draws over solids, line_of_sight still applies to presses |
+| double_sided | bool | `false` |  |  | show the back and accept presses there |
+| material | assetRef | `"0"` |  |  | optional surface material whose base map takes the document |
+| clear | color | `[   0.0,   0.0,   0.0,   0.0 ]` | min 0 max 1  |  | colour behind the document |
+| sort_bias | f32 | `0.0` |  |  | added to the distance in the transparent order |
+| max_distance | f32 | `0.0` | min 0  |  | hide and stop updating beyond this distance in metres, zero for no limit |
+| sorting_layer | u32 | `0` |  |  |  |
+| order_in_layer | i16 | `0` |  |  |  |
+| interactive | bool | `true` |  |  | accept pointer input |
+| line_of_sight | bool | `true` |  |  | colliders between the pointer and the panel stop a press |
+| interact_distance | f32 | `0.0` | min 0  |  | maximum reach in metres, zero for no limit |
+| blocking_layers | u16 | `65535` |  |  | physics layers which stop a press |
+| layers | u32 | `1` |  | mask of render_layers  |  |
+| enabled | bool | `true` |  |  |  |
+
 ## WorldPosition
 
 Version 1, 56 bytes.

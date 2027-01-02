@@ -90,3 +90,28 @@ JAGE_SCHEMA_IMPL(WorldLabel, 1, true) {
     JAGE_FIELD(layers).mask_of("render_layers").doc("render layer mask");
     JAGE_FIELD(enabled);
 }
+
+using WorldPanel = jage::ui::WorldPanel;
+JAGE_SCHEMA_IMPL(WorldPanel, 1, true) {
+    JAGE_FIELD(markup).doc("UI markup, empty for a document filled by game code");
+    JAGE_FIELD(style).doc("stylesheet applied after the markup's own sheets");
+    JAGE_FIELD(size).min(0.0001).doc("width and height in metres before the Transform scales them");
+    JAGE_FIELD(pixels_per_metre).range(16, 4096).doc("layout points per metre, at most 4096 points on either side");
+    JAGE_FIELD(pivot).doc("point at the Transform, from (0,0) top left to (1,1) bottom right");
+    JAGE_FIELD(facing).doc("Fixed has its front at +Z, Billboard faces each camera, BillboardUp turns around Y");
+    JAGE_FIELD(lighting).doc("Unlit still takes exposure and fog");
+    JAGE_FIELD(depth).doc("AlwaysOnTop draws over solids, line_of_sight still applies to presses");
+    JAGE_FIELD(double_sided).doc("show the back and accept presses there");
+    JAGE_FIELD(material).doc("optional surface material whose base map takes the document");
+    JAGE_FIELD(clear).range(0, 1).doc("colour behind the document");
+    JAGE_FIELD(sort_bias).doc("added to the distance in the transparent order");
+    JAGE_FIELD(max_distance).min(0).doc("hide and stop updating beyond this distance in metres, zero for no limit");
+    JAGE_FIELD(sorting_layer).choices("sorting_layers");
+    JAGE_FIELD(order_in_layer);
+    JAGE_FIELD(interactive).doc("accept pointer input");
+    JAGE_FIELD(line_of_sight).doc("colliders between the pointer and the panel stop a press");
+    JAGE_FIELD(interact_distance).min(0).doc("maximum reach in metres, zero for no limit");
+    JAGE_FIELD(blocking_layers).doc("physics layers which stop a press");
+    JAGE_FIELD(layers).mask_of("render_layers");
+    JAGE_FIELD(enabled);
+}

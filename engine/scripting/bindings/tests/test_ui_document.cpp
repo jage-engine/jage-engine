@@ -35,6 +35,7 @@
 #include "jage/test/timing.hpp"
 #include "jage/text/localization.hpp"
 #include "jage/ui/components.hpp"
+#include "jage/ui/world.hpp"
 #include "jage/ui/document.hpp"
 #include "jage/ui/element.hpp"
 #include "jage/ui/text_layout.hpp"
@@ -247,6 +248,27 @@ j::Value document_data(std::uint64_t doc) {
 }
 
 }  // namespace
+
+JAGE_TEST(ui_document, monitors_with_a_missing_sheet_stay_clear_until_the_asset_is_replaced) {
+    Rig rig;
+    if (!rig.ready) { JAGE_CHECK(false); return; }
+    Warnings diagnostics;
+    jage::ecs::World world;
+    Rig::present(&world);
+    for (int i = 0; i < 2; ++i) {
+        const auto board = world.create<jage::ui::WorldPanel>();
+        auto& panel = *world.get<jage::ui::WorldPanel>(board);
+        panel.markup.id = kHud;
+        panel.style.id = 0xDEAD;
+        const auto document = [&]() { return sc::bindings::ui_document(sc::bindings::ui_document_of(world, board)); };
+        JAGE_CHECK(document() && !document()->find("press"));
+        panel.style.id = kSheet;
+        JAGE_CHECK(document() && document()->find("press"));
+        JAGE_CHECK(world.set(board, hud(kFirst)));
+        JAGE_CHECK(document() && document()->find("first") && !document()->find("press"));
+    }
+    JAGE_CHECK(diagnostics.error_count("fix style") == 1);
+}
 
 JAGE_TEST(ui_document, a_struct_written_through_a_binding_is_of_its_types_current_version) {
     sc::bindings::reset();

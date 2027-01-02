@@ -340,7 +340,10 @@ static_assert(offsetof(JageApi, ui_label_release) == offsetof(JageApi, ui_label_
 static_assert(offsetof(JageApi, ui_label_settle) == offsetof(JageApi, ui_label_release) + sizeof(void*));
 static_assert(offsetof(JageApi, input_tablet_snapshot) == offsetof(JageApi, ui_label_settle) + sizeof(void*));
 static_assert(offsetof(JageApi, sky_daylight) == offsetof(JageApi, input_tablet_snapshot) + sizeof(void*));
-static_assert(sizeof(JageApi) - offsetof(JageApi, sky_daylight) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
+static_assert(offsetof(JageApi, ui_panel_raycast) == offsetof(JageApi, sky_daylight) + sizeof(void*));
+static_assert(offsetof(JageApi, ui_panel_pointer) == offsetof(JageApi, ui_panel_raycast) + sizeof(void*));
+static_assert(offsetof(JageApi, ui_panel_focus) == offsetof(JageApi, ui_panel_pointer) + sizeof(void*));
+static_assert(sizeof(JageApi) - offsetof(JageApi, ui_panel_focus) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
 static_assert(sizeof(JageSpriteInfo) == 72 && sizeof(JageDrawParams) == 72 && offsetof(JageDrawParams, sorting_layer) == 64);
 static_assert(sizeof(JageUiEvent) == 120 && sizeof(JageTouchState) == 72 && sizeof(JagePenState) == 56);
 static_assert(offsetof(JageUiEvent, text) == 48 && offsetof(JageUiEvent, draw_list) == 64 && alignof(JageUiEvent) == 8);
@@ -477,6 +480,7 @@ static_assert(jage::scripting::abi_prefix_hash(985) == 0x5416ab72d5fa26d7ULL);
 static_assert(jage::scripting::abi_prefix_hash(995) == 0x3e5347e1d82bc63bULL);
 static_assert(jage::scripting::abi_prefix_hash(996) == 0x2a3d471296faaf03ULL);
 static_assert(jage::scripting::abi_prefix_hash(997) == 0xe9908bde8b8da56cULL);
+static_assert(jage::scripting::abi_prefix_hash(1000) == 0x968c93b3911b7918ULL);
 
 namespace {
 

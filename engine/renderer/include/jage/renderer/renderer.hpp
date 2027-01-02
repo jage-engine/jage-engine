@@ -233,6 +233,7 @@ struct RenderSettings {
     AaMethod aa_method = AaMethod::None;  // fxaa: post-process anti-aliasing after the uber pass; temporal: every screen camera at one sample, jittered
     AaTemporalQuality aa_temporal_quality = AaTemporalQuality::High;  // the resolve of the temporal method
     bool aa_temporal_floor = false;     // the resolve without its clip and rejections: the floor the scenes' ripple is judged against
+    float world_panel_scale = 1;
     bool world_panel_mips = true;
     std::uint32_t world_label_budget = 1024, world_occlusion_rays = 64;
     float world_text_min_pixels = 6;  // a letter fades from 1.5 times this em height

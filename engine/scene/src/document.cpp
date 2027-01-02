@@ -1498,6 +1498,16 @@ void Document::validate(std::vector<Issue>& issues) const {
             if (at != nullptr && at->type() == core::json::Type::Array) for (const core::json::Value& axis : at->as_array()) placed = placed || axis.as_double() != 0;
             if (!placed) issues.push_back(Issue{std::string(directory_), e.name, "WorldPosition", "ecef", "a place on the earth", "it stands at the earth's centre: its place was never set"});
         }
+        if (const auto panel = e.components.find("WorldPanel"); panel != e.components.end()) {
+            const auto* density = panel->second.find("pixels_per_metre");
+            const auto* size = panel->second.find("size");
+            const double scale = density && density->is_number() ? density->as_double() : 512;
+            if (size && size->type() == core::json::Type::Array) for (const auto& side : size->as_array()) {
+                if (!side.is_number() || (side.as_double() > 0 && side.as_double() * scale <= 4096)) continue;
+                issues.push_back(object_issue(e.stable, Issue{std::string(directory_), e.name, "WorldPanel", "size", "1 to 4096 layout points per side", "Set positive dimensions and reduce size or pixels_per_metre to fit 4096 points per side."}));
+                break;
+            }
+        }
         if (const auto cit = e.components.find("Collider"); cit != e.components.end()) {
             bool curved = false;
             if (const core::json::Value* sv = cit->second.find("shape")) {

@@ -27,7 +27,7 @@ constexpr CreateKind kKinds[] = {
     {"hardware-station", "Hardware Station", "Cameras"},
     {"audio-source", "Audio Source", "Sound"},
     {"volume", "Post-Processing Volume", "Look"}, {"reflection-probe", "Reflection Probe", "Look"}, {"decal", "Decal", "Look"},
-    {"terrain", "Terrain", "World"}, {"text", "3D Text", "World"}, {"label", "World Label", "World"},
+    {"terrain", "Terrain", "World"}, {"text", "3D Text", "World"}, {"label", "World Label", "World"}, {"panel", "World Panel", "World"},
     {"sprite", "Sprite", "2D"}, {"tile-layer", "Tile Layer", "2D"},
     {"point-light-2d", "2D Point Light", "2D"}, {"spot-light-2d", "2D Spot Light", "2D"}, {"directional-light-2d", "2D Directional Light", "2D"},
     {"shadow-outline", "Shadow Outline", "2D"}, {"camera-2d", "2D Camera", "2D"}, {"parallax-layer", "Parallax Layer", "2D"},
@@ -166,6 +166,8 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
         // yaw about the vertical, then pitch, as the view's camera turns
         const double y = -static_cast<double>(s.camera.yaw) / 2, p = static_cast<double>(s.camera.pitch) / 2;
         rotation = vec({std::cos(y) * std::sin(p), std::sin(y) * std::cos(p), -std::sin(y) * std::sin(p), std::cos(y) * std::cos(p)});
+    } else if (kind == "panel") {
+        steps.push_back(component(id, "WorldPanel", Object{}));
     } else if (kind == "label") {
         steps.push_back(component(id, "WorldLabel", Object{{"text", Value("Label")}}));
     } else if (kind == "text") {
@@ -267,14 +269,32 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
 
 CommandResult world_list(Session& session, const CommandArgs&) {
     const auto* open = session.active();
-    if (!open || !open->doc) return CommandResult::fail("Open the scene to list its signs and labels.");
+    if (!open || !open->doc) return CommandResult::fail("Open the scene to list its signs, panels and labels.");
     Array rows;
     for (const auto id : open->doc->all()) {
         const auto* e = open->doc->find(id);
-        for (const auto& [key, value] : e->components) if (key == "WorldLabel" || key == "WorldText")
+        for (const auto& [key, value] : e->components) if (key == "WorldLabel" || key == "WorldText" || key == "WorldPanel")
             rows.emplace_back(Object{{"id", Value(id.str())}, {"name", Value(e->name)}, {"component", Value(key)}, {"fields", value}});
     }
     return CommandResult::success(Value(std::move(rows)));
+}
+
+constexpr CommandParam kWorldPick[] = {
+    {"x", "number", "pixel from the left of the Scene view", true},
+    {"y", "number", "pixel from the top of the Scene view", true}
+};
+
+CommandResult world_pick(Session& session, const CommandArgs& args) {
+    auto& view = scene_view(session);
+    std::string error;
+    if (!view.frame_camera() && !view.render_now(error)) return CommandResult::fail(error);
+    auto* world = view.shown_world();
+    if (!world || !view.frame_camera()) return CommandResult::fail("Open a scene and draw its Scene view first.");
+    const schema::Vec2 at{static_cast<float>(args.num("x")), static_cast<float>(args.num("y"))};
+    auto result = scripting::bindings::ui_world_pick(*world, *view.frame_camera(), view.width(), view.height(), at);
+    const auto id = std::strtoull(result.find("entity")->as_string().c_str(), nullptr, 10);
+    if (id) result.set("id", Value(view.owner_of(id).str()));
+    return CommandResult::success(std::move(result));
 }
 
 CommandResult world_stats(Session& session, const CommandArgs&) {
@@ -282,7 +302,7 @@ CommandResult world_stats(Session& session, const CommandArgs&) {
 }
 
 constexpr CommandParam kCreate[] = {
-    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, text (3D Text), label (World Label), audio-source, volume (with a new profile), reflection-probe, decal (with a new material), sprite, tile-layer, point-light-2d, spot-light-2d, directional-light-2d, shadow-outline, camera-2d, parallax-layer, sprite-mask, sorting-group, box-body-2d, circle-body-2d, capsule-body-2d or character-2d", false},
+    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, text (3D Text), label (World Label), panel (World Panel), audio-source, volume (with a new profile), reflection-probe, decal (with a new material), sprite, tile-layer, point-light-2d, spot-light-2d, directional-light-2d, shadow-outline, camera-2d, parallax-layer, sprite-mask, sorting-group, box-body-2d, circle-body-2d, capsule-body-2d or character-2d", false},
     {"name", "string", "entity name (the kind's, numbered when taken)", false}, {"parent", "string", "parent local id", false},
     {"position", "array", "[x, y, z] in the parent's frame (where the Scene view looks; a camera takes the view's own place)", false},
     {"asset", "string", "the id of the profile of a volume or the material of a decal (default: a new file)", false},
@@ -330,6 +350,7 @@ double scene_ev100(Session& s) {
 void link_create_editor_commands() noexcept {}
 }  // namespace jage::editor
 
-JAGE_EDITOR_COMMAND("object.create", "Create Object", "Entity", "Cmd+Shift+E", "creates a shape, 3D text, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it", jage::editor::kCreate, &jage::editor::object_create, true, true, true, None);
-JAGE_EDITOR_COMMAND("ui.world.list", "List World UI", "Entity", "", "lists the signs and labels of the open scene with their fields", {}, &jage::editor::world_list, true, true, false, None);
-JAGE_EDITOR_COMMAND("ui.world.stats", "World UI Counts", "Entity", "", "counts the labels that showed, moved or were blocked and the rays cast in the last play frame", {}, &jage::editor::world_stats, false, false, false, None);
+JAGE_EDITOR_COMMAND("object.create", "Create Object", "Entity", "Cmd+Shift+E", "creates a shape, 3D text, a world panel, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it", jage::editor::kCreate, &jage::editor::object_create, true, true, true, None);
+JAGE_EDITOR_COMMAND("ui.world.list", "List World UI", "Entity", "", "lists the signs, panels and labels of the open scene with their fields", {}, &jage::editor::world_list, true, true, false, None);
+JAGE_EDITOR_COMMAND("ui.world.pick", "Pick World Panel", "Entity", "", "finds the panel and element at a Scene view pixel, including a blocking collider", jage::editor::kWorldPick, &jage::editor::world_pick, false, false, false, None);
+JAGE_EDITOR_COMMAND("ui.world.stats", "World UI Counts", "Entity", "", "counts world panels, texture bytes, labels and rays in the last play frame", {}, &jage::editor::world_stats, false, false, false, None);

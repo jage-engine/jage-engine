@@ -240,6 +240,8 @@ void ui_set_image_copy_limits(std::uint64_t copy_bytes_per_frame, std::uint64_t 
 void ui_set_system_font_weights(bool real);
 ecs::World* ui_presented();
 void ui_release_labels(ecs::World& world);
+void ui_release_panels(ecs::World& world);
+void ui_mark_panel(std::uint64_t document, std::uint64_t world, ecs::Entity entity);
 void ui_label_options(const core::json::Value* v, std::vector<std::string>& issues);
 void ui_set_sdf_size(float size);
 void ui_set_picture_frame(bool on);
