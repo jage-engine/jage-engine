@@ -1372,6 +1372,9 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
     // the lines of a sheet or a markup file: warn_ui_text names them for the files that ship
     for (const assets::Issue& i : db.issues()) if (!assets::is_ui_text_path(i.path) || !i.reason.starts_with("line ")) warnings.push_back("asset " + i.path + ": " + i.reason);
 
+    // advice of a module on the project's files, as jage assets scan prints it
+    for (const assets::ImportCheck& check : assets::import_checks.all()) check.check(db, warnings);
+
     for (const assets::AliasedReference& a : assets::aliased_references(db)) warnings.push_back(a.document + " references " + a.old_name + " of " + a.asset + ", which is " + a.new_name + " now: it binds through the alias until re-pointed");
     for (const assets::StaleReference& r : assets::stale_references(db)) warnings.push_back(assets::stale_reference_text(r));
     const auto resolve = asset_resolver(db);

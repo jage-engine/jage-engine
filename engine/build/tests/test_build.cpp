@@ -1716,6 +1716,27 @@ JAGE_TEST(mount, a_model_file_something_opens_by_path_ships_beside_its_rig) {
     JAGE_CHECK(!has(second, "art/scene.fbx") && has(second, "art/ext_materials.gltf") && said.model_sources.size() == 1 && said.model_sources[0].reader == "keep_source in its settings");
 }
 
+namespace {
+// What a module that is linked in says of a project's files; it speaks only where the test below laid one of its own.
+constexpr std::string_view kAdvised = "advised-by-a-module.txt";
+void advise(const jage::assets::Database& db, std::vector<std::string>& warnings) {
+    for (const jage::assets::AssetRecord& r : db.records()) if (r.path == kAdvised) warnings.push_back("assets/" + r.path + ": its module has advice");
+}
+const jage::core::Registration advice{jage::assets::import_checks, jage::assets::ImportCheck{"test advice", &advise}};
+}  // namespace
+JAGE_TEST(packs, a_build_passes_on_the_advice_of_a_module_as_the_scan_does) {
+    const jage::test::TempDir tmp("build-advice");
+    const std::string project = p::join(tmp.path(), "game");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(project, "Advice", error));
+    std::vector<b::PackItem> items;
+    std::vector<std::string> warnings;
+    JAGE_CHECK(listed_collect(project, items, warnings, error) && std::ranges::count(warnings, "assets/advised-by-a-module.txt: its module has advice") == 0);
+    JAGE_CHECK(p::write_text(p::join(project, "assets/" + std::string(kAdvised)), "text"));
+    warnings.clear();
+    JAGE_CHECK(listed_collect(project, items, warnings, error) && std::ranges::count(warnings, "assets/advised-by-a-module.txt: its module has advice") == 1);
+}
+
 // A scene whose prefab instance climbs out of the project: the build's document derivation refuses it and names the refusal.
 JAGE_TEST(packs, a_prefab_path_that_climbs_out_of_the_project_is_refused_by_the_build) {
     const jage::test::TempDir dir_tmp("build-prefab-climb", false);
