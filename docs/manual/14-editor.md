@@ -756,9 +756,10 @@ directly. The profiler measures the work under `editor.view.studio:front`. An in
 draw. Removing the last Image or closing the project releases the view.
 
 The test `editor.view_sources` renders a model twice, once as a scene and once in a panel. It compares
-the pixels of the Lit skin with a diffusion profile and thickness map, strands of a runtime mesh,
+the pixels in a maximised panel so both pictures start at a whole pixel. It covers Lit skin with a diffusion profile and thickness map, strands of a runtime mesh,
 a shadow on the ground and a Trilight environment. It changes the length and colour of the strands
-while another view stands beside it, then checks the device allocations after each close.
+while another view stands beside it, then checks the device allocations after each close. The live draw
+test counts loading waits on the frame thread and checks that no pixels went through the upload queue.
 
 ## Docking and layouts
 

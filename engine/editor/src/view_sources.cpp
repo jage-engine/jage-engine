@@ -17,7 +17,7 @@ constinit core::Registry<ViewSource> view_source_registry{"editor view sources",
 namespace {
 bool visible(const ui::HostWindow& window) {
     platform::WindowState state;
-    return !platform::window_state(window.window, state) || (state.visible && !state.occluded);
+    return !window.window || !platform::window_state(window.window, state) || (state.visible && !state.occluded);
 }
 }  // namespace
 
@@ -47,7 +47,7 @@ struct ViewImages::Slot {
         retire_view(std::move(start), std::move(renderer));
     }
 
-    bool ready(bool wait, std::string& error) {
+    bool ready(bool wait, bool live, std::string& error) {
         if (renderer != nullptr) return display->program != nullptr;
         if (!start) {
             start = std::make_unique<renderer::RendererStart>(device);
@@ -64,9 +64,11 @@ struct ViewImages::Slot {
             return false;
         }
         graph = std::make_unique<rendergraph::Graph>(device);
-        renderer->set_checks_follow(!wait);
-        renderer->set_threaded_pipelines(!wait, 0);
-        renderer->set_sky_beside(!wait);
+        if (live) {
+            renderer->set_checks_follow(true);
+            renderer->set_threaded_pipelines(true, 0);
+            renderer->set_sky_beside(true);
+        }
         return true;
     }
 
@@ -82,7 +84,7 @@ struct ViewImages::Slot {
         if (!info.width || !info.height) return;
         if (info.width > limit || info.height > limit) { fail("choose a view size up to " + std::to_string(limit) + " pixels per side"); return; }
         std::string error;
-        if (!ready(wait, error)) {
+        if (!ready(wait, !wait || session.in_window(), error)) {
             if (!error.empty()) fail(error);
             else pending = start != nullptr;
             return;
@@ -95,6 +97,7 @@ struct ViewImages::Slot {
         if (!world) return;
         settings.width = info.width;
         settings.height = info.height;
+        settings.environment_beside = settings.reflection_probes_beside = !wait;
         graph->begin();
         rhi::TextureDesc desc;
         desc.width = info.width;
@@ -106,7 +109,7 @@ struct ViewImages::Slot {
         renderer->render(*world, *graph, scene, settings);
         const auto& stats = renderer->stats();
         const bool held = shaders.frame(*renderer, stats.stand_in_waiting != 0 || stats.view_waiting != 0) ||
-                          stats.exposure_unmetered || renderer->first_environment_comes() || renderer->unsettled();
+                          stats.exposure_unmetered || renderer->environment_comes() || renderer->unsettled();
         if (held) renderer->note_partial_picture();
         desc.name = "editor-view-display";
         desc.format = rhi::Format::RGBA8Unorm;
@@ -158,8 +161,9 @@ void ViewImages::painted(const ui::HostWindow& window, const ui::DrawList& list)
     if (slots_.empty()) return;
     const bool seen = visible(window);
     for (auto& [name, slot] : slots_) {
-        slot->painted = seen && std::ranges::any_of(list.batches(), [&](const ui::DrawBatch& batch) { return batch.texture == slot->key; });
-        if (slot->painted) slot->windows.insert(&window);
+        const bool present = std::ranges::any_of(list.batches(), [&](const ui::DrawBatch& batch) { return batch.texture == slot->key; });
+        slot->painted = seen && present;
+        if (present) slot->windows.insert(&window);
         else slot->windows.erase(&window);
     }
 }

@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "jage/assets/image.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/profiler.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/extensions.hpp"
@@ -19,6 +21,8 @@
 #include "jage/scene/transform.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
+#include "jage/test/timing.hpp"
+#include "view_sources.hpp"
 
 namespace {
 namespace ed = jage::editor;
@@ -169,7 +173,7 @@ struct Sample {
         auto& light = *world.get<r::Light>(sun);
         light.kind = r::LightKind::Directional;
         light.shadows = true;
-        r::set_reference_intensity(light, 2.5f);
+        r::set_reference_intensity(light, 0.9f);
         const auto sky = world.create<r::Environment>();
         world.get<r::Environment>(sky)->ambient_mode = r::AmbientMode::Trilight;
         world.get<r::Environment>(sky)->ambient_sky_color = {0.15f, 0.24f, 0.35f, 1};
@@ -272,6 +276,7 @@ JAGE_TEST(view_sources, two_worlds_match_the_scene_and_only_the_changed_mesh_and
     JAGE_CHECK(app.open_project(project.path(), error));
     JAGE_CHECK(app.layout().dock("test.studio", "viewport", ed::DockEdge::Center));
     JAGE_CHECK(app.show_panel("test.studio"));
+    JAGE_CHECK(app.layout().maximise("test.studio"));  // integer origin for the one-to-one pixel comparison
     auto& room = showroom(s);
     JAGE_CHECK(app.frame(0.016f));
     auto& device = *app.host().device();
@@ -336,8 +341,68 @@ JAGE_TEST(view_sources, two_worlds_match_the_scene_and_only_the_changed_mesh_and
     JAGE_CHECK(app.show_panel("viewport") && app.frame(0.016f));
     JAGE_CHECK(displays() == before);
     JAGE_CHECK(app.show_panel("test.studio") && app.frame(0.016f));
+    JAGE_CHECK(app.layout().maximise("test.studio"));
+    JAGE_CHECK(app.show_panel("test.studio") && app.frame(0.016f));
     JAGE_CHECK(draw() == green && room.builds == 2);
     s.close_project();
     JAGE_CHECK(app.frame(0.016f));
     JAGE_CHECK(displays() == before);
+}
+
+JAGE_TEST(view_sources, live_draw_does_not_wait_for_loading_or_read_the_picture_back) {
+    ed::Session session;
+    ed::EditorApp app(session, true);
+    std::string error;
+    if (!app.init(error)) { JAGE_CHECK(false); return; }
+    auto& device = *app.host().device();
+    if (device.capabilities().backend == jage::rhi::Backend::Null) return;
+    auto& window = app.main_window();
+    auto& canvas = *app.host().renderer();
+    ed::EditorImageProvider images(session);
+    auto& views = images.views();
+    views.use_device(&device);
+    auto& room = showroom(session);
+    ui::TextureRef ref;
+    JAGE_CHECK(images.resolve("sample:head", ref, nullptr));
+    ui::DrawList visible, clipped;
+    visible.image({0, 0, 224, 160}, ref, {1, 1, 1, 1});
+    clipped.push_clip({300, 0, 80, 80});
+    clipped.image({0, 0, 224, 160}, ref, {1, 1, 1, 1});
+    clipped.pop_clip();
+    const auto frame = [&](const ui::DrawList& list) {
+        const jage::core::FrameThread thread("window view");
+        views.begin_frame();
+        views.painted(window, list);
+        device.begin_frame();
+        canvas.begin_frame();
+        views.draw(canvas);
+        device.end_frame();
+    };
+    jage::core::reset_frame_load_waits();
+    frame(clipped);
+    JAGE_CHECK(room.builds == 0 && !views.stale(window));
+    const auto settle = [&] {
+        const jage::test::HangDeadline deadline;
+        do {
+            frame(visible);
+            if (room.builds && !views.stale(window)) break;
+            jage::platform::sleep_ns(1'000'000);
+        } while (deadline.open());
+        JAGE_CHECK(!views.stale(window) && room.builds == 1);
+    };
+    settle();
+    const auto first = views.texture("sample:head");
+    JAGE_CHECK(first.valid() && device.alive(first));
+    JAGE_CHECK(images.take_pending().empty());
+    room.wanted = 2;
+    room.ready = 0;
+    JAGE_CHECK(views.stale(window));
+    frame(visible);
+    JAGE_CHECK(views.texture("sample:head") == first && !views.stale(window));
+    room.ready = 2;
+    settle();
+    JAGE_CHECK(room.sample && room.sample->applied == 2 && views.texture("sample:head") == first);
+    JAGE_CHECK(jage::core::frame_load_waits().count == 0 && images.take_pending().empty());
+    views.retain({}, &canvas);
+    JAGE_CHECK(!device.alive(first));
 }
