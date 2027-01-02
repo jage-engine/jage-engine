@@ -1478,6 +1478,49 @@ JAGE_TEST(cloud_deck, a_moving_sun_lights_the_sea_between_complete_decks) {
     JAGE_CHECK(!rig.rnd->environment_behind());
 }
 
+namespace {
+template<class Read>
+void check_sunset_light(const char* name, Read read, bool spread = false, bool shafts = false) {
+    Rig rig;
+    if (!rig.open(name) || (shafts && !rn::light_shafts_capable(*rig.dev))) return;
+    e::World world;
+    const auto sky = sunset(world, false);
+    auto s = settings(90, 160, Tier::High);
+    s.cloud_shadows = false;
+    s.light_shafts = true;
+    s.environment_amortised = spread;
+    s.fixed_frames = true;
+    s.sim_base_hz = 60;
+    std::vector<float> pixels;
+    std::uint32_t changes = 0, longest = 0, still = 0;
+    double previous = 0, largest = 0, distance = 0;
+    for (std::uint32_t i = 0; i < 144; ++i) {
+        s.sim_step = i + 1;
+        s.time_seconds = static_cast<double>(s.sim_step) / 60;
+        world.get<wk::Sky>(sky)->time_of_day = 17.30f + static_cast<float>(i) * 0.0007f;
+        if (!draw(rig, world, s, pixels)) { JAGE_CHECK(false); return; }
+        const double light = read(*rig.rnd);
+        if (i >= 48) {
+            const double step = std::abs(light - previous);
+            if (step > 1e-9) { ++changes; still = 0; }
+            else longest = std::max(longest, ++still);
+            largest = std::max(largest, step);
+            distance += step;
+        }
+        previous = light;
+    }
+    std::printf("%s, spread %d: %u changes in 96, longest hold %u, largest %.8f of %.8f\n", name, spread ? 1 : 0, changes, longest, largest, distance);
+    JAGE_CHECK(changes >= 80 && longest <= 4 && largest < distance * 0.1);
+}
+}  // namespace
+
+JAGE_TEST(cloud_deck, overhead_light_follows_the_sun_between_sky_keys) {
+    check_sunset_light("cloud-zenith", [](rn::Renderer& renderer) {
+        const auto w = wk::render_stats(renderer);
+        return static_cast<double>(w.cloud_ambient_top[1]) * std::exp2(static_cast<double>(w.table_ev100) - 15);
+    });
+}
+
 JAGE_TEST(cloud_deck, measure_the_shadow_pass_on_alternate_turns) {
     std::string file;
     if (!platform::get_env("JAGE_SUN_GPU", file) || file.empty()) return;

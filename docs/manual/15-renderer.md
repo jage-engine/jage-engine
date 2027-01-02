@@ -17533,6 +17533,10 @@ ticket's evidence folder retain each run and its conditions.
 
 ### The clouds' shadow
 
+The light that enters a cloud from above comes from the zenith at cloud height. The weather
+presenter evaluates that one direction as the sun moves, independently of the bake that lights
+the ground (chapter 38, "Lighting and the history").
+
 A feature can darken the main light where clouds stand between it and a surface. Its `prepare` hands `Renderer::set_cloud_shadow`
 the map (`Renderer::CloudShadow`): the texture of optical depths, its centre relative to the render origin and the square-root warp
 of its texels, the light it was drawn along with 1 over the even dimming that light already carries, and the clouds' lowest base and

@@ -3184,6 +3184,24 @@ private:
     TableLight cpu_light_, gpu_light_;
     Vec3 cloud_zenith_{0, 0, 0};     // the sky's zenith at the clouds' base before the display scale, the clouds' sky light, and what it was made for
     std::uint64_t cloud_zenith_key_ = 0;
+    std::uint32_t zenith_cut_ = 0;
+    struct ZenithBody {
+        Vec3 first{}, sample{};
+        Vec3 direction(Vec3 current, Vec3 rounded, bool start) {
+            if (start) { first = current; sample = rounded; }
+            const float distance = std::hypot(current.x - first.x, current.y - first.y, current.z - first.z);
+            if (distance == 0) return sample;
+            const float remaining = 1.0f - distance / static_cast<float>(kQuantumDegrees * kPi / 180.0);
+            if (remaining <= 0) return current;
+            // Release the first still's rounding error over one angular interval.
+            const float x = current.x + (sample.x - first.x) * remaining;
+            const float y = current.y + (sample.y - first.y) * remaining;
+            const float z = current.z + (sample.z - first.z) * remaining;
+            const float size = std::hypot(x, y, z);
+            return {x / size, y / size, z / size};
+        }
+    };
+    ZenithBody zenith_sun_, zenith_moon_;
     float lut_altitude_ = 2;
     std::vector<float> table_, table_air_;  // the table in display units and its air, rgb
     std::vector<float> table_ambient_;      // the ambient light's table beside them, empty without one
@@ -4366,15 +4384,21 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     const float display = f.display;
     const std::uint64_t view_texture = gpu ? gpu_->view() : lut_, air_texture = gpu ? gpu_->air() : lut_air_;
     const std::uint64_t ambient_texture = gpu ? gpu_->ambient() : table_ambient_.empty() ? 0 : lut_ambient_;
-    // the clouds' sky light from above: the table's zenith at the clouds' base on the sun's quantum, not at the camera's height, whose
-    // zenith inside a fog layer is the fog's glow (manual 38, "Lighting and the history")
+    // At the cloud base: inside a fog layer the camera's zenith is the fog's glow.
     if (!f.weather || f.resolved.cloud_form != CloudForm::Field) {
         float cloud_in[std::size(key_in)];
         std::copy(std::begin(key_in), std::end(key_in), cloud_in);
+        const bool start = !cloud_zenith_key_ || zenith_cut_ != sky_cuts_;
+        zenith_cut_ = sky_cuts_;
+        const Vec3 sun = zenith_sun_.direction(f.sun, sun_q, start);
+        const Vec3 moon = zenith_moon_.direction(f.moon, moon_q, start);
+        cloud_in[0] = sun.x; cloud_in[1] = sun.y;
         cloud_in[2] = f.weather ? stepped.cloud_altitude : 1500.0f;
-        const std::uint64_t ckey = hash_floats(cloud_in, std::size(cloud_in), 0xC1A0 ^ medium_key);
+        const Vec3 second = moon_in_table(sky, sun, moon) ? moon : Vec3{};
+        cloud_in[3] = second.x; cloud_in[4] = second.y; cloud_in[5] = second.z;
+        const std::uint64_t ckey = hash_floats(cloud_in, std::size(cloud_in), hash_floats(&sun.z, 1, 0xC1A0 ^ medium_key));
         if (ckey != cloud_zenith_key_) {
-            const TableTerms terms = table_terms(sky, *tables, sun_q, moon_q, std::max(1.0f, cloud_in[2]));
+            const TableTerms terms = table_terms(sky, *tables, sun, moon, std::max(1.0f, cloud_in[2]));
             const Vec3 z = sky_view_texel(*tables, terms.frame, terms.first, terms.second, shade, airglow, 0, 0);
             cloud_zenith_ = {z.x, z.y, z.z};
             cloud_zenith_key_ = ckey;
