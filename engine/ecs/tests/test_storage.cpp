@@ -61,6 +61,12 @@ JAGE_TEST(storage, chunks_are_committed_slots_of_one_reservation_that_never_move
     JAGE_CHECK(same);
 }
 
+JAGE_TEST(storage, the_archetypes_of_a_32_bit_game_leave_its_address_space_to_the_driver) {
+    constexpr std::uint64_t archetypes = 400;  // of all worlds of a game, the renderer's among them
+    JAGE_CHECK(archetypes * e::reserved_slots(4) * e::kChunkSize <= std::uint64_t{128} << 20);
+    JAGE_CHECK(e::reserved_slots(8) * e::kChunkSize == std::size_t{256} << 20 && e::kReservedSlots == e::reserved_slots(sizeof(void*)));
+}
+
 JAGE_TEST(storage, values_with_buffers_move_through_the_schema) {
     e::World w;
     std::vector<e::Entity> ents;
