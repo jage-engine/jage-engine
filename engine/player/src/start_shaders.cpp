@@ -91,7 +91,7 @@ bool start_with_project(rhi::Device& device, scene::Project& project, std::strin
     if (!renderer::bind_material_assets(view, project, error, {}, {}, true)) return false;
     renderer::ShaderCensus census = renderer::shader_census_from_json(project.settings());
     renderer::scan_census_content(project, census);
-    (void)view.census(settings, census);
+    (void)renderer::census_every_scene(view, settings, census);
     return true;
 }
 

@@ -487,6 +487,11 @@ The order of a lookup is the built game's pack, the user's cache, the engine's f
 
 What a project's own materials need beyond that set, `jage assets derive <project> --shaders` makes before the editor opens (chapter 10, "Deriving ahead").
 
+For each project the engine's set and `assets derive` use `renderer::census_every_scene`. If the sun belongs to another scene, the first
+view of a world can draw its meshes and terrain before that scene loads. The set includes the fragments with and without the sun's shadow
+(chapter 15, "The light forms"). An exported game follows the forms recorded in its build's pipeline list. Test `editor.derive_ahead`
+compares the two sets of fragments for a world whose sun belongs to the boot scene.
+
 Beside the blobs lies `pipelines.made` (`kMadePipelinesFile`): the graphics pipelines the drivers of the package job took: the head `jage made pipelines 1`, one line with their owner (graphics backend, engine commit and, for `d3d12`, the hash of the DXC library, `-` otherwise), then one hash of a pipeline record a line, sorted (`write_made_pipelines`, `read_made_pipelines`). A file of another owner proves nothing: it is left out as a whole, and the log says whose it is. A build's shader census makes none of those again (chapter 28, "Precompiled shaders"). `jage build` writes the same file beside its own shader cache.
 
 **The programs of a start.** The list is the renderer's own and stands nowhere else. `jage start-shaders --out <compiled-shaders> --cache <dir> [--project <dir>]... [--metal-out <dir>] [--metal-set <dir>] [--devices <file>] [--list]` runs a start on a null device that answers as a real one does (chapter 08, "Device tables"), once for each device of the tables and each quality tier, and compiles what it asks: `Renderer::view_requests` with the views the program registers (`player::programs_of_views`), `stand_in_requests`, `Renderer::init`, the stand-in surfaces, the last passes and the splash's stages, then for each `--project` a renderer with the project's settings, renderer features and materials and its shader census. The request log of the shader pipeline gives the keys. A pass that asks for another program is in the list by asking. `--list` prints each key and its request.

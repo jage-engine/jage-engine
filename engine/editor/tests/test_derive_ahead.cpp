@@ -8,6 +8,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -31,6 +32,7 @@
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/player/derive_ahead.hpp"
+#include "jage/player/start_shaders.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scene/synthetic.hpp"
@@ -224,6 +226,22 @@ void make_changed_library(const std::string& to) {
     }
 }
 
+// A cache file's key is the first field of the compiler's request log.
+std::string late_program(const std::string& file, const std::string& log) {
+    std::istringstream lines(log);
+    for (std::string line; std::getline(lines, line);) {
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos || line.substr(0, tab) + ".bin" != p::file_name(file)) continue;
+        const std::size_t status = line.find('\t', tab + 1);
+        jage::shaders::CompileRequest q;
+        if (status == std::string::npos || !jage::shaders::parse_request_line(std::string_view(line).substr(status + 1), q)) return line;
+        std::string name = q.entry;
+        for (const std::string& define : q.defines) name += " " + define;
+        return name + " (" + std::string(p::file_name(file)) + ")";
+    }
+    return file;
+}
+
 }  // namespace
 
 JAGE_TEST(derive_ahead, a_world_derived_ahead_opens_and_plays_without_a_derivation) {
@@ -240,14 +258,55 @@ JAGE_TEST(derive_ahead, a_world_derived_ahead_opens_and_plays_without_a_derivati
     const auto before = derivations(dir);
     const std::set<std::string> stages = files_below(tmp.child("shaders"));
     const std::uint64_t clips = jage::animation::clip_compressions(), sounds = jage::audio::clips_derived_at_load();
+    const std::string log = tmp.child("requests.txt");
+    jage::shaders::set_request_log(log);
     open_and_play(dir);
+    jage::shaders::set_request_log({});
+    std::string requests;
+    JAGE_CHECK(p::read_text(log, requests));
     const auto after = derivations(dir);
     std::printf("    %zu derivations ahead, %zu after opening and playing\n", before.size(), after.size());
     JAGE_CHECK(!before.empty() && before == after);
     std::size_t late = 0;
-    for (const std::string& f : files_below(tmp.child("shaders"))) if (!stages.contains(f)) { ++late; std::printf("    compiled late: %s\n", f.c_str()); }
+    for (const std::string& f : files_below(tmp.child("shaders"))) if (!stages.contains(f)) { ++late; std::printf("    compiled late: %s\n", late_program(f, requests).c_str()); }
     JAGE_CHECK(!stages.empty() && late == 0);
     JAGE_CHECK(jage::animation::clip_compressions() == clips && jage::audio::clips_derived_at_load() == sounds);
+}
+
+// The sun is in the boot scene. A view of the world alone draws the same materials without its shadow.
+JAGE_TEST(derive_ahead, the_engines_start_set_covers_the_world_before_its_sun_loads) {
+    if (!jage::test::require_native_backend("shader compilation")) return;
+    namespace sh = jage::shaders;
+    namespace r = jage::rhi;
+    const jage::test::TempDir tmp("derive-ahead-start", false);
+    const std::string dir = tmp.child("project");
+    make_project(dir, tmp.child("sources"));
+    (void)derive(dir);  // the world's index names its terrain
+    const OwnShaderCache cache(tmp.child("shaders"));
+    const sh::TargetInfo* target = sh::target_for_graphics(r::backend_name(r::native_backend()));
+    pl::StartShadersDesc desc;
+    std::string error;
+    JAGE_CHECK(target != nullptr && r::engine_device_tables(target->code, desc.devices, error) && !desc.devices.empty());
+    if (desc.devices.empty()) return;
+    desc.devices.resize(1);
+    desc.projects.push_back(dir);
+    std::vector<pl::StartProgram> programs;
+    JAGE_CHECK(pl::compile_start_programs(desc, programs, error));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    std::set<std::string> sun, lean;
+    bool lit = false, terrain = false;
+    for (const pl::StartProgram& program : programs) {
+        if (!program.request.contains("JAGE_PLAIN_LIGHTS=1")) continue;
+        sh::CompileRequest q;
+        JAGE_CHECK(sh::parse_request_line(program.request, q));
+        lit = lit || q.entry.starts_with("fsLit<");
+        terrain = terrain || q.entry == "fsTerrain";
+        q.site.clear();
+        const bool without = std::erase(q.defines, "JAGE_NO_SUN_SHADOW=1") != 0;
+        (without ? lean : sun).insert(sh::request_line(q));
+    }
+    std::printf("    start set: %zu forms with the sun's shadow, %zu without\n", sun.size(), lean.size());
+    JAGE_CHECK(lit && terrain && !sun.empty() && sun == lean);
 }
 
 JAGE_TEST(derive_ahead, its_entries_are_the_editors_byte_for_byte) {
