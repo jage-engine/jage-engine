@@ -479,6 +479,8 @@ Each user-cache hit refreshes the blob's modification time (in-process memo hits
 
 ### The shaders an engine brings
 
+To compare a project's shader requests against a captured device, run the same scene, tier and frame count with `play --shader-census --list-only --shader-requests <file>` twice. Give the second run `--device-table device.json` (chapter 08). Compare the keys and requests without their cache status and first call site.
+
 Every build and every install of the engine holds the programs a start asks for, compiled, in `share/jage/compiled-shaders` beside the engine's `bin`: cache blobs named by their keys, so the first start of a new project waits for no shader compiler. On a Mac their Metal libraries lie in `share/jage/metal` (chapter 28, "Metal libraries"). An engine package holds what a template game and the editor compile beyond them. A key follows the shader's whole text, its includes, the entry, the target, the defines and the compiler's version ("What the key follows"), so an edited shader, another define or another compiler never finds a blob there; it compiles as before.
 
 The order of a lookup is the built game's pack, the user's cache, the engine's folder, then the shared cache below. A blob from the engine's folder is copied into the user's cache, so the cache stays the one place `jage build` and the trimming look at, and nothing is written below the engine. A program without the compiler, a built game, never reads the folder. `set_shipped_directory` names another folder for a test; `shipped_hits` counts the answers.

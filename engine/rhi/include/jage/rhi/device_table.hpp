@@ -34,6 +34,9 @@ struct DeviceTable {
 [[nodiscard]] std::string_view engine_device_tables_text() noexcept;
 [[nodiscard]] bool engine_device_tables(ShaderCode code, std::vector<DeviceTable>& out, std::string& error);
 
+// A built-in name or a file from rhi-info --table, with one entry for the native shader code.
+[[nodiscard]] bool census_device_table(std::string_view source, DeviceTable& out, std::string& error);
+
 // What decides a renderer's programs and is another at `device` than at the device of `table`, by name: a flag either way, a limit only where the
 // device has less, a format whose usages the device lacks or adds. Empty: the device draws with the programs of the table.
 [[nodiscard]] std::vector<std::string> table_differences(const DeviceTable& table, const DeviceTable& device);

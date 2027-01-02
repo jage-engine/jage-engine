@@ -84,6 +84,32 @@ JAGE_TEST(device_table, a_copy_route_survives_the_table_without_changing_program
     JAGE_CHECK(r::table_differences(read, tables.front()).empty() && r::table_differences(tables.front(), read).empty());
 }
 
+JAGE_TEST(device_table, a_census_file_selects_one_table_for_the_host_and_preserves_every_format) {
+    std::vector<r::DeviceTable> tables;
+    std::string error;
+    if (!r::parse_device_tables(r::engine_device_tables_text(), tables, error)) { JAGE_CHECK(false); return; }
+    const jage::test::TempDir dir("rhi-census-table");
+    const auto file = p::join(dir.path(), "sample.json");
+    r::DeviceTable read;
+    for (auto& table : tables) {
+        if (table.capabilities.backend != r::native_backend()) continue;
+        JAGE_CHECK(r::census_device_table(table.capabilities.device_name, read, error));
+        table.capabilities.device_name = "Declared";
+        table.capabilities.texture_gather = !table.capabilities.texture_gather;
+        table.usages[static_cast<std::size_t>(r::Format::RGBA16Float)] = 0;
+        JAGE_CHECK(p::write_text(file, r::device_tables_text(std::span(&table, 1))));
+        JAGE_CHECK(r::census_device_table(file, read, error));
+        JAGE_CHECK(r::device_tables_text(std::span(&read, 1)) == r::device_tables_text(std::span(&table, 1)));
+        auto device = null_device(read);
+        JAGE_CHECK(device && r::table_differences(table, r::device_table(*device, {})).empty());
+        const r::DeviceTable ambiguous[] = {table, table};
+        JAGE_CHECK(p::write_text(file, r::device_tables_text(ambiguous)) && !r::census_device_table(file, read, error) && error.contains("found 2"));
+        break;
+    }
+    JAGE_CHECK(p::write_text(file, r::device_tables_text({})) && !r::census_device_table(file, read, error) && error.contains("found 0"));
+    JAGE_CHECK(p::write_text(file, "[]") && !r::census_device_table(file, read, error) && error.contains("JSON"));
+}
+
 JAGE_TEST(device_table, a_name_no_table_knows_is_refused) {
     std::vector<r::DeviceTable> tables;
     std::string error;

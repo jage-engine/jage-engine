@@ -25,7 +25,6 @@
 #include "jage/renderer/preview.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/rhi/device_class.hpp"
-#include "jage/rhi/device_table.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/shaders/compiler.hpp"
 #include "jage/shaders/target.hpp"
@@ -309,19 +308,6 @@ bool graphics_device_present() {
     return dev != nullptr && dev->capabilities().backend != rhi::Backend::Null;
 }
 
-bool census_table(std::string_view name, std::string& error) {
-    const shaders::TargetInfo* const target = shaders::target_for_graphics(rhi::backend_name(rhi::native_backend()));
-    std::vector<rhi::DeviceTable> tables;
-    if (target != nullptr && !rhi::engine_device_tables(target->code, tables, error)) return false;
-    std::string held;
-    for (const rhi::DeviceTable& t : tables) {
-        if (t.capabilities.device_name == name) return true;
-        held += (held.empty() ? "" : ", ") + t.capabilities.device_name;
-    }
-    error = "the engine has no table of a device " + std::string(name) + " for this system" + (held.empty() ? "" : ", it has " + held);
-    return false;
-}
-
 bool census_runs(const Value* spec, std::string_view project, const std::vector<std::string>& other_scenes, const std::vector<std::string>& presets, std::vector<CensusRun>& runs,
                  std::vector<std::vector<std::string>>& keywords, std::string& error, std::vector<std::string>* flipped_materials) {
     runs.clear();
@@ -594,11 +580,14 @@ void CensusRequest::add(const std::string& answer, const std::string& request) {
 bool run_census(std::string_view project, std::string_view profile, const std::vector<std::string>& assemblies, const std::vector<std::string>& modules, const std::vector<CensusRun>& runs,
                 std::string_view cache, std::map<std::string, CensusRequest>& requests, std::vector<std::uint8_t>& pipelines, std::string& error, rhi::TargetLimits limits,
                 std::string_view family, std::vector<assets::GlyphUse>* glyphs, std::vector<TierPipelineCount>* tier_pipelines, ChildSteps* steps, std::span<const std::string> left_out,
-                shaders::MadePipelines* made, bool list_only, std::string_view table, std::uint64_t ceiling, std::string_view lists) {
+                shaders::MadePipelines* made, bool list_only, std::string_view table_text, std::uint64_t ceiling, std::string_view lists) {
     const std::string proven = engine_made_pipelines();
     const std::string jage = platform::executable_path();
     const std::string dir = census_directory(project);
     if (!platform::create_directories(dir) || !platform::create_directories(cache)) { error = "cannot create " + dir + " and " + std::string(cache); return false; }
+    // Every child reads the exact capabilities that went into the cache key.
+    const std::string table = table_text.empty() ? std::string() : platform::join(dir, "device.json");
+    if (!table.empty() && !platform::write_text(table, table_text)) { error = "cannot write " + table; return false; }
     // what this build leaves out: the runs neither load nor list it
     const std::string left_out_file = left_out.empty() ? std::string() : platform::join(dir, "left-out.json");
     if (!left_out.empty() && !platform::write_text(left_out_file, core::json::write_line(core::json::Value(core::json::Array(left_out.begin(), left_out.end()))) + "\n")) { error = "cannot write " + left_out_file; return false; }
@@ -632,7 +621,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
         if (forms_only) p.args.emplace_back("--forms-only");
         if (list_only) p.args.emplace_back("--list-only");
         if (ceiling != 0) p.args.insert(p.args.end(), {"--pipeline-ceiling", std::to_string(ceiling)});
-        if (!table.empty()) p.args.insert(p.args.end(), {"--device-table", std::string(table)});
+        if (!table.empty()) p.args.insert(p.args.end(), {"--device-table", table});
         if (limits != rhi::TargetLimits::None) p.args.insert(p.args.end(), {"--target-limits", std::string(rhi::target_limits_name(limits))});
         if (!family.empty()) p.args.insert(p.args.end(), {"--platform-family", std::string(family)});
         for (const std::string& a : assemblies) p.args.insert(p.args.end(), {"--assembly", a});

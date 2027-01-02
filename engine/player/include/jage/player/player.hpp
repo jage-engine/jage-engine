@@ -224,7 +224,7 @@ struct Options {
     bool census_list_only = false;        // --list-only, with a shader census: the pipelines are listed, no driver makes or checks them (jage build --shaders-only)
     bool census_forms_only = false;       // --forms-only, with a shader census: no frame and no shader of the materials, the forms they ask for beside --pipeline-list
     std::uint64_t census_ceiling = 0;     // --pipeline-ceiling <n>, with a shader census: materials that ask for more pipelines end it before it compiles a shader (manual 28, "The pipeline ceiling")
-    std::string device_table;             // --device-table <name>, with --list-only: a null device answers as this device of the engine's tables (manual 08, "Device tables")
+    std::string device_table;             // --device-table <name|file.json>, with --list-only: a null device answers as this device (manual 08, "Device tables")
     std::string startup_report;           // a JSON file of the start's timeline, written when the run ends (manual 26, "Startup")
     std::string memory_report;            // --memory <json>: memory table at the run's end in format jage-memory-1 (manual 26, "Memory budget")
     std::string backend;                  // explicit RHI backend for jage memory --backend <b>; empty: native

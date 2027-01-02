@@ -1224,6 +1224,8 @@ A device table is what a real device answered: its `Capabilities` and, for each 
 
 `engine/rhi/data/start_devices.json` holds the tables the engine brings programs for, compiled into it: name, day and answers of devices the engine has run on, at least one for each of Metal, DXIL and SPIR-V, the software devices of the test machines among them. Nothing in it is written by hand: `jage rhi-info --table <file>` asks this machine's device and adds its table to the file, or replaces the one of the same name and shader code. `jage rhi-info` prints which table this device draws with, or in what it differs, and `--json` holds the same as `start_shaders`.
 
+`census_device_table` accepts a built-in device name or a file ending in `.json` written by `jage rhi-info --table`. In a file keep exactly one table for the host's shader code, with the host's backend. Other shader codes can share the file. Edit capabilities and format usages to declare a different device. The engine reads the file on each invocation. `rhi-info --json` prints a diagnostic report and keeps its own format.
+
 `table_differences` compares two tables in what decides a program: the binding model, the capabilities a pass asks for either way, a limit only where the device has less, and each usage of a format. What decides none (memory, timestamps, names) is not compared. `closest_table` picks the table that differs least. A device that is another in one point compiles what that point changes at its first start, and the start's log names the point. A device with only larger limits compiles nothing.
 
 Tests: `rhi.device_table` (the file reads back and holds a device for each desktop shader code; a null device answers as its table; one capability less is named and nothing else).

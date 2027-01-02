@@ -1237,13 +1237,10 @@ struct Host::Impl {
         // only a census run may leave pipelines unmade: jage build names what the engine's package and this build's census proved
         std::string proven;
         if (options.shader_census && platform::get_env("JAGE_PROVEN_PIPELINES", proven)) dd.proven_pipelines = proven;
-        std::vector<r::DeviceTable> tables;
+        r::DeviceTable table;
         if (!options.device_table.empty()) {
-            const shaders::TargetInfo* const target = shaders::target_for_graphics(r::backend_name(r::native_backend()));
-            if (target == nullptr || !r::engine_device_tables(target->code, tables, error)) { error = "--device-table " + options.device_table + ": " + (error.empty() ? "this system has no graphics backend with shaders" : error); return false; }
-            const auto named = std::ranges::find_if(tables, [&](const r::DeviceTable& t) { return t.capabilities.device_name == options.device_table; });
-            if (named == tables.end()) { error = "--device-table " + options.device_table + ": the engine has no table of that device for this system"; return false; }
-            dd.table = &*named;
+            if (!r::census_device_table(options.device_table, table, error)) { error = "--device-table: " + error; return false; }
+            dd.table = &table;
             dd.backend = r::Backend::Null;
             dd.prefer_native = false;
         }

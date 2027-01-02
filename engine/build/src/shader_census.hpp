@@ -65,9 +65,6 @@ bool retarget_of(const CensusTraits& traits, shaders::Target& target, rhi::Targe
 // "a" or "an" before a platform's name.
 [[nodiscard]] std::string_view article(std::string_view name) noexcept;
 [[nodiscard]] bool graphics_device_present();
-// Whether the engine's tables hold the device `name` for this system (manual 08, "Device tables"); false names those they hold.
-bool census_table(std::string_view name, std::string& error);
-
 // Parses build.max_pipelines_per_tier (default kDefaultMaxPipelinesPerTier); false on invalid type or value < 1.
 bool parse_max_pipelines_per_tier(const core::json::Value* build_settings, std::uint64_t& out, std::string& error);
 // Fails when any tier's distinct pipeline count exceeds `ceiling`, naming the tier, count, bytes and setting, and with `lists` (run_census) its largest groups and its list.
@@ -105,7 +102,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
                 std::string_view cache, std::map<std::string, CensusRequest>& requests, std::vector<std::uint8_t>& pipelines, std::string& error,
                 rhi::TargetLimits limits = rhi::TargetLimits::None, std::string_view family = {}, std::vector<assets::GlyphUse>* glyphs = nullptr,
                 std::vector<TierPipelineCount>* tier_pipelines = nullptr, ChildSteps* steps = nullptr,
-                std::span<const std::string> left_out = {}, shaders::MadePipelines* made = nullptr, bool list_only = false, std::string_view table = {},
+                std::span<const std::string> left_out = {}, shaders::MadePipelines* made = nullptr, bool list_only = false, std::string_view table_text = {},
                 std::uint64_t ceiling = 0, std::string_view lists = {});
 // Compiles every request in this process through `cache` into its pack entry, sorted by path. A key other than the census's is an error; so is a shader that does not compile, except in a development build, which ships it as a failed entry and warns.
 // With `libraries`, each compiled shader's entry holds the native library the exporter's step made from it (Metal libraries, cached under `cache`).

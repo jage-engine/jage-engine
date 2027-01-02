@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "jage/core/json_members.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/rhi/device_class.hpp"
 #include "jage/rhi/shader_code.hpp"
 
@@ -224,6 +225,38 @@ std::string device_tables_text(std::span<const DeviceTable> tables) {
 bool engine_device_tables(ShaderCode code, std::vector<DeviceTable>& out, std::string& error) {
     if (!parse_device_tables(engine_device_tables_text(), out, error)) return false;
     std::erase_if(out, [&](const DeviceTable& t) { return t.capabilities.shader_code != code; });
+    return true;
+}
+
+bool census_device_table(std::string_view source, DeviceTable& out, std::string& error) {
+    const auto* target = shaders::target_for_graphics(backend_name(native_backend()));
+    if (!target) { error = "this system has no graphics backend with shaders"; return false; }
+    std::vector<DeviceTable> tables;
+    if (!engine_device_tables(target->code, tables, error)) return false;
+    std::string held;
+    for (auto& table : tables) {
+        const auto& name = table.capabilities.device_name;
+        if (name == source) { out = std::move(table); return true; }
+        held += (held.empty() ? "" : ", ") + name;
+    }
+    if (!source.ends_with(".json")) {
+        error = "the engine has no table of a device " + std::string(source) + " for this system" + (held.empty() ? "" : ", it has " + held) + ". Or give a .json file from jage rhi-info --table";
+        return false;
+    }
+    const std::string file(source);
+    std::string text;
+    if (!platform::read_text(file, text)) { error = "cannot read device table " + file; return false; }
+    if (!parse_device_tables(text, tables, error)) { error = file + ": " + error; return false; }
+    std::erase_if(tables, [&](const DeviceTable& t) { return t.capabilities.shader_code != target->code; });
+    if (tables.size() != 1) {
+        error = file + ": keep exactly one table for " + std::string(shaders::target_name(shader_target(target->code))) + ", found " + std::to_string(tables.size());
+        return false;
+    }
+    if (tables.front().capabilities.backend != native_backend()) {
+        error = file + ": the table must use the " + std::string(backend_name(native_backend())) + " backend";
+        return false;
+    }
+    out = std::move(tables.front());
     return true;
 }
 

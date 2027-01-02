@@ -1235,7 +1235,7 @@ bool parse_option(std::span<const std::string_view> args, std::size_t& i, Option
     }
     else if (a == "--device-table") {
         out.device_table = std::string(value());
-        if (out.device_table.empty()) { error = "--device-table takes a device the engine has a table of (jage rhi-info, manual 08)"; return false; }
+        if (out.device_table.empty()) { error = "--device-table takes a built-in name or a .json file from jage rhi-info --table"; return false; }
     }
     else if (a == "--target-limits") {
         out.target_limits = std::string(value());

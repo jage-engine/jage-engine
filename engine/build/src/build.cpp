@@ -52,6 +52,7 @@
 #include "textures_by_path.hpp"
 #include "shader_census.hpp"
 #include "jage/rhi/device_class.hpp"
+#include "jage/rhi/device_table.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/renderer/derived_textures.hpp"
 #include "jage/renderer/graph_materials.hpp"
@@ -4077,6 +4078,13 @@ bool public_store_settings(const Value& value, std::string& error, StoreSection 
 bool build_project_once(const BuildOptions& o, BuildResult& result, std::string& error, bool& retry_for_file_step) {
     retry_for_file_step = false;
     result = BuildResult{};
+    std::string table_text, table_device;
+    if (!o.device_table.empty()) {
+        rhi::DeviceTable table;
+        if (!rhi::census_device_table(o.device_table, table, error)) return false;
+        table_text = rhi::device_tables_text(std::span(&table, 1));
+        table_device = table.capabilities.device_name;
+    }
     if (o.reblock && o.base.empty()) { error = "--reblock needs --base <build|index> for the download estimate"; return false; }
     ChunkIndex block_base;
     if (!o.base.empty()) {
@@ -4294,7 +4302,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
         const std::string graphics = rt.find("graphics") != nullptr ? rt.find("graphics")->as_string() : std::string();
         const bool device = graphics == "none" || (o.platform != host_platform() && !census_traits.retarget) || !o.device_table.empty() || detail::graphics_device_present();
         if (!detail::census_plan(o.platform, census_traits, graphics, host_platform(), device, census_plan, error)) return false;
-        if (!o.device_table.empty() && census_plan != detail::CensusPlan::None) result.warnings.push_back("no graphics device played this census: the shaders are the ones " + o.device_table + " asks for by the engine's table of it");
+        if (!o.device_table.empty() && census_plan != detail::CensusPlan::None) result.warnings.push_back("no graphics device played this census: the shaders follow the table of " + table_device);
         result.player_draws = census_plan != detail::CensusPlan::None;
         // the exporter's shader step finds its tools here (a Metal client's toolchain, manual 28, "Metal libraries")
         if (!job->prepare_shaders(census_plan == detail::CensusPlan::Play, graphics, result, error)) return false;
@@ -5389,7 +5397,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             }
             census_key.update(o.development ? "development\n" : "shipping\n");
             census_key.update(census_plan == detail::CensusPlan::Play ? "play\n" : "retarget\n");
-            if (!o.device_table.empty()) census_key.update("device table " + o.device_table + "\n");
+            if (!o.device_table.empty()) census_key.update("device table " + table_text + "\n");
             census_key.update("shader request aliases 1\n");
             const std::string key = census_key.finish().hex();
             // the build's own shader cache: the pack never takes an entry from the user's, which every project and job of the machine writes
@@ -5470,7 +5478,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 // asked before the players start: each finds every file's answer kept, however many files the scenes are
                 if (const jobs::ScopedStart pool; !o.server) (void)renderer::project_uses_stencil(root, &project.settings(), c.left_out);
                 const bool census_ok = detail::run_census(root, o.profile, asm_files, census_mods, census_runs, census_cache, requests, pipelines, error, census_limits, result.family, &pass_glyphs,
-                                                          &tier_pipelines, &census_steps, c.left_out.paths, &pipelines_made, o.shaders_only, o.device_table, result.max_pipelines_per_tier, tier_lists);
+                                                          &tier_pipelines, &census_steps, c.left_out.paths, &pipelines_made, o.shaders_only, table_text, result.max_pipelines_per_tier, tier_lists);
                 result.census_players = census_steps.players;
                 if (census_steps.longest_ms >= result.census_longest_step_ms) {
                     result.census_longest_step_ms = census_steps.longest_ms;
@@ -6290,7 +6298,6 @@ bool build_project(const BuildOptions& o, BuildResult& result, std::string& erro
     std::string keep_temp;
     if (!platform::get_env("JAGE_KEEP_TEST_TEMP", keep_temp) || keep_temp != "1") platform::sweep_dead_temp_dirs();
     if (!o.device_table.empty() && !o.shaders_only) { error = "--device-table needs --shaders-only: a game is built where a graphics device checks it"; return false; }
-    if (!o.device_table.empty() && !detail::census_table(o.device_table, error)) return false;
     if (!o.shaders_only) return build_in_attempts(o, result, error);
     if (!o.out.empty() || o.release || o.server) { error = "--shaders-only makes no game: no driver checked its pipelines, so it takes neither --out nor --release nor --server"; return false; }
     BuildOptions scratch = o;
