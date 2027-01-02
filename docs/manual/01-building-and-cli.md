@@ -845,8 +845,8 @@ The engine is developed in this repository. A change begins as an issue when it 
 
 | When | Workflow | What runs |
 |---|---|---|
-| a pull request | `build.yml` | the source checks, a build on three systems and the tests of the core |
-| daily, when `main` has moved | `build.yml` | the builds alone, which keep their compiled objects |
+| a pull request | `build.yml` | the source checks, a build on three systems and the tests of the core; the players for phones when their files change |
+| daily, when `main` has moved | `build.yml` | the builds alone, which keep their compiled objects, and the 32-bit Android player |
 | by hand, before a version | `full-test.yml` | the tests that draw or build whole games, the sanitizers, the fuzz tests, MSVC, two equal builds |
 | a tag `v*` | `release.yml` | the archives of a version ("How a release is made") |
 
@@ -868,6 +868,11 @@ builds a game (the workflow's `DRAWING` groups) nor checks our own scripts and p
 and Windows run the parts that differ by system (`BY_SYSTEM`): core, platform, jobs, rays, ECS, scripting,
 network, audio and saved games. When tests fail, the step `the tests that failed` names each of them
 with what it said. The same list stands on the summary page of the run.
+
+The job `phones` builds the players for Android and iOS, warnings as errors, when a change touches a file
+that only they are made of: their presets, their platform code, the player's own start and the release
+scripts. A change anywhere can break the 32-bit player, which no such list catches, so the daily run on
+`main` compiles that one too.
 
 Each build starts from the compiled objects of `main`. A daily run keeps them when `main` has moved. A
 change to a header that everything includes still compiles everything.

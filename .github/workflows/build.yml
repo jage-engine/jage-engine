@@ -43,6 +43,7 @@ jobs:
     outputs:
       code: ${{ steps.changed.outputs.code }}
       pages: ${{ steps.changed.outputs.pages }}
+      phones: ${{ steps.changed.outputs.phones }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,21 +52,26 @@ jobs:
       - name: text, manual and conventions
         if: github.event_name != 'schedule'
         run: bash .github/linux.sh checks
-      # pages alone are built on Linux, whose tests read them; a text outside docs needs no build
+      # pages alone are built on Linux, whose tests read them; a text outside docs needs no build.
+      # The players for phones are built when a file changes that only they are made of. What breaks 32 bit stands anywhere, so main builds that one daily
       - name: what has changed
         id: changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          code=true pages=true
+          code=true pages=true phones='["android-arm64", "android-arm32", "ios-arm64"]'
           if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
             if git diff --quiet HEAD^1 HEAD -- . ':(exclude)*.md' ':(exclude)docs/api'; then code=false; fi
             if git diff --quiet HEAD^1 HEAD -- docs; then pages=false; fi
+            if git diff --quiet HEAD^1 HEAD -- CMakePresets.json ':(icase,glob)cmake/**/*android*' ':(glob)cmake/**/*[Ii]os.cmake' ':(glob)engine/*/src/**/*android*' \
+                ':(glob)engine/*/src/**/*_ios.*' ':(glob)engine/*/src/**/ios_*' ':(exclude)engine/build' engine/player/app/android_main.cpp engine/player/app/ios_main.mm engine/player/CMakeLists.txt \
+                .github/phones.sh .github/workflows/release.yml tools/ci/release_archive.py tools/ci/android_ndk.sh; then phones='[]'; fi
           elif [[ $GITHUB_EVENT_NAME == schedule ]]; then
             kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=ccache-Linux-$GITHUB_SHA" --jq .total_count)
-            if [[ $kept != 0 ]]; then code=false pages=false; fi
+            phones='["android-arm32"]'
+            if [[ $kept != 0 ]]; then code=false pages=false phones='[]'; fi
           fi
-          printf 'code=%s\npages=%s\n' "$code" "$pages" | tee -a "$GITHUB_OUTPUT"
+          printf 'code=%s\npages=%s\nphones=%s\n' "$code" "$pages" "$phones" | tee -a "$GITHUB_OUTPUT"
 
   linux:
     needs: checks
@@ -203,9 +209,28 @@ jobs:
           ctest --preset windows-clangcl --no-tests=error -j 4 --output-junit "%CD%\build\tests.xml" -R "%BY_SYSTEM%" -E "%LEFT_OUT%"
       - *failures
 
+  phones:
+    needs: checks
+    if: needs.checks.outputs.phones != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(needs.checks.outputs.phones) }}
+    runs-on: ${{ matrix.preset == 'ios-arm64' && 'xcode-27' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: ${{ matrix.preset == 'ios-arm64' && '/Applications/Xcode_27.2.app/Contents/Developer' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: the player compiles
+        run: bash .github/phones.sh compile ${{ matrix.preset }}
+
   # one name for main to ask for: a part that a change does not need is skipped, one that failed or was ended is not
   ready:
-    needs: [checks, linux, macos, windows]
+    needs: [checks, linux, macos, windows, phones]
     if: ${{ always() && github.event.repository.visibility != 'private' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
