@@ -177,6 +177,7 @@ CommandResult build_and_run(Session& s, const CommandArgs& a) {
     std::vector<std::string> args{"build", s.project_folder(), "--platform", platform, "--out", out};
     if (!storefront.empty()) args.insert(args.end(), {"--storefront", storefront});
     if (has_install) args.push_back("--install");
+    if (a.flag("verify_bake")) args.push_back("--verify-bake");
     args.push_back("--launch");
     std::size_t device_word = 0;
     if (has_device && !device.empty()) {
@@ -246,7 +247,9 @@ CommandResult build_and_run(Session& s, const CommandArgs& a) {
             if (!to.tool_program(program, error)) return CommandResult::fail(error);
             const std::string target = has_device && !device.empty() ? device : display;
             const std::string title = "Build and run " + std::string(platform::file_name(to.project_folder())) + " on " + target;
-            return start_operation(to, platform::OperationDesc{title, platform::ProgramClass::Engine, std::move(program), args, "build"}, a.flag("wait"),
+            auto command = args;
+            if (to.extensions_allowed()) command.push_back("--trust-extensions");
+            return start_operation(to, platform::OperationDesc{title, platform::ProgramClass::Engine, std::move(program), std::move(command), "build"}, a.flag("wait"),
                                    [platform, device, person, remembers = has_device && !simulator, params = a.params, project = to.project_revision()](Session& session, const platform::OperationState& o) {
                 session.touch("build");
                 if (project != session.project_revision()) return;
@@ -274,7 +277,8 @@ constexpr CommandParam kDeviceList[] = {{"platform", "string", "the platform who
                                         {"project", "string", "the project whose ABIs decide which device is usable; the open project by default", false},
                                         {"sdk", "string", "an Android SDK folder whose platform-tools/adb lists them; else ANDROID_HOME's, else the module's; refused through MCP, which takes those only", false},
                                         {"device", "string", "the serial, name or model of the one Android device that is asked for its version and ABIs; else the one ANDROID_SERIAL names, else none is asked", false}};
-constexpr CommandParam kBuildAndRun[] = {{"storefront", "string", "the public steam or epic layout selected from project.json", false}, {"platform", "string", "a platform whose exporter starts the app (host desktop macos/windows/linux, or mobile android/ios); the one used last, else the host platform", false},
+constexpr CommandParam kBuildAndRun[] = {{"verify_bake", "bool", "bake twice in fresh processes and compare every output", false},
+                                         {"storefront", "string", "the public steam or epic layout selected from project.json", false}, {"platform", "string", "a platform whose exporter starts the app (host desktop macos/windows/linux, or mobile android/ios); the one used last, else the host platform", false},
                                          {"device", "string", "for mobile platforms, a device's id, name or model of device.list; the one used last for the platform, else the one that is connected; a name given through MCP is for this build alone", false},
                                          {"options", "object", "the exporter's own options by name, as jage build --<name> <value> takes them (launch-timeout among them)", false},
                                          {"test_build", "bool", "the game's C# on .NET's own runtime, for this machine and not for players, which needs no linker; the last choice for the platform, else true where this machine has none", false},

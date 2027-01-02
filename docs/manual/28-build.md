@@ -18,6 +18,54 @@ jage script test --project .
 jage build . --platform macos --out builds/macos
 ```
 
+### Bake steps in C#
+
+Use a bake step to turn a project's source files into data the game reads. Add the method to the project's `editor` folder. Choose a unique command name with a project prefix. The compiler checks the signature and writes the calls alongside the editor commands. Only the build can supply the input files and collect the results. Put other tools' setup in `EditorExtension.Start`. An editor assembly with bake steps may have no module initializer.
+
+```csharp
+using System;
+using System.Buffers.Binary;
+using Jage.Editor;
+
+public static class Garden
+{
+    [BakeStep("garden.count", Inputs = new[] { "plants.txt" }, Outputs = new[] { "counts.bin" })]
+    public static void Count(BakeContext context)
+    {
+        byte[] plants = context.Read("plants.txt");
+        Span<byte> bytes = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, plants.Length);
+        context.Write("counts.bin", bytes);
+    }
+}
+```
+
+Save the four bytes `mint` in `plants.txt` at the project root. Add this member to `settings.build` in `project.json`.
+
+```json
+"bake_steps": ["garden.count"]
+```
+
+Choose **Window > Build**, check **Verify bake steps** and click **Build**. The project needs a game in `source` and permission under **Tools > Trust Editor Extensions**. From the project folder on a Mac run the following command. On Windows use `windows` for the platform.
+
+```sh
+jage build . --platform macos --out builds/macos --trust-extensions --verify-bake
+```
+
+A direct build requires `--trust-extensions` each time, including on a build server. It applies to this project for the duration of this build. The editor uses the choice saved for this folder. An MCP caller cannot grant permission. A build with no steps needs neither permission nor the editor assembly.
+
+The file `baked/counts.bin` under `Application.LooseDataPath` holds `04 00 00 00`. The build signs the data with the rest of the layout. It leaves the source files alone and omits the step list from the shipped project. In the build report, `notes` names each command and says whether the result was built, cached or verified.
+
+Give paths relative to the project for inputs and to `baked/` for outputs. Keep `build.loose` outside that folder. Use forward slashes and names valid on Windows. The context lists both sets in ordinal order.
+
+Each read gives a fresh copy. Write each declared output once. A missing input, an undeclared read or write, a missing output or two steps writing the same file stops the build and names the file. The steps are independent. No step reads another step's results.
+
+Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix epoch), `context.Random` for an engine random stream seeded with 1 and explicit encodings and byte order for portable output. The worker checks direct calls in the step and its compiled helpers for common sources of variation, including the host clock and file system. This check cannot predict calls made through reflection or every library. Run code only from authors you trust.
+
+Each invocation runs in a fresh child of the editor profile. It starts no extension and needs no scene. The build hashes the command, assemblies, file names and input bytes and saves all outputs together in `cache/build/bake`. A damaged entry is rebuilt. `--clean` skips cache reads.
+
+`--verify-bake` always runs twice, the second time in reverse order, and reports the step and file on a byte difference. Only after every step succeeds does the build publish cache entries and include the files in the layout. Cancellation ends the worker with its parent. Test `cli.bake_steps` checks the same bytes on every host and keeps the previous layout through failures and cancellation.
+
 ### Full-screen passes
 
 Give each pass a shader path relative to the folder holding `project.json`. You can keep `shaders/tint.slang` beside your other project folders or put it under `assets/` and use `assets/shaders/tint.slang`. Run `jage assets scan` for new files under `assets/`.
@@ -494,7 +542,7 @@ A client export with `settings.framework` set to true selects the framework play
 
 ```sh
 jage build <project> --platform <platform> --out <dir> [--profile <name>] [--runtime <dir>]
-    [--assembly <dll>]... [--library <dll>]... [--module <lib>]... [--census-module <lib>]... [--server] [--clean] [--symbols <dir>] [--code-base <build>]
+    [--assembly <dll>]... [--library <dll>]... [--module <lib>]... [--census-module <lib>]... [--server] [--clean] [--trust-extensions] [--verify-bake] [--symbols <dir>] [--code-base <build>]
     [--release | --development [--coreclr]] [--sequence <n>] [--lock-wait <s>] [--signing-key env:<variable>|file:<path>] [--pack-key <pack>=env:<variable>|file:<path>]...
     [<the platform's options>]... [--base <build|index> [--reblock] [--store steam|<bytes>|<port store>]] [--json]
 ```

@@ -37,6 +37,7 @@
 #include "jage/platform/secret.hpp"
 #include "jage/platform/thread.hpp"
 #include "jage/scene/project.hpp"
+#include "bake_steps.hpp"
 #include "build_talk.hpp"
 #include "shader_census.hpp"
 
@@ -219,6 +220,10 @@ int cmd_build_variants(std::span<const std::string_view> args) {
 }
 
 int cmd_build(std::span<const std::string_view> args) {
+    if (args.size() == 1 && args.front() == "--trust-extensions") {
+        std::string worker;
+        if (platform::get_env("JAGE_BAKE_WORKER", worker) && worker == "1") return detail::bake_worker();
+    }
     if (!args.empty() && args[0] == "info" && std::find(args.begin(), args.end(), "--platform") == args.end()) return cmd_build_info(args.subspan(1));
     if (!args.empty() && args[0] == "variants" && std::find(args.begin(), args.end(), "--platform") == args.end()) return cmd_build_variants(args.subspan(1));
     // a platform's plug-in from its installed export package registers its options before they are read; an unknown platform is said before them
@@ -261,6 +266,8 @@ int cmd_build(std::span<const std::string_view> args) {
         else if (a == "--shaders-only") o.shaders_only = true;
         else if (a == "--load-player") load_player = true;
         else if (a == "--device-table" && v) o.device_table = args[++i];
+        else if (a == "--trust-extensions") o.trust_extensions = true;
+        else if (a == "--verify-bake") o.verify_bake = true;
         else if (a == "--clean") o.clean = true;
         else if (a == "--symbols" && v) o.symbols = platform::absolute_path(args[++i]);
         else if (a == "--code-base" && v) o.code_base = platform::absolute_path(args[++i]);
@@ -1183,11 +1190,11 @@ bool probe_build() {
 }  // namespace jage::build
 
 JAGE_COMMAND_MORE("build", "build", "build a project into the player layout through its platform's exporter: content in packs, code and engine runtime in their own files, a signed manifest (--release: with the project's own release key, which its first release build makes), and the platform's packaging (a macOS bundle, sealed with a Developer ID, the hardened runtime and a notarisation with --sign-identity and --notarize, an Android APK with the device-owner command when player.android_kiosk is true, a screensaver beside a desktop game with --screensaver (<Name>.saver on macOS, <Name>.scr on Windows), a Windows game for Windows 10 too with --windows-10 on, desktop builds started on the host with --launch, and an iOS app or an Android APK installed on a device and started with --install and --launch); --progress writes the records of an operation, each stage a step and the started app's lines as output; info prints which engine made a built game; variants counts distinct shader variants per shipped material and checks build.max_variants_per_material when set; --help lists the platforms and their options",
-                  "<project> --platform <platform> --out <dir> [--storefront steam|epic] [--allow-package-steps <package>]... [--profile <name>] [--textures-by-path auto|all|none|<folder,...>] [--runtime <dir>]... [--assembly <dll>]... [--library <dll>]... [--module <lib>]... [--census-module <lib>]... [--server] [--shaders-only [--device-table <name|file.json>]] [--load-player] [--clean] [--symbols <dir>] [--code-base <build>] [--release | --development [--coreclr]] [--sequence <n>] [--revision <sha>] [--lock-wait <s>] [--signing-key env:<variable>|file:<path>] [--pack-key <pack>=env:<variable>|file:<path>]... [<the platform's options>]... [--base <build|index> [--reblock] [--store steam|<bytes>|<port store>]] [--json | --progress] [-- <the launched app's arguments>] | info <build folder | package> [--json] | variants <project> [--json]",
+                  "<project> --platform <platform> --out <dir> [--storefront steam|epic] [--allow-package-steps <package>]... [--profile <name>] [--textures-by-path auto|all|none|<folder,...>] [--runtime <dir>]... [--assembly <dll>]... [--library <dll>]... [--module <lib>]... [--census-module <lib>]... [--server] [--shaders-only [--device-table <name|file.json>]] [--load-player] [--clean] [--trust-extensions] [--verify-bake] [--symbols <dir>] [--code-base <build>] [--release | --development [--coreclr]] [--sequence <n>] [--revision <sha>] [--lock-wait <s>] [--signing-key env:<variable>|file:<path>] [--pack-key <pack>=env:<variable>|file:<path>]... [<the platform's options>]... [--base <build|index> [--reblock] [--store steam|<bytes>|<port store>]] [--json | --progress] [-- <the launched app's arguments>] | info <build folder | package> [--json] | variants <project> [--json]",
                   &jage::build::cmd_build, &jage::build::exporter_usage, Runs,
                   {.values = "platform storefront allow-package-steps profile textures-by-path sequence revision lock-wait store device-table",
                    .paths = "out runtime assembly library module census-module symbols code-base signing-key pack-key base",
-                   .flags = "server shaders-only load-player clean release development coreclr reblock json progress",
+                   .flags = "server shaders-only load-player clean trust-extensions verify-bake release development coreclr reblock json progress",
                    .more = &jage::build::exporter_option_kind});
 JAGE_COMMAND("patch", "build", "the chunk-delta patch estimate against the last shipped build, with the budgets as a gate, the changed derivations and the inputs they came from, a check that only the engine (50 MB) or only code (20 MB) changed; a build's chunk index; a folder's signed manifest; a content patch published to an origin; a build rebased on a shipped one's game library and C++ modules; a newer engine runtime put into a finished build",
              "estimate --base <build|index> (--new <build|index> | --changed-deriver <name>...) [--store steam|<bytes>|<port store>] [--expect-zero] [--engine-only | --code-only] [--max-bytes <bytes>] [--json] | index <build> --out <index.json> [--chunk <bytes>] | manifest <folder> --out <dir> [--sequence <n>] | publish <build|manifest dir> --origin <dir> [--content <folder>] [--trusted-key <hex>] | code-base <build> --base <shipped build> [--symbols <dir>] | runtime <build> --runtime <dir> [--out <dir>] [--symbols <dir>] [--signing-key env:<variable>|file:<path>] [--json]", &jage::build::cmd_patch, None,

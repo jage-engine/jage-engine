@@ -1251,20 +1251,6 @@ std::vector<std::string> type_assemblies(const std::string& folder, bool debug, 
     return paths;
 }
 
-std::string extension_record(const std::string& path) {
-    return platform::join(platform::join(platform::engine_data_directory(), "projects"), stable_hex(core::fnv1a64(path)) + ".extensions");
-}
-
-std::optional<bool> extension_choice(std::string_view folder) {
-    const std::string path = platform::canonical_path(folder), file = extension_record(path);
-    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
-    std::string answer;
-    if (path.empty() || !platform::read_text(file, answer)) return {};
-    if (answer == "yes\n" + path) return true;
-    if (answer == "no\n" + path) return false;
-    return {};
-}
-
 void script_stamps(const std::string& dir, std::vector<std::string>& files, bool& has_code, bool editor = false) {
     std::vector<platform::FileInfo> entries;
     if (!platform::list_directory(dir, entries)) return;
@@ -1348,7 +1334,7 @@ void Session::Opening::read(bool batch, bool beside) {
     if (const auto* off = preferences.find("extensions_off"); off && off->type() == core::json::Type::Array)
         for (const auto& name : off->as_array()) if (name.type() == core::json::Type::String) extensions_off.push_back(name);
     const std::string root(project->folder());
-    if (types) trust = extension_choice(root);
+    if (types) trust = build::extension_choice(root);
     if (watches) scripts = script_files(root, extensions, editor_present, source_present);
     else if (extensions) editor_present = scripting::project_has_editor_code(root);
     if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr);
@@ -5864,8 +5850,8 @@ std::vector<std::string> Session::edit_schema_assemblies() const {
 }
 
 bool Session::remember_extensions(std::string_view folder, bool allow, bool only_if_unset) {
-    if (only_if_unset && extension_choice(folder).has_value()) return true;
-    const std::string path = platform::canonical_path(folder), file = extension_record(path);
+    if (only_if_unset && build::extension_choice(folder).has_value()) return true;
+    const std::string path = platform::canonical_path(folder), file = build::extension_record(path);
     const std::string dir(platform::parent_path(file));
     const platform::EngineRootAccess own(platform::EngineRoot::Preferences, dir, platform::EngineFolderOnly{});
     return !path.empty() && platform::create_directories(dir) && platform::write_text(file, (allow ? "yes\n" : "no\n") + path);

@@ -1423,6 +1423,29 @@ JAGE_TEST(panels, build_panel_runs_desktop_build_non_blocking_with_progress_canc
 }
 
 // Bug: beside the Inspector on a screen of 1280 the bar squeezed its check boxes to a line, broke a button into three rows and cut the next one off.
+JAGE_TEST(panels, the_build_panel_keeps_the_choice_to_verify_bake_steps_while_it_rebuilds) {
+    const jage::test::TempDir tmp("build-panel-bake");
+    const std::string root = tmp.child("project");
+    std::string error;
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(jage::scene::Project::create(root, "garden", error) && s.open_project(root, error));
+    const auto panel = ed::make_panel("build");
+    jage::ui::Document empty, before, after;
+    panel->build(s, empty.root());
+    JAGE_CHECK(!empty.root().find("build-verify-bake"));
+    s.project()->settings().set("build", j::Value(j::Object{{"bake_steps", j::Value(j::Array{j::Value("garden.count")})}}));
+    panel->build(s, before.root());
+    auto* choice = before.root().find("build-verify-bake");
+    JAGE_CHECK(choice && !choice->checked());
+    if (!choice) return;
+    choice->set_checked(true);
+    choice->on_change(*choice);
+    panel->build(s, after.root());
+    auto* held = after.root().find("build-verify-bake");
+    JAGE_CHECK(held && held->checked());
+}
+
 JAGE_TEST(panels, the_build_panels_bar_shows_every_choice_and_button_in_a_narrow_dock) {
     const jage::test::TempDir tmp("build-panel-narrow");
     const std::string root = tmp.child("project");

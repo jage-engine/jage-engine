@@ -262,6 +262,11 @@ if(JAGE_BUILD_TESTS)
         set_tests_properties(cli.no_code PROPERTIES TIMEOUT 600)
         jage_dotnet_tests(TESTS cli.no_code)
     endif()
+    if(JAGE_CSHARP AND JAGE_PROFILE STREQUAL "editor")
+        jage_python_test(NAME cli.bake_steps COMMAND ${JAGE_ROOT}/cli/bake_steps.py $<TARGET_FILE:jage> ${JAGE_PLATFORM_NAME})
+        set_tests_properties(cli.bake_steps PROPERTIES TIMEOUT 600 LABELS managed RESOURCE_LOCK jage_csharp_build)
+        jage_dotnet_tests(TESTS cli.bake_steps)
+    endif()
     # the first-game path of manual 39 against the installed engine, outside the build tree: install, new, script build, script test, play, build, the built player
     if(JAGE_CSHARP AND JAGE_CSHARP_AOT AND NOT JAGE_PROFILE STREQUAL "server")
         add_test(NAME cli.first_game COMMAND ${CMAKE_COMMAND} -DBUILD=${JAGE_BINARY_ROOT} -DSOURCE=${JAGE_ROOT} -DCONFIG=$<CONFIG> -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}

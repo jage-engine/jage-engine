@@ -346,6 +346,10 @@ Open the URL printed in the terminal. Click **Fullscreen** to fill the screen. E
 
 Publish the whole folder on one HTTPS origin. Give the page and files the two response headers listed in `hosting.txt`. The browser needs them to share memory across the game's threads. See [Web](../manual/28-build.md#web) to build the runtime or embed the game inside your own page.
 
+## Bake a data file
+
+Follow [Bake steps in C#](../manual/28-build.md#bake-steps-in-c) to count the bytes in a text file and ship the answer. Choose **Window > Build > Verify bake steps** before clicking **Build**. Change the text and build again. Look for the changed count in `baked/counts.bin` beside the built game's other data. A build server needs `--trust-extensions` for that project. Add `--verify-bake` to check the output twice.
+
 ## Check a world with missing ground
 
 If you see the persistent objects but the ground is missing, check the Console for a warning that names the scene and its chunks. In a game with scripts, check again after you stop Play.

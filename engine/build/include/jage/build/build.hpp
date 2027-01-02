@@ -39,6 +39,10 @@ namespace jage::build {
 [[nodiscard]] std::shared_ptr<const renderer::ProjectShaders> read_project_shaders(const assets::Manifest& manifest, const platform::ResolvedRoot& root,
                                                                                   const scene::LeftOutFiles* census = nullptr);
 
+// The editor and a build started through MCP read the same choice for the resolved project folder.
+[[nodiscard]] std::string extension_record(const std::string& path);
+[[nodiscard]] std::optional<bool> extension_choice(std::string_view folder);
+
 struct BuildOptions {
     std::string project;
     std::string platform;               // an exporter's name (exporters(): macos, windows, linux, android and every registered one)
@@ -64,6 +68,8 @@ struct BuildOptions {
     bool server = false;               // a server build: the game's assemblies ship as IL for CoreCLR; a client build ships them compiled
     bool shaders_only = false;          // the shaders and native shader libraries into the build cache and nothing into `out`: no driver makes the listed pipelines (manual 28)
     std::string device_table;           // with shaders_only: the census plays without a graphics device, on a named or declared table (manual 08, "Device tables")
+    bool trust_extensions = false;      // grant permission for this build only
+    bool verify_bake = false;           // bake twice in fresh processes, ignoring cached outputs
     bool clean = false;                 // read and write everything instead of keeping what the previous build into --out left unchanged
     std::optional<std::string> textures_by_path;  // CLI override for build.textures_by_path: auto, all, none, or comma-separated folders
     std::string symbols;                // where a client build's symbol file goes, under its build id; empty: <out>/../symbols

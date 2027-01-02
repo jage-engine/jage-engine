@@ -169,6 +169,8 @@ CommandResult build_run(Session& s, const CommandArgs& a) {
     o.storefront = a.str("storefront");
     if (const std::string tbp = a.str("textures_by_path"); !tbp.empty()) o.textures_by_path = tbp;
     o.server = a.flag("server");
+    o.trust_extensions = s.extensions_allowed();
+    o.verify_bake = a.flag("verify_bake");
     o.release = a.flag("release");
     if (o.release && a.flag("test_build")) return CommandResult::fail("a release build is for players and a test build for a try: name one of release and test_build");
     TestBuild kind = test_build_of(s, a, o.platform);
@@ -238,6 +240,7 @@ CommandResult build_run(Session& s, const CommandArgs& a) {
         if (o.textures_by_path.has_value() && !o.textures_by_path->empty()) args.insert(args.end(), {"--textures-by-path", *o.textures_by_path});
         if (!o.runtime.empty()) args.insert(args.end(), {"--runtime", o.runtime});
         if (!o.symbols.empty()) args.insert(args.end(), {"--symbols", o.symbols});
+        if (o.verify_bake) args.push_back("--verify-bake");
         if (o.server) args.push_back("--server");
         if (o.release) args.push_back("--release");
         if (!o.base.empty()) args.insert(args.end(), {"--base", o.base});
@@ -256,7 +259,8 @@ CommandResult build_run(Session& s, const CommandArgs& a) {
             if (std::string late; !in.settle_work(late)) return CommandResult::fail("cannot build while terrain writes are pending: " + late);
             if (test_build) args.insert(args.end(), {"--development", "--coreclr"});
             args.push_back("--json");
-            return saved_first(in, "build.run", a, {.all = true}, true, [title, args = std::move(args), wait = a.flag("wait")](Session& to) {
+            return saved_first(in, "build.run", a, {.all = true}, true, [title, args = std::move(args), wait = a.flag("wait")](Session& to) mutable {
+                if (to.extensions_allowed()) args.push_back("--trust-extensions");
                 std::string program, error;
                 if (!to.settle_work(error)) return CommandResult::fail("cannot build yet: " + error);  // what the save began
                 if (!to.tool_program(program, error)) return CommandResult::fail(error);
@@ -637,7 +641,8 @@ constexpr CommandParam kAppSet[] = {{"field", "string", "product_name, company_n
 constexpr CommandParam kTexturesByPath[] = {{"profile", "string", "project profile name (empty for the project default)"}, {"value", "any", "auto, all, none, an array or comma-separated list of folder prefixes below assets/, or null to clear"}};
 constexpr CommandParam kScenes[] = {{"boot", "string", "the scene the built game starts with; it always ships"}, {"ship", "array", "the scenes a build ships, as [\"main\", \"forest\"] or main,forest; the others stay out of the build, the boot and persistent scenes always ship"}, {"development", "array", "additional scenes included only in --development builds, as [\"greybox\", \"art_gym\"] or greybox,art_gym; never the boot or a persistent scene"}};
 constexpr CommandParam kLayout[] = {{"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names); the editor's platform by default"}, {"out", "string", "the build folder; builds/<platform> with a subfolder per storefront by default"}, {"shipped", "string", "the last shipped build's chunk index; the build folder name plus .shipped.json by default"}, {"development", "bool", "include development-only scenes and development packs in the layout"}};
-constexpr CommandParam kRun[] = {{"base", "string", "release folder or patch index, by default the last recorded shipment"}, {"reblock", "bool", "form blocks anew and estimate the download"}, {"load_player", "bool", "download the platform's player of this engine's release first when it is missing"},
+constexpr CommandParam kRun[] = {{"verify_bake", "bool", "bake twice in fresh processes and compare every output"},
+                                 {"base", "string", "release folder or patch index, by default the last recorded shipment"}, {"reblock", "bool", "form blocks anew and estimate the download"}, {"load_player", "bool", "download the platform's player of this engine's release first when it is missing"},
                                  {"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names, an installed package's plug-in included)"}, {"options", "object", "the exporter's own options by name, as jage build --<name> <value> takes them"}, {"out", "string", "builds/<platform> with a subfolder per storefront by default"}, {"profile", "string", "the project profile, desktop by default"}, {"textures_by_path", "string", "override build.textures_by_path for this build: auto, all, none, or comma-separated folder prefixes below assets/"}, {"runtime", "string", "the player runtime folder"}, {"assemblies", "array", "game assemblies after the project's"}, {"libraries", "array", "assemblies the game references, after the project's"}, {"server", "bool", "a server build: the game ships as IL for CoreCLR; a client build compiles it with NativeAOT"}, {"symbols", "string", "where the symbol file goes under the build id, builds/symbols by default"}, {"release", "bool", "a build to give out: signed with the project's own release key, which its first release build makes, as jage build --release"}, {"test_build", "bool", "the game's C# on .NET's own runtime, for a try and not for players, which every machine makes for every desktop platform; the last Build And Run's choice for the platform, else true where this machine makes no finished game for it"}, {"code_base", "string", "a shipped client build: its game library stays, the new one ships as a binary diff"}, {"lock_wait", "number", "seconds a client build waits for another build of the same game to finish compiling, 1800 by default; 0 fails at once, naming the process that compiles"}, {"wait", "bool", "in a window, returns when the build ends with its result; false (default in a window) starts a build operation and returns its id at once"}};
 constexpr CommandParam kShip[] = {{"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names)"}, {"out", "string", "the build folder"}, {"shipped", "string", "where the chunk index goes"}};
 
@@ -898,6 +903,17 @@ public:
         if (e != nullptr || packs == nullptr) { show_platforms(s, root); return; }
         const bool measured = layout.find("measured")->as_bool();
         add_child(root, "Label", "", "jage-dim", std::string(layout.find("from_file")->as_bool() ? "packs.json" : "default layout (no packs.json)") + ", layout " + layout.find("layout")->as_string().substr(0, 12));
+        if (const auto* settings = s.project()->settings().find("build"); settings && settings->find("bake_steps")) {
+            const Value& steps = *settings->find("bake_steps");
+            if (steps.type() == core::json::Type::Array && !steps.as_array().empty()) {
+                auto& verify = add_child(root, "Toggle", "build-verify-bake", "", "Verify bake steps");
+                verify.set_checked(verify_bake_);
+                verify.set_attribute("tooltip", "Run every step twice and compare the files before shipping them");
+                verify.on_change = [this](ui::Element& e) { verify_bake_ = e.checked(); };
+                for (const auto& step : steps.as_array())
+                    if (step.type() == core::json::Type::String) add_child(root, "Label", "", "jage-hint", step.as_string());
+            }
+        }
         // the scenes in the build: the boot scene and a ship toggle per scene (build.scenes)
         if (const Value* scenes = layout.find("scenes"); scenes != nullptr && !scenes->as_array().empty()) {
             ui::Element& box = add_child(root, "VisualElement", "build-scenes", "jage-component");
@@ -1039,6 +1055,7 @@ private:
         dirty = true;
     }
     void run_now(Session& s, Object args, std::string to, std::string missing) {
+        if (verify_bake_) args.emplace_back("verify_bake", Value(true));
         started_device_ = std::move(to);
         started_missing_ = std::move(missing);
         const CommandResult r = s.run("build.and-run", Value(std::move(args)));
@@ -1425,6 +1442,7 @@ private:
         Object options;
         for (const auto& [name, value] : options_) if (!value.empty()) options.emplace_back(name, Value(value));
         Object given{{"platform", Value(platform_)}, {"storefront", Value(storefront_)}, {"lock_wait", Value(10)}, {"options", Value(std::move(options))}};
+        if (verify_bake_) given.emplace_back("verify_bake", Value(true));
         if (reblock_) given.emplace_back("reblock", Value(true));
         if (release_) given.emplace_back("release", Value(true));
         else if (test_ || !native_refused_.empty()) given.emplace_back("test_build", Value(is_test()));
@@ -1459,6 +1477,7 @@ private:
     std::string device_;
     bool device_chosen_ = false;  // device_ was chosen in this panel's menu
     [[nodiscard]] bool is_test() const { return !native_refused_.empty() || (!release_ && test_.value_or(platform_ == build::host_platform() && !linker_missing_.empty())); }
+    bool verify_bake_ = false;
     bool reblock_ = false;
     bool release_ = false;         // Build makes a release build; Build & Run stays a try on this machine or a device
     std::optional<bool> test_;     // the toggle's choice; empty: a test build where this machine has no linker

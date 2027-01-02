@@ -25,6 +25,7 @@
 
 #include "json_members.hpp"
 #include "layout_paths.hpp"
+#include "bake_steps.hpp"
 #include "package_steps.hpp"
 #include "notices.hpp"
 #include "runtime_files.hpp"
@@ -137,7 +138,7 @@ using core::json::Object;
 using core::json::Type;
 using core::json::Value;
 
-constexpr std::string_view kBuildKeys[] = {"loose", "keep_assets", "textures_by_path", "recorded_loads", "include_shaders", "fonts.languages", "fonts.emoji", "fonts.players_type_text", "max_pipelines_per_tier", "max_variants_per_material", "shader_census.frames", "shader_census.tiers",
+constexpr std::string_view kBuildKeys[] = {"bake_steps", "loose", "keep_assets", "textures_by_path", "recorded_loads", "include_shaders", "fonts.languages", "fonts.emoji", "fonts.players_type_text", "max_pipelines_per_tier", "max_variants_per_material", "shader_census.frames", "shader_census.tiers",
                                            "shader_census.runs", "shader_census.skip_scenes", "shader_census.scripted_only", "shader_census.keywords", "shader_census.flipped_materials"};
 JAGE_SETTINGS_SECTION("build", kBuildKeys);
 
@@ -1559,7 +1560,11 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
             core::json::ParseError pe;
             const bool parsed = core::json::parse(text, doc, pe) && doc.type() == Type::Object;
             const bool own_members = parsed && (doc.find("id") != nullptr || doc.find("release_key") != nullptr);
-            if (parsed && (left_out || own_members)) {
+            Value* settings = parsed ? doc.find("settings") : nullptr;
+            Value* build = settings ? settings->find("build") : nullptr;
+            const bool bakes = build && build->find("bake_steps");
+            if (parsed && (left_out || own_members || bakes)) {
+                if (bakes) build->erase("bake_steps");
                 if (left_out) {
                     if (Value* docs = doc.find("documents"); docs != nullptr && docs->type() == Type::Array) {
                         std::erase_if(docs->as_array(), [&](const Value& entry) {
@@ -4492,6 +4497,12 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
     };
 
     if (!documents_whole(project, o.development, error)) return false;
+    std::vector<OutFile> baked_files;
+    if (const auto* settings = project.settings().find("build"); settings && settings->find("bake_steps")) {
+        StageClock bake_clock(&result, &o.stage_ended);
+        if (!detail::bake_steps(project, o, baked_files, result.notes, error)) return false;
+        if (!baked_files.empty()) bake_clock.end("bake");
+    }
     Collected c;
     const std::string_view effective_family = (o.platform == "ios" || o.platform == "android") ? std::string_view("mobile") : std::string_view(result.family);
     // a mobile client outside iOS ships a texture pack per format (manual 28, "Texture packs"); every iOS device samples ASTC
@@ -5211,6 +5222,11 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 if (!bounds.error().empty()) { error = "build.loose: " + bounds.error(); return false; }
                 for (const std::string& f : inside) {
                     const std::string path = f.empty() ? rel : rel + "/" + f;
+                    if (!baked_files.empty()) {
+                        std::string first = path.substr(0, path.find('/'));
+                        for (char& ch : first) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+                        if (first == "baked") { error = "build.loose: " + path + " uses the baked folder reserved for bake steps"; return false; }
+                    }
                     if (omit_shader_sources && (shader_source(path) || c.derived.renderer_shaders.contains(path))) {
                         error = "build.loose would ship shader source " + path + " in a client: remove it from the loose data or use --development";
                         return false;
@@ -5220,6 +5236,12 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                     files.push_back(OutFile{path, "data", std::move(source), {}, false});
                 }
             }
+
+    for (auto& baked_file : baked_files) {
+        if (omit_shader_sources && shader_source(baked_file.path)) { error = "a bake step would ship shader source " + baked_file.path; return false; }
+        if (is_managed_assembly(baked_file.bytes)) { error = "a bake step cannot ship a managed assembly: " + baked_file.path; return false; }
+        files.push_back(std::move(baked_file));
+    }
 
     // a loose .NET assembly is refused before the census plays
     const auto ships_il = [&](std::span<const std::uint8_t> bytes, const std::string& path) {
@@ -5396,6 +5418,8 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             }
             // build.loose data a census set reads (the world stage's coast): the census plays again when it comes, goes or changes
             for (const OutFile& f : files) {
+                if (f.cls == "data" && f.source.empty() && f.path.starts_with("baked/"))
+                    census_key.update("data " + f.path + " " + core::sha256(f.bytes).hex() + "\n");
                 if ((f.cls != "data" && f.cls != "code") || f.source.empty()) continue;
                 core::Sha256 h;
                 std::uint64_t size = 0;

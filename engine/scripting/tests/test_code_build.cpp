@@ -1054,13 +1054,15 @@ CODE_BUILD_CASE(an_editor_command_has_typed_arguments_and_a_project_name, Kind::
     const auto path = p::join(dir.path(), "editor/Commands.cs");
     CB_CHECK(p::write_text(path, R"(using Jage.Editor;
 public static class Commands {
+    [System.Runtime.CompilerServices.ModuleInitializer] public static void Initialize() {}
+    [BakeStep("lights.bake")] public static void Bake(EditorContext c) {}
     [EditorCommand("cli.open")] public static void Open(EditorContext c) {}
     [EditorCommand("lights.set")] public static void Set(EditorContext c, object value) {}
     [EditorCommand("lights.read")] public static int Read() => 5;
 }
 )"));
     CB_CHECK(timed_build(b, result, error) && !result.assembly.empty() && result.editor_error.contains("JAGE0027"));
-    for (const char* reason : {"project prefix", "string, bool, int", "static void method"}) CB_CHECK(result.editor_error.contains(reason));
+    for (const char* reason : {"project prefix", "string, bool, int", "static void method", "taking BakeContext", "module initializer"}) CB_CHECK(result.editor_error.contains(reason));
     CB_CHECK(p::write_text(path, R"(using Jage.Editor;
 public static class Commands {
     [EditorCommand("lights.set")] public static void Set(EditorContext c, int watts, bool on, float red, double green, string @class) {}

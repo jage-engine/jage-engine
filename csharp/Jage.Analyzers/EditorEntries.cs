@@ -24,6 +24,18 @@ namespace Jage.Analyzers
                 static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
                                   Title: c.Attributes[0].ConstructorArguments.ElementAtOrDefault(1).Value as string ?? "",
                                   Method: (IMethodSymbol)c.TargetSymbol));
+            var bakes = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.BakeStepAttribute", static (_, _) => true,
+                static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
+                                  Method: (IMethodSymbol)c.TargetSymbol));
+            var initializers = context.SyntaxProvider.ForAttributeWithMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute",
+                static (_, _) => true, static (c, _) => c.TargetSymbol.Locations[0]);
+            context.RegisterSourceOutput(editor.Combine(bakes.Collect()).Combine(initializers.Collect()), static (spc, input) =>
+            {
+                if (!input.Left.Left || input.Left.Right.IsEmpty) return;
+                foreach (var location in input.Right)
+                    spc.ReportDiagnostic(Diagnostic.Create(Signature, location, "BakeStep",
+                        "move the module initializer to EditorExtension.Start so it stays out of the bake process"));
+            });
             var panels = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorPanelAttribute", static (_, _) => true,
                 static (c, _) => (Type: (INamedTypeSymbol)c.TargetSymbol, Args: c.Attributes[0].ConstructorArguments));
             var drawers = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.GizmoDrawerAttribute", static (_, _) => true,
@@ -37,8 +49,9 @@ namespace Jage.Analyzers
                     (Path: Path.GetRelativePath(item.Right.FirstOrDefault() ?? Path.GetDirectoryName(item.Left.Path)!, item.Left.Path).Replace('\\', '/'),
                      Text: item.Left.GetText(token)?.ToString() ?? ""));
             var entries = classes.Collect().Combine(commands.Collect()).Combine(inspectors.Collect().Combine(sheets.Collect()));
-            context.RegisterSourceOutput(entries.Combine(drawers.Collect()).Combine(editor).Combine(panels.Collect()), static (spc, all) =>
+            context.RegisterSourceOutput(entries.Combine(drawers.Collect()).Combine(editor).Combine(panels.Collect()).Combine(bakes.Collect()), static (spc, data) =>
             {
+                var (all, steps) = data;
                 var input = all.Left;
                 if (!input.Right) return;
                 var code = new StringBuilder("""
@@ -99,7 +112,24 @@ namespace Jage.Analyzers
                 foreach (var (path, text) in registered.Right.Right.OrderBy(t => t.Path, StringComparer.Ordinal))
                     code.Append("            entries.AddStyleSheet(").Append(SymbolDisplay.FormatLiteral(path, true)).Append(", ")
                         .Append(SymbolDisplay.FormatLiteral(text, true)).AppendLine(");");
-                code.AppendLine("        }").AppendLine("    }").AppendLine("}");
+                code.AppendLine("        }");
+                code.AppendLine("        public static global::System.Action<global::Jage.Editor.BakeContext> FindBake(string name) => name switch");
+                code.AppendLine("        {");
+                foreach (var (name, method) in steps.OrderBy(item => item.Name, StringComparer.Ordinal))
+                {
+                    if (!ValidName(name) || !names.Add(name) || !method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod ||
+                        method.MethodKind != MethodKind.Ordinary || method.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal) ||
+                        method.Parameters.Length != 1 || method.Parameters[0].Type.ToDisplayString() != "Jage.Editor.BakeContext" ||
+                        method.Parameters[0].RefKind != RefKind.None || method.Parameters[0].IsOptional)
+                    {
+                        spc.ReportDiagnostic(Diagnostic.Create(Signature, method.Locations[0], name,
+                            "choose a unique name like garden.count and a public or internal static void method taking BakeContext"));
+                        continue;
+                    }
+                    code.Append("            ").Append(SymbolDisplay.FormatLiteral(name, true)).Append(" => ")
+                        .Append(method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(".@").Append(method.Name).AppendLine(",");
+                }
+                code.AppendLine("            _ => null").AppendLine("        };").AppendLine("    }").AppendLine("}");
                 spc.AddSource("EditorEntries.g.cs", code.ToString());
             });
         }

@@ -1,0 +1,255 @@
+// source: own, manual 28 "Bake steps in C#"
+#include "bake_steps.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include "jage/build/zip.hpp"
+#include "jage/core/diagnostics.hpp"
+#include "jage/core/hash.hpp"
+#include "jage/core/mcp_caller.hpp"
+#include "jage/core/sha256.hpp"
+#include "jage/core/version.hpp"
+#include "jage/core/work.hpp"
+#include "jage/platform/confine.hpp"
+#include "jage/platform/resolved_root.hpp"
+#include "jage/scene/project.hpp"
+#include "jage/scripting/host.hpp"
+
+namespace jage::build {
+
+std::string extension_record(const std::string& path) {
+    char key[17];
+    std::snprintf(key, sizeof key, "%016llx", static_cast<unsigned long long>(core::fnv1a64(path)));
+    return platform::join(platform::join(platform::engine_data_directory(), "projects"), std::string(key) + ".extensions");
+}
+
+std::optional<bool> extension_choice(std::string_view folder) {
+    const std::string path = platform::canonical_path(folder), file = extension_record(path);
+    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
+    std::string answer;
+    if (path.empty() || !platform::read_text(file, answer)) return {};
+    if (answer == "yes\n" + path) return true;
+    if (answer == "no\n" + path) return false;
+    return {};
+}
+
+namespace detail {
+using core::json::Array;
+using core::json::Object;
+using core::json::Type;
+using core::json::Value;
+
+int bake_worker() {
+    std::string request, error;
+    std::int32_t result = 1;
+    if (core::profile() != core::Profile::Editor || !platform::read_text("request.json", request)) return 1;
+    if (!scripting::clr_start(scripting::default_gc_profile(), error) ||
+        !scripting::clr_call(scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Bake", request, result, error)) {
+        core::emit(core::Severity::Error, "bake", error);
+        return 1;
+    }
+    return result;
+}
+
+namespace {
+using Bytes = std::vector<std::uint8_t>;
+
+struct Step {
+    std::string name, cache;
+    std::vector<std::string> inputs, outputs;
+    std::vector<Bytes> results;
+    platform::ScopedTempDir work{"bake-step"};
+    bool hit = false;
+};
+
+bool worker(const platform::ScopedTempDir& dir, const std::string& assembly, const Value& commands, const std::string& inputs, std::string& error) {
+    const Value request(Object{{"assembly", Value(assembly)}, {"commands", commands}, {"inputs", Value(inputs)}});
+    if (dir.path().empty() || !platform::write_text(dir.child("request.json"), core::json::write(request))) {
+        error = "cannot stage the bake request";
+        return false;
+    }
+    constexpr std::string_view args[] = {"build", "--trust-extensions"};
+    const std::pair<std::string, std::string> env[] = {{"JAGE_BAKE_WORKER", "1"}};
+    platform::ProcessResult result;
+    if (platform::run_tied(platform::ProgramClass::Engine, platform::executable_path(), args, result, dir.path(), env) &&
+        result.exit_code == 0 && result.signal == 0) return true;
+    if (!platform::read_text(dir.child("failure.txt"), error))
+        error = "the editor process stopped during bake (" + std::to_string(result.exit_code) + ") " + result.stderr_text + result.stdout_text;
+    return false;
+}
+
+// Snapshot the editor and its references together so the code that runs is the code in the cache key.
+bool prepare(const scene::Project& project, const platform::ScopedTempDir& dir, std::string& assembly, std::string& key, std::string& error) {
+    scripting::CodeBuild build;
+    build.project = project.resolved_root()->resolved();
+    build.editor = true;
+    scripting::CodeResult code;
+    if (scripting::project_names_assemblies(build.project)) { error = "bake steps need a game built from source. Remove player.assemblies."; return false; }
+    if (!scripting::build_project_code(build, code, error)) return false;
+    if (!code.editor_error.empty()) { error = code.editor_error; return false; }
+    if (code.editor_assembly.empty()) { error = "settings.build.bake_steps needs C# code in editor/"; return false; }
+    const std::string folder(platform::parent_path(code.editor_assembly));
+    std::vector<platform::FileInfo> files;
+    if (!platform::list_directory(folder, files)) { error = "cannot list " + folder; return false; }
+    std::ranges::sort(files, {}, &platform::FileInfo::name);
+    core::Sha256Stream hash;
+    hash.update("jage-bake-1\n");
+    for (const auto& file : files) {
+        if (file.directory || !file.name.ends_with(".dll")) continue;
+        Bytes bytes;
+        if (!platform::read_file_below(folder, file.name, 1ULL << 31, bytes) || !platform::write_file(dir.child(file.name), bytes)) {
+            error = "cannot stage " + file.name + " for baking";
+            return false;
+        }
+        hash.update(core::sha256(file.name).hex());
+        hash.update(core::sha256(bytes).hex());
+    }
+    assembly = dir.child(platform::file_name(code.editor_assembly));
+    key = hash.finish().hex();
+    return true;
+}
+
+bool paths(const Value* field, std::vector<std::string>& names, std::string& error) {
+    if (!field || field->type() != Type::Array) { error = "expected a list of file names"; return false; }
+    std::set<std::string> seen;
+    for (const auto& item : field->as_array()) {
+        const auto& name = item.as_string();
+        std::string folded, why;
+        if (name.empty() || name.size() > ZipTree::kMaxName ||
+            !platform::fold_relative(name, folded, why, platform::FolderItself::Refused, platform::PathForm::Windows) || folded != name ||
+            name.find('\\') != name.npos || !seen.insert(name).second) {
+            error = "use distinct relative file names with forward slashes: '" + name + "' " + why;
+            return false;
+        }
+        names.push_back(name);
+    }
+    return true;
+}
+
+bool inputs(const scene::Project& project, const std::string& assembly_key, Step& step, std::string& error) {
+    core::Sha256Stream hash;
+    hash.update(assembly_key);
+    hash.update(core::sha256(step.name).hex());
+    for (std::size_t i = 0; i < step.inputs.size(); ++i) {
+        const auto& name = step.inputs[i];
+        Bytes bytes;
+        if (!platform::read_file_below(project.resolved_root()->resolved(), name, 1ULL << 31, bytes)) {
+            error = "cannot read bake input '" + name + "' below the project";
+            return false;
+        }
+        if (!platform::write_file(step.work.child("input-" + std::to_string(i)), bytes)) { error = "cannot stage bake input " + name; return false; }
+        hash.update(core::sha256(name).hex());
+        hash.update(core::sha256(bytes).hex());
+    }
+    for (const auto& name : step.outputs) hash.update(core::sha256(name).hex());
+    step.cache = "build/bake/" + hash.finish().hex() + ".bake";
+    return true;
+}
+
+bool cached(const scene::Project& project, Step& step) {
+    std::string file, ignored;
+    ZipTree archive;
+    platform::MappedFile stored;
+    if (!project.cache_file(step.cache, file, ignored) || !stored.open(file) || stored.bytes().size() < 32) return false;
+    const auto body = stored.bytes().first(stored.bytes().size() - 32);
+    if (!std::ranges::equal(core::sha256(body).bytes, stored.bytes().last(32)) ||
+        !archive.open_bytes(body, "", ignored) || archive.size() != step.outputs.size()) return false;
+    std::vector<Bytes> data;
+    for (const auto& name : step.outputs) if (!archive.read(name, data.emplace_back())) return false;
+    step.results = std::move(data);
+    return true;
+}
+
+bool run(const std::string& assembly, Step& step, bool compare, std::string& error) {
+    const platform::ScopedTempDir dir("bake-result");
+    if (!worker(dir, assembly, Value(Array{Value(step.name)}), step.work.path(), error)) return false;
+    for (std::size_t i = 0; i < step.outputs.size(); ++i) {
+        Bytes bytes;
+        if (!platform::read_file(dir.child("output-" + std::to_string(i)), bytes)) { error = "missing output " + step.outputs[i]; return false; }
+        if (!compare) step.results.push_back(std::move(bytes));
+        else if (bytes != step.results[i]) { error = "--verify-bake: different bytes for '" + step.outputs[i] + "'"; return false; }
+    }
+    return true;
+}
+
+bool publish(const scene::Project& project, Step& step, std::vector<LayoutFile>& files, std::string& error) {
+    std::vector<ZipEntry> outputs;
+    for (std::size_t i = 0; i < step.outputs.size(); ++i) outputs.push_back({step.outputs[i], std::move(step.results[i])});
+    if (!step.hit) {
+        Bytes archive;
+        std::string file;
+        if (!write_zip(outputs, archive, error)) return false;
+        const auto digest = core::sha256(archive);
+        archive.insert(archive.end(), digest.bytes.begin(), digest.bytes.end());
+        if (!project.cache_root()->write_file(step.cache, archive, file, error, true)) return false;
+    }
+    for (auto& entry : outputs) files.push_back({"baked/" + entry.name, "data", {}, std::move(entry.data), false});
+    return true;
+}
+}  // namespace
+
+bool bake_steps(const scene::Project& project, const BuildOptions& options, std::vector<LayoutFile>& files,
+                std::vector<std::string>& notes, std::string& error) {
+    const auto* build = project.settings().find("build");
+    const auto* commands = build ? build->find("bake_steps") : nullptr;
+    if (!commands) return true;
+    if (commands->type() != Type::Array) { error = "settings.build.bake_steps needs an array of command names"; return false; }
+    if (commands->as_array().empty()) return true;
+    if (core::profile() != core::Profile::Editor) { error = "bake steps need the editor profile of jage"; return false; }
+    if (!options.trust_extensions || (core::mcp_call() && extension_choice(project.folder()) != true)) {
+        error = "Bake steps need trusted editor code. Choose Tools > Trust Editor Extensions or run jage build with --trust-extensions for this project.";
+        return false;
+    }
+    std::set<std::string> names;
+    for (const auto& command : commands->as_array()) {
+        if (command.type() != Type::String || command.as_string().empty() || !names.insert(command.as_string()).second) {
+            error = "use distinct command names in settings.build.bake_steps";
+            return false;
+        }
+    }
+    core::Work work("Prepare bake steps");
+    const platform::ScopedTempDir dir("bake-code");
+    std::string assembly, key;
+    if (!prepare(project, dir, assembly, key, error) || !worker(dir, assembly, *commands, {}, error)) return false;
+    std::string text;
+    Value rows;
+    core::json::ParseError why;
+    if (!platform::read_text(dir.child("result.json"), text) || !core::json::parse(text, rows, why) ||
+        rows.type() != Type::Array || rows.as_array().size() != names.size()) { error = "missing bake declarations. Rebuild the editor code."; return false; }
+    std::vector<Step> steps;
+    std::set<std::string> written;
+    for (const auto& row : rows.as_array()) {
+        auto& step = steps.emplace_back();
+        step.name = commands->as_array()[steps.size() - 1].as_string();
+        if (!paths(row.find("inputs"), step.inputs, error) || !paths(row.find("outputs"), step.outputs, error)) { error = step.name + ": " + error; return false; }
+        if (step.outputs.empty()) { error = step.name + ": declare at least one output in Outputs"; return false; }
+        for (auto name : step.outputs) {
+            for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+            if (!written.insert(name).second) { error = step.name + ": two bake outputs name '" + name + "'"; return false; }
+        }
+        if (!inputs(project, key, step, error)) { error = step.name + ": " + error; return false; }
+    }
+    for (const auto& path : written)
+        for (auto at = path.find('/'); at != path.npos; at = path.find('/', at + 1))
+            if (written.contains(path.substr(0, at))) { error = "a bake output is also a folder of " + path; return false; }
+    for (auto& step : steps) {
+        work.step("Bake " + step.name);
+        step.hit = !options.verify_bake && !options.clean && cached(project, step);
+        if (!step.hit && !run(assembly, step, false, error)) { error = step.name + ": " + error; return false; }
+    }
+    if (options.verify_bake) {
+        for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
+            work.step("Verify " + it->name);
+            if (!run(assembly, *it, true, error)) { error = it->name + ": " + error; return false; }
+        }
+    }
+    for (auto& step : steps) {
+        if (!publish(project, step, files, error)) { error = step.name + ": " + error; return false; }
+        notes.push_back("bake " + step.name + (step.hit ? " cached" : options.verify_bake ? " verified" : " built"));
+    }
+    std::ranges::sort(files, {}, &LayoutFile::path);
+    return true;
+}
+}  // namespace detail
+}  // namespace jage::build

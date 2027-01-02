@@ -12,7 +12,7 @@ namespace jage::build {
 namespace {
 struct Named { std::string_view stage, text; };
 constexpr Named kStages[] = {
-    {"scan", "read the project"},          {"code", "compile the C# code"},        {"derive", "prepare assets and shaders"}, {"sprites", "pack the sprites"},
+    {"bake", "bake the project data"},     {"scan", "read the project"},          {"code", "compile the C# code"},        {"derive", "prepare assets and shaders"}, {"sprites", "pack the sprites"},
     {"glyphs", "draw the letters"},        {"native", "compile to native code"},   {"packs", "pack the content"},            {"streaming", "lay out the worlds"},
     {"symbols", "set the symbols aside"},  {"write", "write the build"},           {"shader_check", "check the shaders"},    {"code_base", "compare with the shipped code"},
     {"sign", "sign"},                      {"notarize", "have it notarised"},      {"staple", "attach the notarisation"},
