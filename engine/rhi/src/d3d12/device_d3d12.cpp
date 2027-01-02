@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "../common/crash_markers.hpp"
 #include "../common/device_base.hpp"
 #include "../common/device_refusal.hpp"
 #include "d3d12_adapter.hpp"
@@ -1319,6 +1320,8 @@ bool D3DDevice::init() {
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))) {
             dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
             dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+            ComPtr<ID3D12DeviceRemovedExtendedDataSettings1> names;  // the markers' names beside the breadcrumbs: Windows 10 2004 and newer
+            if (SUCCEEDED(dred.As(&names))) names->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
         }
         ComPtr<ID3D12Debug> debug;
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
@@ -2584,31 +2587,82 @@ bool D3DDevice::note_removal(std::string_view where) const {
     return true;
 }
 
+namespace {
+constexpr UINT kOperationsKept = 65536;  // DRED keeps the last ones of a longer list, operation n at n % 65536
+constexpr std::size_t kMarkersAfter = 7;
+static_assert(static_cast<std::uint32_t>(D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT) == kMarkerOpens && static_cast<std::uint32_t>(D3D12_AUTO_BREADCRUMB_OP_ENDEVENT) == kMarkerCloses);
+
+void say_removed(const std::string& line) { core::emit(core::Severity::Error, "rhi", "device removed: " + line); }
+
+// Says that a list did not complete; the operations it completed, 0 for a list that did complete or never began.
+template <class Node>
+UINT report_list(const Node& n, std::string& summary) {
+    const UINT done = n.pLastBreadcrumbValue != nullptr ? *n.pLastBreadcrumbValue : 0;
+    if (done >= n.BreadcrumbCount) return 0;
+    const std::string list = n.pCommandListDebugNameW != nullptr ? narrow(n.pCommandListDebugNameW) : "(unnamed)";
+    const std::string queue = n.pCommandQueueDebugNameW != nullptr ? narrow(n.pCommandQueueDebugNameW) : "(unnamed)";
+    const std::string next = n.BreadcrumbCount - done <= kOperationsKept ? breadcrumb_op_name(n.pCommandHistory[done % kOperationsKept]) : std::string("one that is no longer kept");
+    const std::string line = "list " + list + " on " + queue + " stopped after " + std::to_string(done) + " of " + std::to_string(n.BreadcrumbCount) + " operations, next " + next;
+    say_removed(line);
+    summary += (summary.empty() ? "" : "; ") + line;
+    return done;
+}
+
+// The card works on several draws at once: the one it stood at and those after it, by their markers.
+void report_draws(const D3D12_AUTO_BREADCRUMB_NODE1& n, UINT done, std::string& summary) {
+    std::vector<std::uint32_t> operations(std::min<std::size_t>(n.BreadcrumbCount, kOperationsKept));
+    for (std::size_t i = 0; i < operations.size(); ++i) operations[i] = static_cast<std::uint32_t>(n.pCommandHistory[i]);
+    std::vector<std::pair<std::uint32_t, std::string>> names;
+    names.reserve(n.BreadcrumbContextsCount);
+    for (UINT i = 0; i < n.BreadcrumbContextsCount; ++i) {
+        const D3D12_DRED_BREADCRUMB_CONTEXT& c = n.pBreadcrumbContexts[i];
+        if (c.pContextString != nullptr) names.emplace_back(c.BreadcrumbIndex, narrow(c.pContextString));
+    }
+    const StoppedIn found = open_markers(RecordedList{operations, n.BreadcrumbCount, names}, done, kMarkersAfter);
+    if (!found.at.empty()) {
+        say_removed("it stopped in " + found.at);
+        summary += " in " + found.at;
+    }
+    for (const std::string& name : found.after) say_removed("then came " + name);
+}
+
+// DRED 1.3; a runtime without it does not tell.
+CardEnd card_end(const ComPtr<ID3D12Device>& device) {
+    ComPtr<ID3D12DeviceRemovedExtendedData2> dred;
+    if (FAILED(device.As(&dred))) return CardEnd::Untold;
+    switch (dred->GetDeviceState()) {
+        case D3D12_DRED_DEVICE_STATE_HUNG: return CardEnd::Hung;
+        case D3D12_DRED_DEVICE_STATE_FAULT: return CardEnd::Fault;
+        case D3D12_DRED_DEVICE_STATE_PAGEFAULT: return CardEnd::PageFault;
+        default: return CardEnd::Untold;
+    }
+}
+}  // namespace
+
 std::string D3DDevice::report_removal() const {
     std::string summary;
     ComPtr<ID3D12DeviceRemovedExtendedData> dred;
     if (!validation_ || FAILED(device_.As(&dred))) return summary;
     D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
-    if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA != 0) {
-        char text[64];
-        std::snprintf(text, sizeof text, "page fault at 0x%016llx", static_cast<unsigned long long>(fault.PageFaultVA));
-        summary = text;
-        core::emit(core::Severity::Error, "rhi", "device removed: " + summary);
+    if (FAILED(dred->GetPageFaultAllocationOutput(&fault))) fault = D3D12_DRED_PAGE_FAULT_OUTPUT{};
+    for (const std::string& line : card_end_lines(card_end(device_), fault.PageFaultVA)) {
+        say_removed(line);
+        summary += (summary.empty() ? "" : "; ") + line;
+    }
+    if (fault.PageFaultVA != 0) {
         for (const D3D12_DRED_ALLOCATION_NODE* n = fault.pHeadExistingAllocationNode; n != nullptr; n = n->pNext)
-            if (n->ObjectNameA != nullptr) core::emit(core::Severity::Error, "rhi", std::string("device removed: fault inside ") + n->ObjectNameA);
+            if (n->ObjectNameA != nullptr) say_removed(std::string("fault inside ") + n->ObjectNameA);
+    }
+    ComPtr<ID3D12DeviceRemovedExtendedData1> named;
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 with_names{};
+    if (SUCCEEDED(device_.As(&named)) && SUCCEEDED(named->GetAutoBreadcrumbsOutput1(&with_names))) {
+        for (const D3D12_AUTO_BREADCRUMB_NODE1* n = with_names.pHeadAutoBreadcrumbNode; n != nullptr; n = n->pNext)
+            if (const UINT done = report_list(*n, summary); done != 0) report_draws(*n, done, summary);
+        return summary;
     }
     D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs{};
     if (FAILED(dred->GetAutoBreadcrumbsOutput(&crumbs))) return summary;
-    for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n != nullptr; n = n->pNext) {
-        const UINT done = n->pLastBreadcrumbValue != nullptr ? *n->pLastBreadcrumbValue : 0;
-        if (done >= n->BreadcrumbCount) continue;  // this list completed on the GPU
-        const std::string list = n->pCommandListDebugNameW != nullptr ? narrow(n->pCommandListDebugNameW) : "(unnamed)";
-        const std::string queue = n->pCommandQueueDebugNameW != nullptr ? narrow(n->pCommandQueueDebugNameW) : "(unnamed)";
-        const std::string line = "list " + list + " on " + queue + " stopped after " + std::to_string(done) + " of " + std::to_string(n->BreadcrumbCount) + " operations, next " +
-                                 breadcrumb_op_name(n->pCommandHistory[done]);
-        core::emit(core::Severity::Error, "rhi", "device removed: " + line);
-        summary += (summary.empty() ? "" : "; ") + line;
-    }
+    for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n != nullptr; n = n->pNext) (void)report_list(*n, summary);
     return summary;
 }
 
