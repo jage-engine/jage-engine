@@ -494,6 +494,13 @@ namespace Jage.Components
         ExponentialSquared = 3,
     }
 
+    /// <summary>The values of the schema enum FogSource.</summary>
+    public enum FogSource : byte
+    {
+        Weather = 0,
+        Environment = 1,
+    }
+
     /// <summary>The values of the schema enum FootContactSource.</summary>
     public enum FootContactSource : byte
     {
@@ -19537,7 +19544,7 @@ namespace Jage.Components
     public partial struct Weather : Jage.IComponent
     {
         public static ulong TypeHash => 0x5dbcade048df45b3UL;
-        public static ulong LayoutHash => 0x5505b2c8fcbe046cUL;
+        public static ulong LayoutHash => 0xd51af71128baa673UL;
         /// <summary>Clear, Scattered, Overcast, Rain or Storm supply the values; Custom reads the fields</summary>
         [FieldOffset(0)] [Jage.Replicated] public WeatherPreset preset;
         /// <summary>m/s at 10 m (Custom)</summary>
@@ -19594,6 +19601,8 @@ namespace Jage.Components
         /// <summary>the share of the fog layer's extinction that scatters: near 1 a white fog (every preset)</summary>
         [FieldOffset(80)] [Jage.Replicated] [Jage.Range(0, 1)] public float fog_layer_albedo;
         public static Jage.FieldRef<float> fog_layer_albedoField => new(0x5dbcade048df45b3UL, 80u, Jage.Native.Kind.F32, 1);
+        /// <summary>whose fog lies over the surfaces: Weather the weather's haze, fog layer and mist; Environment the fog set in the scene's Environment, for a scene with a sky and a fog of its own: the rain falls as before, and the weather draws no haze, fog layer, mist or light shafts (every preset)</summary>
+        [FieldOffset(157)] [Jage.Replicated] public FogSource fog_source;
         /// <summary>the water and weather tier: Low (probe reflections, quarter resolution volumetric clouds), Medium, High; Auto: the platform profile's; not replicated, each machine keeps its own</summary>
         [FieldOffset(84)] public WaterWeatherTier tier;
         /// <summary>what sets the sun's shadow strength: Mean the cover's mean lighting; Disc full shadows while no cloud stands before the sun's disc as the camera sees it, the mean lighting under a covered disc</summary>
@@ -21059,7 +21068,7 @@ namespace Jage.Native
             0x938ab4b2f4fb10d0UL, 0x187a64c11faa00ffUL,
             0x194d9101910df888UL, 0x4e8d0c3458decc53UL,
             0x7369f88024626379UL, 0x0fd9884ef1cd7cffUL,
-            0x5dbcade048df45b3UL, 0x5505b2c8fcbe046cUL,
+            0x5dbcade048df45b3UL, 0xd51af71128baa673UL,
             0xc0e7f4add4262eeaUL, 0xc2bd98540f671d26UL,
             0xc936a8890339bdf9UL, 0x1e37b37286cc3757UL,
             0xd50438a4da2233d8UL, 0x89f39562fe767cfaUL,

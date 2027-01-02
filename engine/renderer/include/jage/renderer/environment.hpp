@@ -125,6 +125,8 @@ struct FrameOverride {
     bool fog = false;                          // exponential fog
     float fog_color[3] = {0, 0, 0};
     float fog_density = 0;                     // extinction per metre
+    bool fog_scene_light = false;              // no sky lights the fog: its colour is the scene's sun and ambient light times `fog_albedo`, not `fog_color`
+    float fog_albedo[3] = {1, 1, 1};           // the share of the light in it the fog scatters
 
     // with `fog`: the Weather's medium in place of the exponential fog (fog_mode 4, aerial.slang): the extinction along the ray through
     // Rayleigh's and the aerosol's layers, the in-scatter the sky-view table's radiance in the ray's direction (0: `fog_color`)

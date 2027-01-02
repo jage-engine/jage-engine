@@ -3186,6 +3186,14 @@ void Renderer::fill_camera_block(const RenderSettings& settings, std::uint32_t s
     }
     std::memcpy(cb.env_mip, env_mip_, sizeof cb.env_mip);
     std::memcpy(cb.fog_color, env_fog_color_, 16);
+    if (env_fog_lit_) for (std::size_t c = 0; c < 3; ++c) {
+        // a white surface facing the directional lights shows `suns`, the fog scatters a quarter of it into every direction
+        float suns = 0;
+        for (std::size_t i = 0; i < lights_.size() && i * 16 + 16 <= light_records_.size(); ++i)
+            if (lights_[i].light.kind == LightKind::Directional) suns += light_records_[i * 16 + 8 + c] * light_shader_intensity(lights_[i].light);
+        const float ambient = std::max(cb.ambient_sh[c][3] + cb.ambient_sh[c + 3][2] / 3.0f, 0.0f);  // the probe's mean over all directions
+        cb.fog_color[c] = env_fog_albedo_[c] * (0.25f * suns + ambient);
+    }
     std::memcpy(cb.fog_params, env_fog_params_, 16);
     cb.env_reflection = device_.bindless_index(env_atlas_[env_front_]);
     cb.env_mips = env_mips_;

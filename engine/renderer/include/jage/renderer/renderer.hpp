@@ -4153,6 +4153,8 @@ private:
     float bake_intensity_ = 1, bake_colors_[3][4] = {};
     float env_fog_color_[4] = {}, env_fog_params_[4] = {}, env_fog_linear_[4] = {0, 0, 0.6f, 0}, env_intensity_ = 1;
     std::uint32_t env_fog_mode_ = 0;
+    bool env_fog_lit_ = false;                 // FrameOverride::fog_scene_light
+    float env_fog_albedo_[3] = {1, 1, 1};
     float env_fog_air_[4] = {}, env_fog_heights_[4] = {}, env_fog_sky_sun_[4] = {}, env_fog_layer_[4] = {0, 150, 0, 1};  // fog_mode 4: the Weather's medium
     std::uint32_t env_fog_sky_view_ = 0xFFFFFFFFu;
     std::uint32_t env_fog_zone_count_ = 0;     // the weather zones of fog_mode 4

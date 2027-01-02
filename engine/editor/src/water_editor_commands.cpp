@@ -141,6 +141,7 @@ constexpr std::string_view kCloudShadings[] = {"Shell", "Volume"};
 constexpr std::string_view kCloudForms[] = {"Types", "Field"};
 constexpr std::string_view kCloudHeights[] = {"Sea", "Ground"};
 constexpr std::string_view kRainSources[] = {"Clouds", "Everywhere"};
+constexpr std::string_view kFogSources[] = {"Weather", "Environment"};
 constexpr std::string_view kZoneShapes[] = {"Box", "Sphere"};
 
 CommandResult commit(Session& s, scene::LocalId id, std::vector<scene::Command> batch, Object extra) {
@@ -927,7 +928,21 @@ scene::LocalId world_wetness(const scene::Document& d) {
     return {};
 }
 
-constexpr std::string_view kNoSky = "Clouds and mist need a Sky, and this scene has none";
+// What a Weather draws in a scene without a Sky.
+constexpr std::string_view no_sky_line(wt::FogSource fog) {
+    return fog == wt::FogSource::Environment ? "Clouds need a Sky, and this scene has none. The Weather draws its rain, and the fog is the Environment's"
+                                             : "Clouds and mist need a Sky, and this scene has none. The Weather draws its rain and a haze in the scene's own light";
+}
+// The world's Weather: the running one in Play, else the active document's.
+wt::FogSource fog_source_of(Session& s) {
+    wt::Weather w;
+    if (s.playing() && s.world() != nullptr) {
+        if (const wt::Weather* live = wt::find_weather(*s.world()); live != nullptr) w = *live;
+    } else if (const OpenDocument* d = s.active(); d != nullptr && d->doc != nullptr) {
+        if (const scene::LocalId id = first_with(*d->doc, "Weather"); id.valid()) read_component(*d->doc->find(id), "Weather", w);
+    }
+    return w.fog_source;
+}
 
 // A Sky in the document or in a prefab it places; an environment region brings a sky of its own.
 bool holds_sky(const scene::Document& doc, const scene::PrefabLoader& load, std::set<std::string, std::less<>>& seen) {
@@ -954,7 +969,7 @@ CommandResult weather_set(Session& s, const CommandArgs& a) {
         !enum_arg(a, "tier", kTiers, w.tier, error) || !enum_arg(a, "sun_shadow", kSunShadows, w.sun_shadow, error) ||
         !enum_arg(a, "cloud_shading", kCloudShadings, w.cloud_shading, error) || !enum_arg(a, "cloud_form", kCloudForms, w.cloud_form, error) ||
         !enum_arg(a, "cloud_altitude_above", kCloudHeights, w.cloud_altitude_above, error) ||
-        !enum_arg(a, "rain_source", kRainSources, w.rain_source, error)) return CommandResult::fail(error);
+        !enum_arg(a, "rain_source", kRainSources, w.rain_source, error) || !enum_arg(a, "fog_source", kFogSources, w.fog_source, error)) return CommandResult::fail(error);
     if (a.get("wind_speed") != nullptr) w.wind_speed = fnum(a, "wind_speed", w.wind_speed, 0, 60);
     if (a.get("gustiness") != nullptr) w.gustiness = fnum(a, "gustiness", w.gustiness, 0, 1);
     if (a.get("gust_size") != nullptr) w.gust_size = fnum(a, "gust_size", w.gust_size, 2, 1000);
@@ -1007,7 +1022,7 @@ CommandResult weather_set(Session& s, const CommandArgs& a) {
                                                                 {"cloud_peaks", Value(static_cast<double>(r0.cloud_peaks))}, {"fog_layer_density", Value(static_cast<double>(r0.fog_layer_density))}, {"fog_layer_height", Value(static_cast<double>(r0.fog_layer_height))},
                                                                 {"sun_light_scale", Value(static_cast<double>(r0.sun_light_scale))}, {"mist", Value(static_cast<double>(r0.mist))},
                                                                 {"rain_falls", Value(std::string(!(r0.rain > 0) ? "nowhere" : wt::rain_even(r0) >= r0.rain ? "everywhere" : "under the clouds that rain"))}});
-    if (r.ok && !live_world_has_sky(s) && documents_lack_sky(s)) r.value.set("warning", Value(std::string(kNoSky) + (s.playing() ? "" : ": Set Sky (sky.set) adds one")));
+    if (r.ok && !live_world_has_sky(s) && documents_lack_sky(s)) r.value.set("warning", Value(std::string(no_sky_line(w.fog_source)) + (s.playing() ? "" : ". Set Sky (sky.set) adds a Sky")));
     record_ids(r, a, t);
     return r;
 }
@@ -2248,7 +2263,7 @@ CommandResult water_info(Session& s, const CommandArgs&) {
         out.emplace_back("weather", Value(Object{{"id", Value(wid.str())}, {"preset", Value(std::string(kWeathers[static_cast<std::size_t>(w.preset)]))}, {"target", Value(std::string(kWeathers[static_cast<std::size_t>(w.target)]))},
                                                  {"tier", Value(std::string(kTiers[static_cast<std::size_t>(w.tier)]))}, {"sun_shadow", Value(std::string(kSunShadows[static_cast<std::size_t>(w.sun_shadow)]))},
                                                  {"cloud_shading", Value(std::string(kCloudShadings[static_cast<std::size_t>(w.cloud_shading)]))}, {"cloud_form", Value(std::string(kCloudForms[static_cast<std::size_t>(w.cloud_form)]))},
-                                                 {"rain_source", Value(std::string(kRainSources[static_cast<std::size_t>(w.rain_source)]))},
+                                                 {"rain_source", Value(std::string(kRainSources[static_cast<std::size_t>(w.rain_source)]))}, {"fog_source", Value(std::string(kFogSources[static_cast<std::size_t>(w.fog_source)]))},
                                                  {"cloud_light", Value(static_cast<double>(w.cloud_light))},
                                                  {"gust_size", Value(static_cast<double>(w.gust_size))}, {"gust_shelter", Value(static_cast<double>(w.gust_shelter))},
                                                  {"sun_light_scale", Value(static_cast<double>(w.sun_light_scale))}, {"mist", Value(static_cast<double>(w.mist))},
@@ -2357,6 +2372,7 @@ constexpr CommandParam kWeather[] = {{"preset", "string", "Clear, Scattered, Ove
                                      {"cloud_shading", "string", "Shell or Volume (the outlines break into lobes)", false},
                                      {"cloud_form", "string", "Types (the cloud types' map) or Field (the one form of before)", false},
                                      {"rain_source", "string", "Clouds (a broken sky rains under its large clouds, a closed one everywhere) or Everywhere", false},
+                                     {"fog_source", "string", "whose fog lies over the surfaces: Weather (its haze, fog layer and mist) or Environment (the scene's own fog, under the same rain)", false},
                                      {"cloud_light", "number", "multiplies the volumetric clouds' own light, 0 to 4 (1)", false},
                                      {"sun_light_scale", "number", "multiplies the frame's directional sun light without rekeying the sky table or IBL bake, 0 to 4 (1)", false},
                                      {"mist_setting", "string", "a ready mist: Thin Haze, Morning Fog or Thick Valley Fog; the mist values given beside it count", false},
@@ -2443,9 +2459,15 @@ bool documents_lack_sky(Session& s) {
 
 void add_weather_sky_notice(Session& s, ui::Element& card) {
     const bool on = !s.playing();
-    add_card_notice(s, card, "weather-no-sky", kNoSky,
+    add_card_notice(s, card, "weather-no-sky", no_sky_line(fog_source_of(s)),
                     {.id = "weather-set-sky", .text = "Set Sky", .tooltip = on ? "Adds a Sky at 10:00. It takes over the sun, so light and shadows change" : "not available in play mode",
                      .command = "sky.set", .on = on});
+}
+
+void refresh_weather_sky_notice(Session& s, ui::Element& root) {
+    ui::Element* row = root.find("weather-no-sky");
+    if (row == nullptr || row->children().empty()) return;
+    if (const std::string_view text = no_sky_line(fog_source_of(s)); row->children().front()->text() != text) row->children().front()->set_text(text);
 }
 
 void link_water_editor_commands() noexcept { wa::link_water_components(); wt::link_weather_components(); }

@@ -733,6 +733,23 @@ JAGE_TEST(fog_layer, the_weather_carries_the_layer_and_a_zero_layer_changes_noth
     JAGE_CHECK(none.fog_layer == 0 && layer.fog_layer == static_cast<double>(0.0039f) && layer.fog_layer_height == 150 && layer.mie_scattering == none.mie_scattering);
     // the audio's fog: the haze plus the layer at the point
     JAGE_CHECK(w::fog_extinction_at(r, 0) == 0.0002f + 0.0039f && std::fabs(w::fog_extinction_at(r, 150) - (0.0002f + 0.0039f / 2.7182818f)) < 1e-7f);
+    // a haze scatters white, and never more than it takes
+    const w::Vec3 clear = w::air_albedo(none), thick = w::air_albedo(layer);
+    JAGE_CHECK(clear.x < clear.z && clear.z < 1 && thick.x > clear.x && thick.x < 1 && thick.z - thick.x < 0.1f * (clear.z - clear.x));
+}
+
+// A weather of every older version has its own fog; the Environment's is chosen by name, goes through the file, and the weather has none of its own then
+JAGE_TEST(fog_layer, an_older_weather_keeps_its_own_fog_and_a_scene_can_name_the_environments) {
+    for (const char* text : {R"({"preset": "Rain"})", R"({"$v": 1, "preset": "Custom", "rain": 0.7})", R"({"$v": 2, "preset": "Custom", "rain": 0.7})", R"({"$v": 3, "preset": "Custom", "rain": 0.7})"})
+        JAGE_CHECK(read(text).fog_source == w::FogSource::Weather);
+    w::Weather we = read(R"({"$v": 3, "preset": "Rain", "fog_source": "Environment"})");
+    JAGE_CHECK(we.fog_source == w::FogSource::Environment);
+    const jage::schema::Type* type = jage::schema::find_type("Weather");
+    JAGE_CHECK(type != nullptr && read(jage::core::json::write(jage::schema::to_json(*type, &we)).c_str()).fog_source == w::FogSource::Environment);
+    const w::ResolvedWeather r = w::resolve(we, 0, 30);
+    JAGE_CHECK(r.fog_source == w::FogSource::Environment && r.rain == 0.6f && w::fog_extinction_at(r, 2) == 0);
+    we.fog_source = w::FogSource::Weather;
+    JAGE_CHECK(w::fog_extinction_at(w::resolve(we, 0, 30), 2) > 0);
 }
 
 // Acceptance (manual 38, "The fog layer"): 1 km of visibility, the day bright inside, above it the clear sky and the light the layer throws up, the column exact, deterministic.

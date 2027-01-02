@@ -3023,6 +3023,7 @@ public:
         refresh_reflection_probe_line(s, root);
         if (auto* line = root.find("inspector-lod-choice")) refresh_lod_choice(s, *line);
         refresh_weather_land_line(s, root);
+        refresh_weather_sky_notice(s, root);
         if (root.find("inspector-weather-land") != nullptr && (root.find("weather-no-sky") != nullptr) != lacks_sky(s)) dirty = true;
         // the running game gives and takes colliders without an edit
         if (s.playing() && body_card_.valid() && (root.find("rigidbody-no-shape") != nullptr) != lacks_shape(s, body_card_)) dirty = true;

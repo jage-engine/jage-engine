@@ -38,6 +38,8 @@ enum class CloudForm : std::uint8_t { Types = 0, Field = 1 };
 enum class CloudHeight : std::uint8_t { Sea = 0, Ground = 1 };
 // Where the rain of a broken sky comes down (manual 38, "Rain from the clouds"): under the clouds large enough to rain, or all over.
 enum class RainSource : std::uint8_t { Clouds = 0, Everywhere = 1 };
+// Whose fog lies over the surfaces (manual 38, "Whose fog"): the weather's haze, fog layer and mist, or the fog of the scene's Environment
+enum class FogSource : std::uint8_t { Weather = 0, Environment = 1 };
 
 // The world's weather (the lowest entity id carrying one): a preset or Custom's fields; a transition blends towards `target` from step `transition_start`,
 // so peers at one step resolve the same weather; a ghost of its entity carries every field but tier, cloud_tier and rain_impact_effect, each machine's own.
@@ -83,6 +85,7 @@ struct Weather {
     float second_thickness = 500;
     float second_type = 0.2f;
     RainSource rain_source = RainSource::Clouds;  // a file of version 2 with Custom reads as Everywhere
+    FogSource fog_source = FogSource::Weather;  // Environment: the rain falls and the scene keeps its own fog (every preset)
     // the mist (manual 38, "Mist"): a haze over the low ground or a body of fog, every preset; 0 draws none
     float mist = 1;                    // 0 to 1, its strength; a file from before version 3 without one reads as 0
     float mist_density = 0.00045f;     // extinction per metre near the ground
@@ -212,6 +215,7 @@ struct ResolvedWeather {
     float cloud_type = 0.62f;          // 0 stratus to 1 cumulonimbus (manual 38, "Cloud types")
     CloudTier cloud_tier = CloudTier::Auto;
     WaterWeatherTier tier = WaterWeatherTier::Auto;
+    FogSource fog_source = FogSource::Weather;
     float blend = 0;                   // progress of a running transition, 0 to 1
     float fog_layer_density = 0, fog_layer_height = 150, fog_layer_albedo = 0.99f;  // the low fog layer (manual 38, "The fog layer")
     SunShadow sun_shadow = SunShadow::Mean;
@@ -317,7 +321,7 @@ private:
     std::unique_ptr<Queries> queries_;
 };
 
-// The fog at height y (the audio's weather.fog): the haze at sea level plus the fog layer at y, per metre.
+// The fog at height y (the audio's weather.fog): the haze at sea level plus the fog layer at y, per metre; 0 where the Environment's fog counts.
 [[nodiscard]] float fog_extinction_at(const ResolvedWeather& w, float y);
 
 // Wind without a place, the gusts at large: the mean vector (m/s, horizontal) and the gust envelope, a counter-hash value noise of the
@@ -391,6 +395,8 @@ struct Atmosphere {
 // The Weather's one fog medium (manual 38, "The medium"): the extinction per metre at sea level of a height fog with the aerosol's scale
 // height, fog_density plus the light the rain that falls all over takes. atmosphere_of adds it to the sky's aerosol; the opaques and the clouds take that air.
 [[nodiscard]] float fog_medium(const ResolvedWeather& weather);
+// The share of the light reaching the air at sea level that it scatters, the haze and the fog layer in it: the colour of a haze in white light.
+[[nodiscard]] Vec3 air_albedo(const Atmosphere& a);
 // An atmosphere of that weather without its rain, which falls below the clouds: the air their light comes through.
 [[nodiscard]] Atmosphere air_over_rain(Atmosphere a, const ResolvedWeather& weather);
 [[nodiscard]] Atmosphere atmosphere_of(const Sky& sky, const ResolvedWeather& weather);

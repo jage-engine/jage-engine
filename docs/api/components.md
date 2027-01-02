@@ -4104,6 +4104,7 @@ the world's one weather state: wind, clouds, rain, the haze and the low fog laye
 | fog_layer_density | f32 | `0.0` | min 0 max 0.1  | replicated  | extinction per metre at sea level of the low fog layer, a sea fog under a clear sky; 0.0039: 1 km visibility (Custom) |
 | fog_layer_height | f32 | `150.0` | min 1 max 5000  | replicated  | m, the fog layer's scale height (every preset) |
 | fog_layer_albedo | f32 | `0.9900000095367432` | min 0 max 1  | replicated  | the share of the fog layer's extinction that scatters: near 1 a white fog (every preset) |
+| fog_source | enum FogSource | `"Weather"` |  | replicated  | whose fog lies over the surfaces: Weather the weather's haze, fog layer and mist; Environment the fog set in the scene's Environment, for a scene with a sky and a fog of its own: the rain falls as before, and the weather draws no haze, fog layer, mist or light shafts (every preset) |
 | tier | enum WaterWeatherTier | `"Auto"` |  |  | the water and weather tier: Low (probe reflections, quarter resolution volumetric clouds), Medium, High; Auto: the platform profile's; not replicated, each machine keeps its own |
 | sun_shadow | enum SunShadow | `"Mean"` |  | replicated  | what sets the sun's shadow strength: Mean the cover's mean lighting; Disc full shadows while no cloud stands before the sun's disc as the camera sees it, the mean lighting under a covered disc |
 | cloud_shading | enum CloudShading | `"Shell"` |  | replicated  | how fine the volumetric clouds' outline is: Shell the weather map's cells, Volume the same broken into lobes by a warp, in the Field form and on a closing deck (single clouds have lobes of their own); the light inside is one for both |
@@ -6084,6 +6085,8 @@ Version 1, 16 bytes.
 - ExposureMode: Fixed=0 Physical=1 Auto=2
 
 - FogMode: Linear=1 Exponential=2 ExponentialSquared=3
+
+- FogSource: Weather=0 Environment=1
 
 - FootContactSource: Curves=0 Markers=1
 

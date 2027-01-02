@@ -135,6 +135,8 @@ For ambient light, choose **Skybox** to adjust the sky intensity, **Trilight** t
 | `fog_density`, `fog_color` | How thick the fog is and its colour. |
 | `reflection_intensity` | How strong the sky reflects in shiny surfaces. |
 
+A `Weather` in the scene brings its own haze in place of this fog. Set its `fog_source` to `Environment` to keep the fog you set here and let it rain in it.
+
 ## Step 5: Edit a material
 
 A material says how a surface reacts to light. The template keeps its materials in `assets/materials`: `ground`, `grass` and `cube` for the scene, the folder `figure` with the skin, the hair and the clothes of the figure, and `default-sky` for the sky.

@@ -3977,7 +3977,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     o.shaft_layer_map = 0;
     o.shaft_land = {};
     stats_.sky = stats_.layer_clouds = stats_.volumetric_clouds = stats_.rain = false;
-    o.active = o.light = o.sky = o.sky_clouds = o.fog = o.wind = false;
+    o.active = o.light = o.sky = o.sky_clouds = o.fog = o.fog_scene_light = o.wind = false;
     o.gusts = {};
     o.wind_way = -1;
     o.gust_ground.present = false;
@@ -4135,12 +4135,13 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     }
     const bool land_waits = live && land_build_ != nullptr && sh.ground == nullptr;
     unsettled_ = land_waits;
+    const bool weather_fog = f.weather && f.resolved.fog_source == FogSource::Weather;
     if (f.weather) {
         sh.rain_sky = sh.sky_of(f.resolved, sh.zones);
         sh.rain_even = rain_even(f.resolved);
         sh.rain_between = f.resolved.rain - f.resolved.rain_from_clouds;
         if (rain_wants_clouds(*we, f.resolved)) warn_thin_cover(world, f.resolved);
-        o.fog = !sh.fog_off;
+        o.fog = weather_fog && !sh.fog_off;
         o.fog_density = fog_medium(f.resolved);
         // the opaques take the medium the sky and the clouds take: Rayleigh's and the aerosol's layers (the sky-view table below)
         const Atmosphere& medium = tables->atmosphere;
@@ -4210,9 +4211,10 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         o.fog_color[0] = f.haze.x; o.fog_color[1] = f.haze.y; o.fog_color[2] = f.haze.z;
     };
     if (!f.sky) {
-        const Vec3 hz = horizon_haze(*tables, 2, sun_direction(sky, hours_at(sky, step, step_hz)), sky.sun_illuminance, cloud_shade(stepped));
-        const float k = display_scale(requested_ev) * static_cast<float>(kPi);
-        f.haze = {hz.x * k, hz.y * k, hz.z * k};
+        // no sky lights the air: the haze takes the light the scene has (manual 38, "Without a Sky")
+        const Vec3 albedo = air_albedo(tables->atmosphere);
+        o.fog_scene_light = true;
+        o.fog_albedo[0] = albedo.x; o.fog_albedo[1] = albedo.y; o.fog_albedo[2] = albedo.z;
         present(requested_ev);
         drop_clouds(r, fx);
         return;
@@ -4603,7 +4605,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     const bool mapped_sky = rn::resolve_water_weather_tier(rn::WaterWeatherTier::Auto, settings) == rn::WaterWeatherTier::Low;
     stats_.shaft_sunlight = 1;
     stats_.shaft_sunlight_pending = false;
-    if (f.weather && settings.light_shafts && quality != rn::WaterWeatherTier::Low && !mapped_sky) {
+    if (weather_fog && settings.light_shafts && quality != rn::WaterWeatherTier::Low && !mapped_sky) {
         const SunShare share = sun_share(*tables, cam_y, body);
         o.fog_shafts = quality == rn::WaterWeatherTier::High ? 2 : 1;
         if (clouds && shown_effects.clouds && !moon && body.y > 0.004f) {
@@ -4651,7 +4653,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     }
     // the mist: from the Medium tier up, on a device that reads the terrain's heights by table index
     bool misty = false;
-    if (f.weather && we != nullptr && quality != rn::WaterWeatherTier::Low && !mapped_sky && !surfaces_only && !r.low_forms(settings) && r.device().capabilities().binding != r::BindingModel::TextureSlots) {
+    if (weather_fog && we != nullptr && quality != rn::WaterWeatherTier::Low && !mapped_sky && !surfaces_only && !r.low_forms(settings) && r.device().capabilities().binding != r::BindingModel::TextureSlots) {
         mist_->sources.clear();
         r.air_sources(world, mist_->sources);
         const bool banks = f.resolved.mist > 0 || std::any_of(sh.zones.begin(), sh.zones.end(), [](const ResolvedZone& z) { return z.weather.mist > 0; });

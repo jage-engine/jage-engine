@@ -23,6 +23,7 @@ using CloudShading = jage::weather::CloudShading;
 using CloudForm = jage::weather::CloudForm;
 using CloudHeight = jage::weather::CloudHeight;
 using RainSource = jage::weather::RainSource;
+using FogSource = jage::weather::FogSource;
 using Weather = jage::weather::Weather;
 using Sky = jage::weather::Sky;
 using Snow = jage::weather::Snow;
@@ -34,6 +35,7 @@ JAGE_ENUM(CloudShading, {"Shell", 0}, {"Volume", 1});
 JAGE_ENUM(CloudForm, {"Types", 0}, {"Field", 1});
 JAGE_ENUM(CloudHeight, {"Sea", 0}, {"Ground", 1});
 JAGE_ENUM(RainSource, {"Clouds", 0}, {"Everywhere", 1});
+JAGE_ENUM(FogSource, {"Weather", 0}, {"Environment", 1});
 JAGE_COMPONENT_IMPL(Weather, 3) {
     b.doc("the world's one weather state: wind, clouds, rain, the haze and the low fog layer, and the sea state the ocean derives from its wind (manual 38)");
     JAGE_FIELD(preset).replicated().doc("Clear, Scattered, Overcast, Rain or Storm supply the values; Custom reads the fields");
@@ -56,6 +58,7 @@ JAGE_COMPONENT_IMPL(Weather, 3) {
     JAGE_FIELD(fog_layer_density).replicated().range(0, 0.1).doc("extinction per metre at sea level of the low fog layer, a sea fog under a clear sky; 0.0039: 1 km visibility (Custom)");
     JAGE_FIELD(fog_layer_height).replicated().range(1, 5000).doc("m, the fog layer's scale height (every preset)");
     JAGE_FIELD(fog_layer_albedo).replicated().range(0, 1).doc("the share of the fog layer's extinction that scatters: near 1 a white fog (every preset)");
+    JAGE_FIELD(fog_source).replicated().doc("whose fog lies over the surfaces: Weather the weather's haze, fog layer and mist; Environment the fog set in the scene's Environment, for a scene with a sky and a fog of its own: the rain falls as before, and the weather draws no haze, fog layer, mist or light shafts (every preset)");
     JAGE_FIELD(tier).doc("the water and weather tier: Low (probe reflections, quarter resolution volumetric clouds), Medium, High; Auto: the platform profile's; not replicated, each machine keeps its own");
     JAGE_FIELD(sun_shadow).replicated().doc("what sets the sun's shadow strength: Mean the cover's mean lighting; Disc full shadows while no cloud stands before the sun's disc as the camera sees it, the mean lighting under a covered disc");
     JAGE_FIELD(cloud_shading).replicated().doc("how fine the volumetric clouds' outline is: Shell the weather map's cells, Volume the same broken into lobes by a warp, in the Field form and on a closing deck (single clouds have lobes of their own); the light inside is one for both");
@@ -279,6 +282,7 @@ ResolvedWeather finish(ResolvedWeather r, const Weather& w, float t) {
     r.fog_layer_height = w.fog_layer_height;
     r.fog_layer_albedo = w.fog_layer_albedo;
     r.tier = w.tier;
+    r.fog_source = w.fog_source;
     r.sun_shadow = w.sun_shadow;
     r.cloud_shading = w.cloud_shading;
     r.cloud_form = w.cloud_form;
@@ -662,6 +666,7 @@ ResolvedWeather resolve_quantized(ecs::World& world, std::uint64_t step, std::ui
 }
 
 float fog_extinction_at(const ResolvedWeather& w, float y) {
+    if (w.fog_source == FogSource::Environment) return 0;
     if (!(w.fog_layer_density > 0)) return w.fog_density;
     const double layer = static_cast<double>(w.fog_layer_density) * dm::exp(-std::max(0.0, static_cast<double>(y)) / std::max(1.0, static_cast<double>(w.fog_layer_height)));
     return static_cast<float>(static_cast<double>(w.fog_density) + layer);

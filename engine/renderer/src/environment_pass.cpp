@@ -665,6 +665,7 @@ void Renderer::prepare_environment(const RenderSettings& settings) {
         env.ambient_mode = AmbientMode::Skybox;  // the scene's ambient_intensity stays: a look value over the sky's light
         env.reflection_mode = ReflectionMode::Skybox;
     }
+    env_fog_lit_ = presented.active && presented.fog && presented.fog_scene_light;
     if (presented.active && presented.fog) {
         env.fog = true;
         env.fog_mode = FogMode::Exponential;
@@ -674,6 +675,7 @@ void Renderer::prepare_environment(const RenderSettings& settings) {
         env.fog_height_scale = 0.0f;
         env.fog_sun_inscatter = 0.0f;
     }
+    if (env_fog_lit_) std::copy_n(presented.fog_albedo, 3, env_fog_albedo_);
     if (!settings.effects.fog && !capturing_) env.fog = false;
     const Environment surfaces = neutral ? neutral_environment(neutral_scale_) : env;  // what the surfaces are lit by
 

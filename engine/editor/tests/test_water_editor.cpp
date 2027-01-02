@@ -834,10 +834,24 @@ JAGE_TEST(water, a_weather_without_a_sky_says_what_is_missing_and_offers_it) {
         jage::ui::Element* line = doc.root().find("weather-no-sky");
         jage::ui::Element* button = doc.root().find("weather-set-sky");
         if (line == nullptr || button == nullptr || !button->enabled() || !button->on_click) return false;
-        JAGE_CHECK(line->children().front()->text() == "Clouds and mist need a Sky, and this scene has none");
+        JAGE_CHECK(line->children().front()->text() == "Clouds and mist need a Sky, and this scene has none. The Weather draws its rain and a haze in the scene's own light");
         if (press) button->on_click(*button);
         return true;
     };
+    // the line says what is drawn without one, and follows the field on a card that stands
+    {
+        JAGE_CHECK(o.run("selection.set", select).ok);
+        const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
+        jage::ui::Document doc;
+        panel->build(o.s, doc.root());
+        const ed::CommandResult own = o.run("weather.set", R"({"fog_source": "Environment"})");
+        JAGE_CHECK(own.ok && o.str(own, "warning").starts_with("Clouds need a Sky, and this scene has none. The Weather draws its rain, and the fog is the Environment's"));
+        JAGE_CHECK(o.run("water.info", "{}").value.find("weather")->find("fog_source")->as_string() == "Environment" && !o.run("weather.set", R"({"fog_source": "Sky"})").ok);
+        panel->tick(o.s, doc.root(), 0.016f);
+        const jage::ui::Element* line = doc.root().find("weather-no-sky");
+        JAGE_CHECK(line != nullptr && line->children().front()->text() == "Clouds need a Sky, and this scene has none. The Weather draws its rain, and the fog is the Environment's");
+        JAGE_CHECK(o.run("weather.set", R"({"fog_source": "Weather"})").ok);
+    }
     JAGE_CHECK(offers(true));
     const ed::CommandResult lit = o.run("weather.set", R"({"mist": 0.5})");
     const ed::CommandResult info = o.run("water.info", "{}");
@@ -861,7 +875,7 @@ JAGE_TEST(water, a_sky_the_running_game_makes_ends_the_line_about_a_missing_one)
     JAGE_CHECK(o.run("play.start", "{}").ok && o.s.world() != nullptr);
     if (o.s.world() == nullptr) return;
     const ed::CommandResult told = o.run("weather.set", R"({"mist": 0.5})");
-    JAGE_CHECK(told.ok && o.str(told, "warning") == "Clouds and mist need a Sky, and this scene has none");
+    JAGE_CHECK(told.ok && o.str(told, "warning") == "Clouds and mist need a Sky, and this scene has none. The Weather draws its rain and a haze in the scene's own light");
     const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
     jage::ui::Document doc;
     panel->build(o.s, doc.root());

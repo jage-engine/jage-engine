@@ -594,4 +594,7 @@ JAGE_TEST(weather, the_values_are_a_pure_function_of_step_and_position) {
     std::printf("weather.fog in a fog layer of 0.0039 per m and 150 m: %.6f at 3 m, %.6f at 300 m\n", static_cast<double>(low), static_cast<double>(high));
     JAGE_CHECK(std::fabs(low - (0.0002f + 0.0039f * std::exp(-3.0f / 150.0f))) < 1e-7f);
     JAGE_CHECK(std::fabs(high - (0.0002f + 0.0039f * std::exp(-2.0f))) < 1e-7f);
+    // a scene that keeps its own fog hears none of the weather's
+    w.fog_source = jage::weather::FogSource::Environment;
+    JAGE_CHECK(a::weather_values(world, 0, 60, at).fog == 0);
 }

@@ -32,7 +32,8 @@ void refresh_weather_land_line(Session& s, ui::Element& root);
 // Clouds and mist are drawn under a Sky only. The running world of Play answers, and the shown one of a streamed world for chunks without a document.
 [[nodiscard]] bool live_world_has_sky(Session& s);
 [[nodiscard]] bool documents_lack_sky(Session& s);  // the active scene, with a streamed world its open documents; reads every object, true in Play
-void add_weather_sky_notice(Session& s, ui::Element& card);  // the Weather card's line about a missing Sky with the button Set Sky
+void add_weather_sky_notice(Session& s, ui::Element& card);  // the Weather card's line about a missing Sky and what is drawn without one, with the button Set Sky
+void refresh_weather_sky_notice(Session& s, ui::Element& root);
 
 struct EffectiveEnvironment {
     bool valid = false;

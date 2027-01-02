@@ -3526,6 +3526,166 @@ JAGE_TEST(fog, the_haze_before_a_plain_runs_through_the_horizon) {
         }
 }
 
+// The green haze of a long path through an air lit by a white directional light of `lux` and an even ambient light of `ambient`, in scene units
+double lit_haze(const wk::Atmosphere& air, double lux, double ambient) { return static_cast<double>(wk::air_albedo(air).y) * (0.25 * lux / rn::kReferenceIlluminance + ambient); }
+// A black wall 3 km before the stage's camera, which looks level past the scenery
+void black_wall(Rig& rig, e::World& w, const wk::StageEntities& st) {
+    const e::Entity wall = w.create<Transform, rn::MeshRenderer>();
+    w.get<Transform>(wall)->position = {3000, 0, -3000};
+    w.get<Transform>(wall)->scale = {8000, 8000, 10};
+    rn::MeshRenderer& mr = *w.get<rn::MeshRenderer>(wall);
+    mr.mesh.id = 9000061;
+    mr.material.id = 9000062;
+    rig.rnd->bind_mesh(mr.mesh.id, rig.rnd->meshes().find("weather/cube"));
+    rig.rnd->bind_material(mr.material.id, unlit_material(rig, "weather-test/fog-wall-black", 0.0f));
+    w.get<Transform>(st.camera)->position = {3000, 2, 0};
+    w.get<Transform>(st.camera)->rotation = {0, 0, 0, 1};
+}
+// Every kind of air a weather has: haze, fog layer, mist, rain all over and a zone of thick fog about the camera
+wk::Weather thick_weather(wk::FogSource fog) {
+    wk::Weather we;
+    we.preset = wk::WeatherPreset::Custom;
+    we.cloud_tier = wk::CloudTier::Off;
+    we.rain = 0.7f;
+    we.fog_density = 0.01f;
+    we.fog_layer_density = 0.003f;
+    we.mist_density = 0.01f;
+    we.fog_source = fog;
+    return we;
+}
+void thick_zone(e::World& w, wk::Vec3 at) {
+    const e::Entity z = w.create<Transform, wk::WeatherZone>();
+    w.get<Transform>(z)->position = at;
+    wk::WeatherZone& zone = *w.get<wk::WeatherZone>(z);
+    zone.preset = wk::WeatherPreset::Custom;
+    zone.rain = 0.7f;
+    zone.fog_density = 0.05f;
+}
+
+// Bug: a Weather took the place of the scene's fog, and by night without a Sky it drew the haze of a sunny morning. With `fog_source` Environment
+// its air leaves every byte of the picture alone, whatever the scene's fog, and the rain falls.
+JAGE_TEST(fog, rain_by_night_leaves_a_scene_its_own_fog) {
+    Rig rig;
+    if (!rig.open("weather-own-fog-test")) return;
+    rn::RenderSettings s = small(320, 180, 40);
+    s.rain_impacts = false;
+    s.water_weather_tier = rn::WaterWeatherTier::High;
+    e::World w;
+    const wk::StageEntities st = wk::build_stage(*rig.rnd, w, 23, wk::WeatherPreset::Clear, wk::CloudTier::Off);
+    w.destroy(st.sky);
+    w.destroy(st.weather);
+    w.get<rn::Light>(st.light)->intensity = 0.2f;
+    rn::Camera& cam = *w.get<rn::Camera>(st.camera);
+    cam.exposure_mode = rn::ExposureMode::Fixed;
+    cam.ev100 = 1;
+    const e::Entity lamp = w.create<Transform, rn::Light>();
+    w.get<Transform>(lamp)->position = {0, 4, -12};
+    w.get<rn::Light>(lamp)->kind = rn::LightKind::Point;
+    w.get<rn::Light>(lamp)->range = 20;
+    thick_zone(w, {0, 2, 0});
+    const e::Entity environment = w.create<rn::Environment>();
+    rn::Environment& env = *w.get<rn::Environment>(environment);
+    env.ambient_mode = rn::AmbientMode::Flat;
+    env.ambient_sky_color = {2e-6f, 2e-6f, 3e-6f, 1};
+    env.fog_color = {4e-6f, 5e-6f, 7e-6f, 1};
+    env.fog_density = 0.004f;
+    env.fog_end = 400;
+    std::vector<float> without, with, rained;
+    for (const int mode : {0, 1, 2, 3}) {
+        env.fog = mode != 0;
+        if (mode != 0) env.fog_mode = static_cast<rn::FogMode>(mode);
+        s.rain_drops = false;
+        // a changed fog is two frames old before the picture to compare with: without a Weather too the first two differ from the later ones in a pixel
+        JAGE_CHECK(still(rig, w, s, without) && still(rig, w, s, without));
+        const e::Entity weather = w.create<wk::Weather>();
+        wk::Weather& we = *w.get<wk::Weather>(weather);
+        we = thick_weather(wk::FogSource::Environment);
+        we.cloud_tier = wk::CloudTier::Auto;
+        we.cloud_coverage = 0.9f;
+        JAGE_CHECK(still(rig, w, s, with) && wk::render_stats(*rig.rnd).rain);
+        s.rain_drops = true;
+        JAGE_CHECK(still(rig, w, s, rained) && wk::render_stats(*rig.rnd).rain_streaks > 1000);
+        if (without.empty() || with.size() != without.size() || rained.size() != without.size()) return;
+        std::size_t moved = 0, drops = 0;
+        for (std::size_t i = 0; i < without.size(); i += 4) {
+            moved += std::memcmp(&without[i], &with[i], 4 * sizeof(float)) != 0 ? 1u : 0u;
+            drops += std::memcmp(&without[i], &rained[i], 4 * sizeof(float)) != 0 ? 1u : 0u;
+        }
+        std::printf("    fog mode %d: the weather's air moves %zu of %zu pixels, its drops %zu\n", mode, moved, without.size() / 4, drops);
+        JAGE_CHECK(moved == 0 && drops > 1000);
+        w.destroy(weather);
+    }
+}
+
+// Bug: without a Sky the haze was lit by the sun of a Sky's defaults, 110,000 lux at 10:00, and by night it stood over the whole picture. It is lit by what
+// lights the scene: fog gives back no more of a light than it takes, so a wall of it is never brighter than a white wall in the same light, and black in none.
+JAGE_TEST(fog, without_a_sky_the_haze_is_lit_by_the_scene) {
+    Rig rig;
+    if (!rig.open("weather-scene-haze-test")) return;
+    rn::RenderSettings s = small(96, 54, 3);
+    s.rain_drops = s.rain_impacts = false;
+    e::World w;
+    const wk::StageEntities st = wk::build_stage(*rig.rnd, w, 23, wk::WeatherPreset::Clear, wk::CloudTier::Off);
+    w.destroy(st.sky);
+    black_wall(rig, w, st);
+    wk::Weather& we = *w.get<wk::Weather>(st.weather);
+    we = thick_weather(wk::FogSource::Weather);
+    rn::Light& light = *w.get<rn::Light>(st.light);
+    light.color = {1, 1, 1, 1};
+    rn::Camera& cam = *w.get<rn::Camera>(st.camera);
+    cam.exposure_mode = rn::ExposureMode::Fixed;
+    const e::Entity environment = w.create<rn::Environment>();
+    rn::Environment& env = *w.get<rn::Environment>(environment);
+    env.ambient_mode = rn::AmbientMode::Flat;
+    const wk::Sky morning;
+    const wk::ResolvedWeather rw = wk::resolve_quantized(we, 3000, 1000);
+    const wk::Atmosphere air = wk::atmosphere_of(morning, rw);
+    const double before = static_cast<double>(wk::horizon_haze(*wk::cached_tables(air), 2, wk::sun_direction(morning, wk::hours_at(morning, 3000, 1000)), morning.sun_illuminance, wk::cloud_shade(rw)).y) / rn::kReferenceLuminance;
+    struct Case { const char* name; float lux, ambient, ev; };
+    for (const Case& c : {Case{"no light", 0, 0, 1}, Case{"a moonlit night", 0.2f, 2e-6f, 1}, Case{"a sunny day", 70000, 0.14f, 15}}) {
+        light.intensity = c.lux;
+        env.ambient_sky_color = {c.ambient, c.ambient, c.ambient, 1};
+        cam.ev100 = c.ev;
+        std::vector<float> px;
+        JAGE_CHECK(still(rig, w, s, px));
+        if (px.empty()) return;
+        const double got = static_cast<double>(texel(px, s.width, 48, 20)[1]) / rn::pre_exposure(static_cast<double>(c.ev));
+        const double white = static_cast<double>(c.lux) / rn::kReferenceIlluminance + static_cast<double>(c.ambient), want = lit_haze(air, static_cast<double>(c.lux), static_cast<double>(c.ambient));
+        std::printf("    %s: a wall of fog %.4g, a white wall %.4g, the scene's light scattered %.4g, the haze of a Sky's defaults %.4g\n", c.name, got, white, want, before);
+        JAGE_CHECK(got <= white);
+        JAGE_CHECK(c.lux > 0 ? std::fabs(got / want - 1) < 0.01 : got == 0);
+    }
+}
+
+// With a Sky too the surfaces keep the Environment's fog alone: no haze, fog layer, mist, zone fog or shafts over them.
+JAGE_TEST(fog, under_a_sky_the_surfaces_can_keep_the_fog_of_the_environment) {
+    Rig rig;
+    if (!rig.open("weather-sky-own-fog-test")) return;
+    rn::RenderSettings s = small(96, 54, 3);
+    s.rain_drops = s.rain_impacts = false;
+    s.water_weather_tier = rn::WaterWeatherTier::High;
+    e::World w;
+    const wk::StageEntities st = wk::build_stage(*rig.rnd, w, 12, wk::WeatherPreset::Clear, wk::CloudTier::Off);
+    black_wall(rig, w, st);
+    thick_zone(w, {3000, 2, 0});
+    const e::Entity environment = w.create<rn::Environment>();
+    w.get<rn::Environment>(environment)->fog_density = 0.01f;
+    w.get<rn::Environment>(environment)->fog_color = {0.1f, 0.2f, 0.3f, 1};
+    std::vector<float> px;
+    const auto wall = [&](wk::FogSource source, bool fog) {
+        *w.get<wk::Weather>(st.weather) = thick_weather(source);
+        w.get<rn::Environment>(environment)->fog = fog;
+        JAGE_CHECK(still(rig, w, s, px) && !px.empty());
+        const float* at = px.empty() ? nullptr : texel(px, s.width, 48, 20);
+        return at == nullptr ? std::array<float, 3>{-1, -1, -1} : std::array<float, 3>{at[0], at[1], at[2]};
+    };
+    const std::array<float, 3> weather = wall(wk::FogSource::Weather, true), none = wall(wk::FogSource::Environment, false), own = wall(wk::FogSource::Environment, true);
+    std::printf("    a black wall under a Sky at noon: the weather's fog %.4f, the Environment's off %.4f, on %.4f %.4f %.4f\n", static_cast<double>(weather[1]), static_cast<double>(none[1]),
+                static_cast<double>(own[0]), static_cast<double>(own[1]), static_cast<double>(own[2]));
+    JAGE_CHECK(weather[1] > 0.05f && none[0] == 0 && none[1] == 0 && none[2] == 0);
+    JAGE_CHECK(std::fabs(own[0] - 0.1f) < 1e-3f && std::fabs(own[1] - 0.2f) < 1e-3f && std::fabs(own[2] - 0.3f) < 1e-3f);
+}
+
 // Bug: without a Sky the ground took the whole horizon haze however near it was; it takes the haze of the air in front of it.
 JAGE_TEST(fog, without_a_sky_the_ground_takes_only_the_haze_in_front_of_it) {
     Rig rig;
@@ -3540,6 +3700,9 @@ JAGE_TEST(fog, without_a_sky_the_ground_takes_only_the_haze_in_front_of_it) {
     we.cloud_coverage = we.cirrus = 0;
     we.fog_density = 0.0004f;
     we.fog_layer_density = 0;
+    rn::Light& sun = *w.get<rn::Light>(st.light);
+    sun.color = {1, 1, 1, 1};
+    sun.intensity = 60000;
     // a black floor 1 m up, the camera 1.65 m over it
     const e::Entity floor = w.create<Transform, rn::MeshRenderer>();
     w.get<Transform>(floor)->position = {3000, -4, 0};
@@ -3557,11 +3720,9 @@ JAGE_TEST(fog, without_a_sky_the_ground_takes_only_the_haze_in_front_of_it) {
     std::vector<float> px;
     JAGE_CHECK(still(rig, w, s, px));
     if (px.empty()) return;
-    const wk::Sky sky;
-    const wk::ResolvedWeather rw = wk::resolve_quantized(we, 3000, 1000);
-    const wk::Atmosphere air = wk::atmosphere_of(sky, rw);
-    const wk::Vec3 hz = wk::horizon_haze(*wk::cached_tables(air), 2, wk::sun_direction(sky, wk::hours_at(sky, 3000, 1000)), sky.sun_illuminance, wk::cloud_shade(rw));
-    const double haze = static_cast<double>(hz.y * wk::display_scale(kEv)) * kPi, extinction = static_cast<double>(air.rayleigh_scattering.y) + static_cast<double>(air.mie_scattering + air.mie_absorption);
+    const wk::Atmosphere air = wk::atmosphere_of(wk::Sky{}, wk::resolve_quantized(we, 3000, 1000));
+    const std::span<const float, 28> probe = rig.rnd->ambient_probe();
+    const double haze = lit_haze(air, static_cast<double>(sun.intensity), static_cast<double>(probe[7]) + static_cast<double>(probe[18]) / 3), extinction = static_cast<double>(air.rayleigh_scattering.y) + static_cast<double>(air.mie_scattering + air.mie_absorption);
     const double tan_y = std::tan(35.0 * kPi / 180.0), tan_x = tan_y * 96.0 / 54.0, nx = 47.5 / 48.0 - 1.0;
     JAGE_CHECK(haze > 0.01);
     // the rows that see the floor 10 m and 127 m away

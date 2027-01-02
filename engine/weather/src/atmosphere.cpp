@@ -522,6 +522,13 @@ V airglow_luminance(const AtmosphereTables& t, double r, V dir, double zenith) {
 
 float fog_medium(const ResolvedWeather& weather) { return std::max(0.0f, weather.fog_density) + static_cast<float>(rain_extinction(static_cast<double>(rain_even(weather)))); }
 
+Vec3 air_albedo(const Atmosphere& a) {
+    const Medium air = sample(a, 0);
+    const double layer = std::max(a.fog_layer, 0.0), white = layer * std::clamp(a.fog_layer_albedo, 0.0, 1.0);
+    const auto share = [&](double scatters, double takes) { return takes + layer > 0 ? std::clamp((scatters + white) / (takes + layer), 0.0, 1.0) : 0.0; };
+    return to(V{share(air.scattering.x, air.extinction.x), share(air.scattering.y, air.extinction.y), share(air.scattering.z, air.extinction.z)});
+}
+
 Atmosphere air_over_rain(Atmosphere a, const ResolvedWeather& weather) {
     if (!weather.present) return a;
     const double takes = static_cast<double>(fog_medium(weather)) - static_cast<double>(std::max(0.0f, weather.fog_density));
