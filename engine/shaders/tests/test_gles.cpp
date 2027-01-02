@@ -831,11 +831,11 @@ std::string lit_fragment_text(std::string_view entry) { return fragment_text("re
 JAGE_TEST(gles, the_lit_fragment_stays_within_its_shape_budget) {
     struct Budget { const char* entry; std::uint64_t lines, record_choices, ladder_copies; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", 8873, 34, 50},
+        {"fsMain", 9576, 34, 50},
         // the plain Lit material in the low tier: the fragment a GL device links for it
-        {"fsLit<36712576>", 7882, 14, 49},
+        {"fsLit<36712576>", 8467, 17, 49},
         // the skin Lit material in the low tier (kLitSkin = 1 << 15)
-        {"fsLit<36745344>", 8452, 14, 52},
+        {"fsLit<36745344>", 9020, 17, 52},
     };
     for (const Budget& b : kBudgets) {
         const std::string text = lit_fragment_text(b.entry);
@@ -857,7 +857,7 @@ JAGE_TEST(gles, the_lit_fragment_holds_each_reader_once) {
         {"fsLit<36712576>", "mix_fog", 3, 1},
         {"fsLit<36712576>", "probe_record", 1, 1},
         {"fsLit<36712576>", "glossy_environment_reflection_selected", 8, 1},
-        {"fsLit<36712576>", "shadow_record", 1, 4},
+        {"fsLit<36712576>", "shadow_record", 1, 7},
         {"fsLit<36712576>", "shadow_view", 8, 2},
         {"fsLit<36712576>", "shade_main_light", 7, 1},
         {"fsLit<36712576>", "shade_lights_beside_main", 7, 1},
@@ -873,7 +873,7 @@ JAGE_TEST(gles, the_lit_fragment_holds_each_reader_once) {
         {"fsLit<36745344>", "mix_fog", 3, 1},
         {"fsLit<36745344>", "probe_record", 1, 1},
         {"fsLit<36745344>", "glossy_environment_reflection_selected", 8, 1},
-        {"fsLit<36745344>", "shadow_record", 1, 4},
+        {"fsLit<36745344>", "shadow_record", 1, 7},
         {"fsLit<36745344>", "shadow_view", 8, 2},
         {"fsLit<36745344>", "shadow_directional_on", 4, 1},
     };
@@ -1059,7 +1059,7 @@ JAGE_TEST(gles, the_web_library_keeps_temporal_aa_and_leaves_out_the_native_upsc
 // The ladder form keeps its text: the three every-path entries of the shape table have their measured bytes and the 300 head
 JAGE_TEST(gles, the_ladder_form_keeps_its_text) {
     struct Row { const char* file; const char* entry; std::size_t bytes; };
-    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 146145}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 150450}};
+    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 148114}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 152433}};
     std::size_t seen = 0;
     for (const sh::CompileRequest& req : sh::library_requests(sh::Target::GlslEs, sh::kSlotsProfile)) {
         for (const Row& row : kRows) {
@@ -1080,8 +1080,8 @@ JAGE_TEST(gles, the_ladder_form_keeps_its_text) {
 JAGE_TEST(gles, the_indexed_lit_fragment_stays_within_its_shape_budget) {
     struct Budget { const char* entry; std::uint64_t lines, texture_reads; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", 6459, 141},
-        {"fsLit<36745344>", 5684, 113},
+        {"fsMain", 6995, 161},
+        {"fsLit<36745344>", 6148, 138},
     };
     std::size_t seen = 0;
     for (const Budget& b : kBudgets) {

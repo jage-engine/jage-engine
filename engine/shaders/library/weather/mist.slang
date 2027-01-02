@@ -411,7 +411,8 @@ float levels_lit(float3 world, float t) {
         float half_texel = 0.5 / gCamera.shadow_params.x;
         float2 at = clamp(sd.rect.xy + uv * sd.rect.z, sd.rect.xy + half_texel, sd.rect.xy + sd.rect.z - half_texel);
         float stored = sample_bindless_level(gCamera.shadow_atlas, gCamera.shadow_sampler, at, 0.0).r;
-        if (sd.params.z < -0.5) stored = min(stored, sample_bindless_level(gCamera.shadow_atlas, gCamera.shadow_sampler, at + float2(0.0, 0.5), 0.0).r);
+        ShadowData own;
+        if (shadow_moving_tile(sd, p, own)) stored = min(stored, sample_bindless_level(gCamera.shadow_atlas, gCamera.shadow_sampler, shadow_tile_uv(own, p), 0.0).r);
         float fade = saturate(t * t * gCamera.shadow_fade_scale + gCamera.shadow_fade_bias);
         return ndc.z <= stored ? 1.0 : 1.0 - sd.forward.w * (1.0 - fade);
     }

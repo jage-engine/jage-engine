@@ -215,6 +215,99 @@ using sun_cells::LevelCells;
 using sun_cells::column_of;
 using sun_cells::finite_box;
 
+// A moving tile's axes: a level's turned about the light by the golden slope, so no upright caster runs along its texels.
+constexpr float kMovingCos = 0.850650808f, kMovingSin = 0.525731112f;
+
+// Snap and recover the same world texel when a flat scene changes its local origin.
+D3 moving_anchor(const ShadowView& level, const core::Vec3d& origin) {
+    const auto& c = level.sphere_centre;
+    return {origin.x + dbl(c.x), origin.y + dbl(c.y), origin.z + dbl(c.z)};
+}
+
+constexpr float kMovingGuardTexels = 13;   // round what the tile holds: the widest blocker search, its texel block and the snap
+constexpr float kMovingPenumbraTexels = 8;  // the widest penumbra's radius: one block of the near map (lighting.slang shadow_moving_penumbra)
+// its texel in pixels at the nearest and the farthest moving caster: the filter is 0.6 of a pixel wide in at most 7 and 8 texels (shadow_moving_penumbra)
+constexpr float kMovingNearPixels = 0.085f, kMovingFarPixels = 0.075f;
+constexpr float kMovingFixedPixels[4] = {0.5f, 0.5f, 0.35f, 0.35f};  // without that filter: a fixed kernel stays wider than a pixel
+constexpr std::uint32_t kSunDropFrames = 32;  // the casters at rest are looked through once in so many frames
+constexpr std::size_t kSunDropCasters = 8;
+
+// The square across the light that a level's moving tile has to hold: the moving casters over the level's receivers, relative to the level's centre.
+struct MovingFit {
+    schema::Vec3 u{}, v{}, centre{};
+    schema::Vec3 eye{};      // relative to the level's centre too
+    float from[2] = {0, 0}, to[2] = {0, 0}, lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
+    float near2 = 1e30f, far2 = 0, tall = 0;  // the nearest and the farthest caster's squared distance from the eye, the tallest one's height
+    struct Shape { float at[2], axis[3][2]; };  // a caster's box across the light: its middle and its three half edges
+    std::vector<Shape> shapes;
+    MovingFit(const ShadowView& level, const schema::Vec3& right, const schema::Vec3& up, const schema::Vec3 (&receivers)[8], const schema::Vec3& at = {}) : centre(level.sphere_centre), eye(sub(at, level.sphere_centre)) {
+        u = {right.x * kMovingCos + up.x * kMovingSin, right.y * kMovingCos + up.y * kMovingSin, right.z * kMovingCos + up.z * kMovingSin};
+        v = {up.x * kMovingCos - right.x * kMovingSin, up.y * kMovingCos - right.y * kMovingSin, up.z * kMovingCos - right.z * kMovingSin};
+        const float r = level.sphere_radius;
+        for (int k = 0; k < 2; ++k) {
+            float a = 1e30f, b = -1e30f;
+            for (const schema::Vec3& q : receivers) { const float d = vdot(q, k == 0 ? u : v); a = std::min(a, d); b = std::max(b, d); }
+            from[k] = std::clamp(a, -r, r); to[k] = std::clamp(b, -r, r);
+        }
+    }
+    void add(const local_shadows::Box& b) {
+        if (!finite_box(b)) { lo[0] = from[0]; lo[1] = from[1]; hi[0] = to[0]; hi[1] = to[1]; near2 = 0; shapes.push_back({{(from[0] + to[0]) / 2, (from[1] + to[1]) / 2}, {{(to[0] - from[0]) / 2, 0}, {0, (to[1] - from[1]) / 2}, {0, 0}}}); return; }
+        const schema::Vec3 c{(b.lo.x + b.hi.x) * 0.5f - centre.x, (b.lo.y + b.hi.y) * 0.5f - centre.y, (b.lo.z + b.hi.z) * 0.5f - centre.z};
+        const schema::Vec3 e{(b.hi.x - b.lo.x) * 0.5f, (b.hi.y - b.lo.y) * 0.5f, (b.hi.z - b.lo.z) * 0.5f};
+        float a[2], z[2];
+        for (int k = 0; k < 2; ++k) {
+            const schema::Vec3& w = k == 0 ? u : v;
+            const float p = vdot(c, w), x = std::fabs(e.x * w.x) + std::fabs(e.y * w.y) + std::fabs(e.z * w.z);
+            if (p + x < from[k] || p - x > to[k]) return;
+            a[k] = std::max(p - x, from[k]); z[k] = std::min(p + x, to[k]);
+        }
+        for (int k = 0; k < 2; ++k) { lo[k] = std::min(lo[k], a[k]); hi[k] = std::max(hi[k], z[k]); }
+        shapes.push_back({{vdot(c, u), vdot(c, v)}, {{e.x * u.x, e.x * v.x}, {e.y * u.y, e.y * v.y}, {e.z * u.z, e.z * v.z}}});
+        const schema::Vec3 past{std::max(std::fabs(c.x - eye.x) - e.x, 0.0f), std::max(std::fabs(c.y - eye.y) - e.y, 0.0f), std::max(std::fabs(c.z - eye.z) - e.z, 0.0f)};
+        near2 = std::min(near2, vdot(past, past));
+        far2 = std::max(far2, vdot(sub(c, eye), sub(c, eye)));
+        tall = std::max(tall, 2 * e.y);
+    }
+    [[nodiscard]] bool empty() const { return lo[0] > hi[0]; }
+    [[nodiscard]] float extent() const { return empty() ? 0.0f : std::max(hi[0] - lo[0], hi[1] - lo[1]) / 2; }
+    // The cells of a square of `half` round (`mid_u`, `mid_v`) that a caster's outline with `margin` meets: columns along u, rows along v.
+    void cells(float half, float mid_u, float mid_v, float margin, MovingCells& rows) const {
+        rows.fill(0);
+        const float left = mid_u - half, low = mid_v - half, side = 2 * half / static_cast<float>(kMovingCells);
+        const auto cell = [&](float x) { return std::clamp(core::saturate_cast<int>(std::floor(x / side)), 0, static_cast<int>(kMovingCells) - 1); };
+        for (const Shape& q : shapes) {
+            const float tall_v = std::fabs(q.axis[0][1]) + std::fabs(q.axis[1][1]) + std::fabs(q.axis[2][1]) + margin;
+            for (int r = cell(q.at[1] - tall_v - low), last = cell(q.at[1] + tall_v - low); r <= last; ++r) {
+                const float b0 = low + static_cast<float>(r) * side - margin, b1 = b0 + side + 2 * margin;
+                float x0 = 1e30f, x1 = -1e30f;
+                // the outline's edges are edges of the box: the row's ends lie on the twelve, cut to its band
+                for (int k = 0; k < 12; ++k) {
+                    const int along = k / 4, o = (along + 1) % 3, p = (along + 2) % 3;
+                    const float so = (k & 1) != 0 ? 1.0f : -1.0f, sp = (k & 2) != 0 ? 1.0f : -1.0f;
+                    const float mu = q.at[0] + so * q.axis[o][0] + sp * q.axis[p][0], mv = q.at[1] + so * q.axis[o][1] + sp * q.axis[p][1];
+                    const float du = q.axis[along][0], dv = q.axis[along][1];
+                    float t0 = -1, t1 = 1;
+                    if (std::fabs(dv) > 1e-6f) { const float a = (b0 - mv) / dv, b = (b1 - mv) / dv; t0 = std::max(t0, std::min(a, b)); t1 = std::min(t1, std::max(a, b)); }
+                    else if (mv < b0 || mv > b1) continue;
+                    if (t0 > t1) continue;
+                    x0 = std::min({x0, mu + du * t0, mu + du * t1}); x1 = std::max({x1, mu + du * t0, mu + du * t1});
+                }
+                if (x0 > x1) continue;
+                for (int c = cell(x0 - margin - left), end = cell(x1 + margin - left); c <= end; ++c) rows[static_cast<std::size_t>(2 * r + c / 24)] |= 1u << static_cast<std::uint32_t>(c % 24);
+            }
+        }
+    }
+};
+
+// The smallest quarter octave of a metre that holds `need`, the kept one while the need lies within half an octave under it.
+float quarter_octave(float need, float kept) {
+    static constexpr float kQuarterOctave[4] = {1.0f, 1.18920712f, 1.41421356f, 1.68179283f};
+    if (kept > 0 && need <= kept && need * kQuarterOctave[2] > kept) return kept;
+    float step = 0;
+    for (int e = -4; e < 24 && step < need; ++e) for (const float q : kQuarterOctave) { step = std::ldexp(q, e); if (step >= need) break; }
+    return step;
+}
+
 // A dirty rect of a sun level's tile: columns [c0, c1) and rows [r0, r1).
 struct SunRect { std::uint32_t c0 = 0, c1 = 0, r0 = 0, r1 = 0; };
 // the straight edge's step search: up to 32 texels beside the 7x7 tent's footprint (lighting.slang shadow_edge_step)
@@ -1256,12 +1349,15 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
         light_records_[i * 16 + 13] = pen.half_tan;
         light_records_[i * 16 + 3] = pen.tier;
     }
+    const bool soft_moving = std::any_of(shadow_views_.begin(), shadow_views_.end(), [](const ShadowView& v) { return v.kind == 0 && v.layer == 2 && v.moving_soft > 0; });
+    if (!soft_moving || !ensure_shadow_near()) shadow_near_program_ = nullptr;
+    std::vector<float> moving_cells;
     for (const ShadowView& v : shadow_views_) {
         float rec[32];
         std::memcpy(rec, v.view_projection.m, 64);
         const float tile_atlas = v.kind == 0 ? atlas_f : local_f;  // a spot's or point face's tile is in the local atlas
         rec[16] = static_cast<float>(v.x) / tile_atlas; rec[17] = static_cast<float>(v.y) / tile_atlas; rec[18] = static_cast<float>(v.size) / tile_atlas; rec[19] = static_cast<float>(v.filter);
-        rec[20] = v.depth_bias; rec[21] = v.blend_end; rec[22] = v.kind == 0 && v.layered ? -1.0f : v.local() ? static_cast<float>(v.kind) : 0.0f; rec[23] = v.kind == 0 ? static_cast<float>(levels) : 0.0f;
+        rec[20] = v.depth_bias; rec[21] = v.blend_end; rec[22] = v.kind == 0 && v.layered ? -1.0f - static_cast<float>(v.moving_view) : v.local() ? static_cast<float>(v.kind) : 0.0f; rec[23] = v.kind == 0 ? static_cast<float>(levels) : 0.0f;
         // Local shadow views pack penumbra scale into ShadowData::params.y and tier into ShadowData::params.w.
         if (v.local() && v.light < lights_.size() && lights_[v.light].light.soft_shadows) {
             const ShadowPenumbraLocal pen = compute_local_penumbra(settings.shadow_penumbra, lights_[v.light].light.source_radius, v.texel_world);
@@ -1280,9 +1376,74 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
         if (v.kind != 0 && v.layered) rec[27] = static_cast<float>((v.moving_x / 16u) + (v.moving_y / 16u) * 1024u + 1u);
         rec[28] = v.forward.x; rec[29] = v.forward.y; rec[30] = v.forward.z;
         rec[31] = v.light < lights_.size() ? std::clamp(lights_[v.light].light.shadow_strength, 0.0f, 1.0f) : 1.0f;
+        // a sun level's moving tile: the record of its cells, behind the views' (lighting.slang shadow_moving_tile)
+        if (v.kind == 0 && v.layer == 2) {
+            rec[21] = camera_.camera.orthographic ? -pixel_size(settings, 1) : pixel_size(settings, 1);  // a pixel's width a metre away, below 0 at every distance
+            rec[31] = v.moving_soft;
+            rec[23] = static_cast<float>(shadow_views_.size() + moving_cells.size() / 32);
+            for (std::size_t first = 0; first < v.moving_cells.size(); first += 16) {
+                Mat4 rows;
+                for (int r = 0; r < 16; ++r) rows.at(r / 4, r % 4) = static_cast<float>(v.moving_cells[first + static_cast<std::size_t>(r)]);
+                moving_cells.insert(moving_cells.end(), rows.m, rows.m + 16);
+                moving_cells.insert(moving_cells.end(), 16, 0.0f);
+            }
+        }
         shadow_records_.insert(shadow_records_.end(), rec, rec + 32);
     }
+    shadow_records_.insert(shadow_records_.end(), moving_cells.begin(), moving_cells.end());
     (void)view;
+}
+
+// The near map's texture and program; false while the program is not there: the moving casters' shadows have a hard sun's edge until it is.
+bool Renderer::ensure_shadow_near() {
+    constexpr r::Format kFormat = r::Format::RG32Float;
+    if (!penumbra_compiled() || !device_.supports_format(kFormat, r::TextureUsage::RenderTarget | r::TextureUsage::Sampled)) return false;
+    std::string error;
+    shadow_near_program_ = fullscreen_program("shadow_near.slang", "fsNear", kFormat, 1, Blend::None, error);
+    if (shadow_near_program_ == nullptr) { core::emit(core::Severity::Error, "renderer", "shadow near map: " + error); return false; }
+    if (!program_ready_off_frame(*shadow_near_program_)) return false;
+    if (shadow_near_.valid() && shadow_near_side_ == shadow_atlas_target_) return true;
+    if (shadow_near_.valid()) device_.destroy(shadow_near_);
+    r::TextureDesc d;
+    d.width = std::max(1u, shadow_atlas_target_ / 8);
+    d.height = std::max(1u, shadow_atlas_target_ / 16);
+    d.format = kFormat;
+    d.usage = r::TextureUsage::RenderTarget | r::TextureUsage::Sampled | r::TextureUsage::Bindless;
+    d.name = "shadow-near";
+    shadow_near_ = device_.create_texture(d);
+    shadow_near_side_ = shadow_atlas_target_;
+    shadow_near_state_ = r::ResourceState::Common;
+    return shadow_near_.valid();
+}
+
+// Every moving tile's square of the near map, from the atlas as this frame reads it.
+rendergraph::TextureId Renderer::shadow_near_record(rendergraph::Graph& graph, rendergraph::TextureId atlas) {
+    if (shadow_near_program_ == nullptr || !shadow_near_.valid() || shadow_near_side_ != shadow_atlas_size_) return {};
+    const rendergraph::TextureId map = graph.import_texture(shadow_near_, shadow_near_state_, "shadow-near");
+    rendergraph::PassDesc p;
+    p.name = "shadow-near";
+    rendergraph::PassAttachment a;
+    a.texture = map;
+    a.load = r::LoadOp::DontCare;
+    a.store = r::StoreOp::Store;
+    p.colors = {a};
+    p.reads = {rendergraph::ResourceUse{atlas, rendergraph::Access::ShaderRead}};
+    p.execute = [this, atlas](rendergraph::PassContext& ctx) {
+        const std::uint32_t top = shadow_atlas_size_ / 2;
+        ctx.list.set_pipeline(shadow_near_program_->pipeline());
+        for (const ShadowView& v : shadow_views_) {
+            if (v.kind != 0 || v.layer != 2 || v.shared || v.y < top) continue;
+            const std::uint32_t x = v.x / 8, y = (v.y - top) / 8, side = v.size / 8;
+            ctx.list.set_viewport(r::Viewport{static_cast<float>(x), static_cast<float>(y), static_cast<float>(side), static_cast<float>(side), 0, 1});
+            ctx.list.set_scissor(r::Rect{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), side, side});
+            const std::uint32_t push[4] = {device_.bindless_index(ctx.texture(atlas)), top, 0, 0};
+            ctx.list.push_constants(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(push), sizeof push));
+            ctx.list.draw(3, 1, 0, 0);
+        }
+    };
+    (void)graph.add_pass(std::move(p));
+    graph.export_resource(map, r::ResourceState::ShaderRead, shadow_near_state_);
+    return map;
 }
 
 bool Renderer::sun_cutout_coverage(const ShadowView& view, const RenderSettings& settings) const noexcept {
@@ -1310,6 +1471,7 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
     sig = core::hash_combine(core::hash_combine(sig, fb(settings.shadow_lod_threshold)), settings.shadow_lod_groups ? 1u : 0u);
     sig = core::hash_combine(sig, (settings.lod_cross_fade ? 1u : 0u) | (low_forms(settings) ? 2u : 0u));
     sig = core::hash_combine(core::hash_combine(sig, (fb(render_origin_.x) << 32) | fb(render_origin_.y)), fb(render_origin_.z));
+    for (double d : {scene_origin_flat_.x, scene_origin_flat_.y, scene_origin_flat_.z}) sig = core::hash_combine(sig, std::bit_cast<std::uint64_t>(d));
     sig = core::hash_combine(sig, programs_.size());
     sig = core::hash_combine(sig, census_flipped_serial_);
     // another camera or a capture draws over the frame camera's tiles where the lower half is not free
@@ -1431,13 +1593,16 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
             else if (l0 < l1) { rects.push_back(columns ? SunRect{l0, l1, 0, v.size} : SunRect{0, v.size, l0, l1}); ++bands; }
             e.turn = (e.turn + 1) % kSunTurnBands;
         }
-        // the moving casters that reach the level, by caster
+        const std::uint32_t every = std::max(1u, sun_update_ >> (3 - std::min(level, 3u)));
+        // the moving casters that reach the level, by caster, and the square they take: a tile drawn in every frame holds what this camera's receivers need
+        MovingFit fit(v, right, up, every <= 1 ? seen : v.receivers, camera_.world.transform_point({0, 0, 0}));
         const bool blend = top_half && sun_update_ > 1 && vi + 1 < shadow_views_.size() && shadow_views_[vi + 1].light == v.light;
         const float inner = 0.87f * v.sphere_radius - margin, outer = v.blend_end + margin;
         bool touches = false;
         const auto include = [&](const ls::Box& b) {
             if (!reaches(b)) return false;
             if (blend && !touches) touches = sun_cells::touches_band(b, eye, inner, outer);
+            fit.add(b);
             return true;
         };
         e.now.clear();
@@ -1473,13 +1638,32 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
         if (!top_half || !moving) { e.moving_content = false; e.movers.clear(); continue; }
         // without intervals the band is not looked at: the tiles may hold a caster in the blend when intervals start
         e.band = sun_update_ <= 1 || touches;
-        // the moving tile: the same level over the moving casters alone; the lookup takes the nearer depth of both tiles
+        // the moving tile: the moving casters alone, in a square of its own (manual 15, "The moving tile"); the lookup multiplies the light both tiles leave
         ShadowView m = v;
         m.layer = 2;
         m.y = v.y + side / 2;
+        {
+            const float texels = static_cast<float>(v.size) / 2;
+            m.moving_soft = moving_penumbra(settings, v, fit.tall);
+            const float nearest = pixel_size(settings, std::sqrt(fit.near2)), farthest = pixel_size(settings, std::sqrt(fit.far2)), wide = m.moving_soft / kMovingPenumbraTexels;
+            const float fine = penumbra_compiled() ? std::max(kMovingNearPixels * nearest, kMovingFarPixels * farthest) : kMovingFixedPixels[std::min(v.filter, 3u)] * nearest;
+            const float need = std::max(fit.extent() / (1 - kMovingGuardTexels / texels), texels * std::max(wide, fine));
+            ls::Cache::MovingSquare& was = cache.moving_squares[key];
+            const float square = fit.empty() ? v.sphere_radius : std::min(quarter_octave(need, was.half), v.sphere_radius);
+            was = {square, cache.frame};
+            const bool whole = square >= v.sphere_radius;
+            const float mid_u = whole ? 0.0f : (fit.lo[0] + fit.hi[0]) / 2, mid_v = whole ? 0.0f : (fit.lo[1] + fit.hi[1]) / 2;
+            const double texel = 2.0 * dbl(square) / static_cast<double>(v.size);
+            const D3 at = moving_anchor(v, world_origin_double());
+            m.moving_half = square;
+            m.grid_x = core::saturate_cast<std::int64_t>(std::round((ddot(at, fit.u) + dbl(mid_u)) / texel));
+            m.grid_y = core::saturate_cast<std::int64_t>(std::round((ddot(at, fit.v) + dbl(mid_v)) / texel));
+            // as far as the search and the filter read: the widest penumbra, or the filter over the pixel of a receiver half as far again as the casters
+            const float reach = penumbra_compiled() ? std::max(m.moving_soft, 0.9f * farthest) + 2 * static_cast<float>(texel) : 1e30f;
+            fit.cells(square, mid_u, mid_v, std::min(reach, kMovingGuardTexels * static_cast<float>(texel)), m.moving_cells);
+        }
         // every n-th frame by its level (high every frame), and whatever the interval when its static tile draws or scrolls, it holds no draw of this
         // record and place, another render drew into the lower half, or its moving casters changed (no double shadow, none of a destroyed caster, none missing)
-        const std::uint32_t every = std::max(1u, sun_update_ >> (3 - std::min(level, 3u)));
         const bool due = every <= 1 || cache.frame % every == 0;
         m.render = render || v.scroll || !e.moving_content || cache.sun_lower_written || e.now != e.movers || due || e.moving_seen;
         if (view_work()) {
@@ -1490,6 +1674,7 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
         // drawn in every frame it holds the casters this camera's receivers need, else the level's
         e.seen_alone = every <= 1;
         if (e.seen_alone) std::copy(std::begin(seen), std::end(seen), std::begin(m.receivers));
+        place_moving_tile(m, v);
         // a moving caster whose shadow reaches the blend into the next level: the next level's moving tile draws with this one (finish_sun_levels)
         if (touches) ++stats_.sun_blend_direct;
         if (blend && !touches) {
@@ -1523,9 +1708,97 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
     for (auto it = cache.sun_levels.begin(); it != cache.sun_levels.end();) {
         if (it->second.seen != cache.frame && cache.frame - it->second.seen > ls::kUnseenFrames) it = cache.sun_levels.erase(it); else ++it;
     }
+    for (auto it = cache.moving_squares.begin(); it != cache.moving_squares.end();) {
+        if (cache.frame - it->second.seen > ls::kUnseenFrames) it = cache.moving_squares.erase(it); else ++it;
+    }
     for (auto it = cache.sun_turns.begin(); it != cache.sun_turns.end();) {
         if (it->second.seen != cache.frame && cache.frame - it->second.seen > ls::kUnseenFrames) it = cache.sun_turns.erase(it); else ++it;
     }
+}
+
+// The view of a moving tile on its square: the level's projection turned about the light and scaled, its anchor the square's centre at the level's depth.
+void Renderer::place_moving_tile(ShadowView& m, const ShadowView& v) const {
+    const schema::Vec3 dir = v.forward;
+    schema::Vec3 right = vcross(dir, up_for(dir));
+    right = mul(right, 1.0f / std::max(len(right), 1e-6f));
+    const MovingFit axes(v, right, vcross(right, dir), v.receivers);
+    const double texel = 2.0 * dbl(m.moving_half) / static_cast<double>(v.size);
+    const D3 at = moving_anchor(v, world_origin_double());
+    const double du = static_cast<double>(m.grid_x) * texel - ddot(at, axes.u), dv = static_cast<double>(m.grid_y) * texel - ddot(at, axes.v);
+    const D3 step = dadd(dmul(axes.u, du), dmul(axes.v, dv));
+    const schema::Vec3 old = m.sphere_centre;
+    m.sphere_centre = to_float({dbl(v.sphere_centre.x) + step.x, dbl(v.sphere_centre.y) + step.y, dbl(v.sphere_centre.z) + step.z});
+    for (schema::Vec3& q : m.receivers) q = {q.x + old.x - m.sphere_centre.x, q.y + old.y - m.sphere_centre.y, q.z + old.z - m.sphere_centre.z};
+    const float zoom = v.sphere_radius / m.moving_half;
+    Mat4 turn = Mat4::scale(zoom, zoom, 1);
+    turn.at(0, 0) = zoom * kMovingCos; turn.at(0, 1) = zoom * kMovingSin;
+    turn.at(1, 0) = -zoom * kMovingSin; turn.at(1, 1) = zoom * kMovingCos;
+    m.view_projection = turn * v.view_projection;
+    // what the anchor lost to float
+    const D3 lost{dbl(m.sphere_centre.x) - dbl(v.sphere_centre.x) - step.x, dbl(m.sphere_centre.y) - dbl(v.sphere_centre.y) - step.y, dbl(m.sphere_centre.z) - dbl(v.sphere_centre.z) - step.z};
+    m.view_projection.at(0, 3) = static_cast<float>(ddot(lost, axes.u) / dbl(m.moving_half));
+    m.view_projection.at(1, 3) = static_cast<float>(ddot(lost, axes.v) / dbl(m.moving_half));
+    m.texel_world = static_cast<float>(texel);
+    m.depth_bias = kShadowReceiverBiasTexels * m.texel_world;
+    m.reach = std::max(v.reach, kMovingGuardTexels);
+}
+
+// A pixel's width at `distance` from the camera.
+float Renderer::pixel_size(const RenderSettings& settings, float distance) const {
+    const Camera& c = camera_.camera;
+    const float half = c.orthographic ? c.ortho_size : distance * static_cast<float>(core::detmath::tan(static_cast<double>(std::clamp(c.fov, 1.0f, 170.0f)) * 3.14159265358979 / 360));
+    return 2 * half / static_cast<float>(std::max(1u, settings.height));
+}
+
+// The radius of the widest penumbra a moving caster throws on what lies under it, 0 without a soft sun; `tall`: the tallest one's height.
+float Renderer::moving_penumbra(const RenderSettings& settings, const ShadowView& v, float tall) {
+    const Light& sun = lights_[v.light].light;
+    if (!penumbra_compiled() || !sun.soft_shadows) return 0;
+    const ShadowPenumbraDirectional soft = compute_directional_penumbra(settings.shadow_penumbra, sun.source_angle);
+    return soft.tier > 0 ? soft.half_tan * std::max(moving_drop(v.forward), tall / std::max(std::fabs(v.forward.y), 0.1f)) : 0.0f;
+}
+
+// The longest way along the light from a moving caster's top to what stands under its middle, looked for among the casters at rest over some frames.
+float Renderer::moving_drop(const schema::Vec3& dir) {
+    namespace ls = local_shadows;
+    ls::Cache& cache = *local_shadow_cache_;
+    ls::Cache::SunDrop& d = cache.sun_drop;
+    if (d.seen == cache.frame) return d.way;
+    d.seen = cache.frame;
+    if (cache.moving_boxes.empty()) { d = {}; return 0; }
+    const float fall = 1.0f / std::max(std::fabs(dir.y), 0.1f);
+    if (d.movers.empty()) {
+        for (const ls::Box& b : cache.moving_boxes) if (finite_box(b)) d.movers.push_back(b);
+        const auto higher = [](const ls::Box& a, const ls::Box& b) { return a.lo.y > b.lo.y; };
+        if (d.movers.size() > kSunDropCasters) { std::nth_element(d.movers.begin(), d.movers.begin() + kSunDropCasters, d.movers.end(), higher); d.movers.resize(kSunDropCasters); }
+        d.down.assign(d.movers.size(), std::numeric_limits<float>::max());
+        d.next = 0;
+    }
+    const auto under = [&](const ls::Box& b) {
+        if (!finite_box(b)) return;
+        for (std::size_t i = 0; i < d.movers.size(); ++i) {
+            const ls::Box& m = d.movers[i];
+            if (b.hi.x - b.lo.x < m.hi.x - m.lo.x || b.hi.z - b.lo.z < m.hi.z - m.lo.z) continue;  // too small to take its shadow
+            const float p[3] = {(m.lo.x + m.hi.x) / 2, (m.lo.y + m.hi.y) / 2, (m.lo.z + m.hi.z) / 2}, w[3] = {dir.x, dir.y, dir.z};
+            const float lo[3] = {b.lo.x, b.lo.y, b.lo.z}, hi[3] = {b.hi.x, b.hi.y, b.hi.z};
+            float t0 = 0, t1 = std::numeric_limits<float>::max();
+            for (int k = 0; k < 3; ++k) {
+                if (std::fabs(w[k]) < 1e-6f) { if (p[k] < lo[k] || p[k] > hi[k]) t1 = -1; continue; }
+                const float a = (lo[k] - p[k]) / w[k], z = (hi[k] - p[k]) / w[k];
+                t0 = std::max(t0, std::min(a, z)); t1 = std::min(t1, std::max(a, z));
+            }
+            if (t0 <= t1) d.down[i] = std::min(d.down[i], t1);
+        }
+    };
+    const std::size_t end = std::min(cache.casters.size(), d.next + cache.casters.size() / kSunDropFrames + 1);
+    for (; d.next < end; ++d.next) if (const ls::Cache::Caster& k = cache.casters[d.next]; k.placed && !k.moving && !k.drawn) under(k.box);
+    if (d.next < cache.casters.size()) return d.way;
+    const schema::Vec3 o = cache.sun_procedural_origin, step{o.x - render_origin_.x, o.y - render_origin_.y, o.z - render_origin_.z};
+    for (const ls::Box& b : cache.sun_procedural) under({{b.lo.x + step.x, b.lo.y + step.y, b.lo.z + step.z}, {b.hi.x + step.x, b.hi.y + step.y, b.hi.z + step.z}});
+    d.way = 0;
+    for (std::size_t i = 0; i < d.movers.size(); ++i) if (d.down[i] < 1e30f) d.way = std::max(d.way, d.down[i] + (d.movers[i].hi.y - d.movers[i].lo.y) / 2 * fall);
+    d.movers.clear();
+    return d.way;
 }
 
 void Renderer::finish_sun_levels(std::span<const std::uint64_t> keys, std::span<const std::vector<ProceduralDraw>> procedural) {
@@ -1584,11 +1857,37 @@ void Renderer::finish_sun_levels(std::span<const std::uint64_t> keys, std::span<
                 changed = true;
             }
         }
+        // two levels with the same moving casters on the same square need one tile: the outer one's, whose depths reach farther
+        for (std::size_t n = list.size(); n-- > 1;) {
+            const std::size_t a = list[n - 1], b = list[n];
+            if (moving_of[a] >= shadow_views_.size() || moving_of[b] >= shadow_views_.size()) continue;
+            ShadowView& ma = shadow_views_[moving_of[a]];
+            const ShadowView& mb = shadow_views_[moving_of[b]];
+            ls::Cache::SunLevel& inner = cache.sun_levels[keys[a]];
+            const ls::Cache::SunLevel& outer = cache.sun_levels[keys[b]];
+            if (ma.light != mb.light || ma.size != mb.size || !ma.render || !mb.render || !inner.seen_alone || !outer.seen_alone) continue;
+            if (ma.moving_half != mb.moving_half || ma.grid_x != mb.grid_x || ma.grid_y != mb.grid_y || inner.now != outer.now) continue;
+            ma.render = false;
+            ma.shared = true;
+            inner.moving_content = false;
+            inner.movers.clear();
+            inner.band_drawn = inner.band;
+            shadow_views_[a].moving_x = mb.x;
+            shadow_views_[a].moving_y = mb.y;
+            shadow_views_[a].moving_view = static_cast<std::uint32_t>(moving_of[b]);
+            moving_of[a] = moving_of[b];
+        }
         cache.sun_procedural.clear();
         cache.sun_procedural_origin = render_origin_;
         for (const std::size_t vi : list) {
             ls::Cache::SunLevel& e = cache.sun_levels[keys[vi]];
-            if (moving_of[vi] < shadow_views_.size() && shadow_views_[moving_of[vi]].render) { e.movers = e.now; e.moving_content = true; e.moving_seen = e.seen_alone; e.band_drawn = e.band; }
+            const bool own_tile = moving_of[vi] < shadow_views_.size() && shadow_views_[moving_of[vi]].level == shadow_views_[vi].level;
+            if (own_tile) {
+                ShadowView& m = shadow_views_[moving_of[vi]];
+                shadow_views_[vi].moving_view = static_cast<std::uint32_t>(moving_of[vi]);
+                if (m.render) { e.movers = e.now; e.moving_content = true; e.moving_seen = e.seen_alone; e.band_drawn = e.band; e.moving_half = m.moving_half; e.moving_u = m.grid_x; e.moving_v = m.grid_y; e.moving_cells = m.moving_cells; }
+                else { m.moving_half = e.moving_half; m.grid_x = e.moving_u; m.grid_y = e.moving_v; m.moving_cells = e.moving_cells; place_moving_tile(m, shadow_views_[vi]); }  // a kept tile is read where it was drawn
+            }
             if (moving_of[vi] >= shadow_views_.size()) e.band_drawn = false;
             const schema::Vec3 o = render_origin_;
             if (vi < procedural.size()) for (const ProceduralDraw& d : procedural[vi]) cache.sun_procedural.push_back({{d.bounds_min.x - o.x, d.bounds_min.y - o.y, d.bounds_min.z - o.z}, {d.bounds_max.x - o.x, d.bounds_max.y - o.y, d.bounds_max.z - o.z}});
@@ -1600,6 +1899,7 @@ void Renderer::finish_sun_levels(std::span<const std::uint64_t> keys, std::span<
         const std::uint32_t w = v.clip_w != 0 ? v.clip_w : v.size, h = v.clip_w != 0 ? v.clip_h : v.size;
         if (v.render) stats_.sun_shadow_texels_rendered += static_cast<std::uint64_t>(w) * h;
         if (v.strip) { stats_.sun_shadow_strips += v.render && !v.rect ? 1u : 0u; stats_.sun_shadow_rects += v.render && v.rect ? 1u : 0u; continue; }
+        if (v.shared) continue;
         if (v.layer == 2) { stats_.sun_shadow_views_moving += v.render ? 1u : 0u; stats_.sun_shadow_views_moving_kept += v.render ? 0u : 1u; continue; }
         stats_.sun_shadow_views_scrolled += v.scroll ? 1u : 0u;
         if (v.render) ++stats_.sun_shadow_views_rendered;

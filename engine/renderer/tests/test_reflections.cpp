@@ -29,6 +29,7 @@
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
+#include "../src/local_shadows.hpp"
 
 namespace rn = jage::renderer;
 namespace r = jage::rhi;
@@ -222,6 +223,8 @@ JAGE_TEST(reflections, a_silhouette_mirrors_no_clear_colour) {
     // a transparent in the frame, which lets the sky wait for its pass
     st.world.get<jage::scene::Transform>(st.scene.pane)->position = {2, 1.4f, 0};
     st.world.advance_tick();
+    // Both histories start with the pane's shadow at rest.
+    (void)st.frames(st.settings, rn::local_shadows::kRestFrames + 1);
     cam = st.world.get<rn::Camera>(st.scene.camera);
     cam->clear_color = {0, 0, 0, 1};
     const Picture dark = st.still(st.settings);

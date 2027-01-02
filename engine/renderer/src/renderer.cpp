@@ -980,6 +980,8 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             (void)fullscreen_program("planar_probe.slang", "fsPlanarCopy", probe_atlas_format_, 1, Blend::None, fs_err);
             (void)fullscreen_program("planar_probe.slang", "fsPlanarBlur", env_half_format_, 1, Blend::None, fs_err);
         }
+        if (penumbra_compiled_ && device_.supports_format(r::Format::RG32Float, r::TextureUsage::RenderTarget | r::TextureUsage::Sampled))
+            (void)fullscreen_program("shadow_near.slang", "fsNear", r::Format::RG32Float, 1, Blend::None, fs_err);
         for (const r::Format fmt : {r::Format::RGBA8Unorm, r::Format::BGRA8Unorm})
             (void)fullscreen_program("camera_background.slang", "fsBackgroundEncoded", fmt, 1, Blend::None, fs_err);
         for (const r::Format fmt : {r::Format::RGBA8Srgb, r::Format::BGRA8Srgb})
@@ -1899,6 +1901,7 @@ Renderer::~Renderer() {
     cluster_pipeline_.release();
     cluster_fold_pipeline_.release();
     if (shadow_atlas_.valid()) device_.destroy(shadow_atlas_);
+    if (shadow_near_.valid()) device_.destroy(shadow_near_);
     if (local_shadow_atlas_.valid()) device_.destroy(local_shadow_atlas_);
     shadow_reset_.release();
     if (overhead_.texture.valid()) device_.destroy(overhead_.texture);
@@ -1985,6 +1988,7 @@ std::vector<shaders::CompileRequest> Renderer::init_requests() const {
     add_fs("probe_bake.slang", "fsProbeBlit");
     add_fs("planar_probe.slang", "fsPlanarCopy");
     add_fs("planar_probe.slang", "fsPlanarBlur");
+    if (penumbra_compiled_ && device_.supports_format(r::Format::RG32Float, rt_need)) add_fs("shadow_near.slang", "fsNear");
     return reqs;
 }
 
@@ -3211,7 +3215,7 @@ void Renderer::fill_camera_block(const RenderSettings& settings, std::uint32_t s
     cb.jitter[3] = device_.capabilities().independent_blend ? 1.0f : 0.0f;
     cb.light_count = stats_.lights; cb.layers = camera_.camera.layers;
     std::memcpy(cb.shadow_level_ends, shadow_level_ends_, 16);
-    cb.shadow_params[0] = static_cast<float>(shadow_atlas_size_); cb.shadow_params[1] = static_cast<float>(settings.shadow_filter); cb.shadow_params[2] = hlod_cell_size_ > 0 ? hlod_cell_size_ : settings.hlod_cell_size; cb.shadow_params[3] = settings.shadows && !shadow_views_.empty() ? 1.0f : 0.0f;
+    cb.shadow_params[0] = static_cast<float>(shadow_atlas_size_); cb.shadow_params[1] = shadow_near_program_ != nullptr && shadow_near_.valid() ? static_cast<float>(device_.bindless_index(shadow_near_)) + 1.0f : 0.0f; cb.shadow_params[2] = hlod_cell_size_ > 0 ? hlod_cell_size_ : settings.hlod_cell_size; cb.shadow_params[3] = settings.shadows && !shadow_views_.empty() ? 1.0f : 0.0f;
     cb.shadow_atlas = shadow_atlas_index_; cb.shadow_sampler = shadow_sampler_index_;
     cb.local_shadows[0] = local_shadow_atlas_.valid() ? local_shadow_atlas_index_ : shadow_atlas_index_; cb.local_shadows[1] = local_shadow_atlas_size_;
     cb.local_shadows[2] = std::bit_cast<std::uint32_t>(ao_max_distance_);
@@ -4562,7 +4566,6 @@ void Renderer::apply_material_sampler_rule(const RenderSettings& settings) {
         const std::vector<std::array<std::uint32_t, 2>> remap = textures_->set_sampler_rule(rule, in_use);
         materials_->remap_samplers(remap);
         decal_materials_->remap_samplers(remap);
-        samplers_moved_ = samplers_moved_ || !remap.empty();
     }
 }
 
@@ -5664,7 +5667,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
         };
         (void)graph.add_pass(std::move(p));
     };
-    rg::TextureId atlas_id;
+    rg::TextureId atlas_id, near_id;
     if (!stats_.portal_sun_skipped && !shadow_views_.empty()) {
         atlas_id = graph.import_texture(shadow_atlas_, shadow_atlas_state_, "shadow-atlas");
         const bool load = sun_shadow_load_ && shadow_atlas_cleared_ && (sun.keep || preserve);
@@ -5707,6 +5710,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             }
         }
         if (sun.draw) add_shadows(atlas_id, false, load);
+        near_id = shadow_near_record(graph, atlas_id);
         graph.export_resource(atlas_id, r::ResourceState::ShaderRead, shadow_atlas_state_);
     }
     rg::TextureId local_atlas_id;
@@ -5937,6 +5941,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     // the scene clipmap's update (manual 15, "Scene clipmap"), once per frame outside probe captures
     std::vector<rg::ResourceUse> clipmap_reads;
     if (scene_clipmap_ && !capturing_) scene_clipmap_->record(*this, graph, clipmap_reads);
+    if (near_id.valid()) clipmap_reads.push_back(rg::ResourceUse{near_id, rg::Access::ShaderRead});
     if (prepass_plane.valid()) sun_visibility_record(graph, prepass_plane, atlas_id, local_atlas_id, clusters_id, clipmap_reads, screen_shadow_reads);
     procedural_reads_.insert(procedural_reads_.end(), clipmap_reads.begin(), clipmap_reads.end());
     procedural_reads_.insert(procedural_reads_.end(), screen_shadow_reads.begin(), screen_shadow_reads.end());

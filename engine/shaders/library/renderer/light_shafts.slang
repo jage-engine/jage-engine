@@ -157,8 +157,8 @@ float level_lit(ShadowData sd, float3 position, float3 l, float lift) {
     float half_texel = 0.5 / gCamera.shadow_params.x;
     float2 at = clamp(sd.rect.xy + uv * sd.rect.z, sd.rect.xy + half_texel, sd.rect.xy + sd.rect.z - half_texel);
     float stored = stored_depth(at);
-    // a level's moving tile, half the atlas below its static one
-    if (sd.params.z < -0.5) stored = min(stored, stored_depth(at + float2(0.0, 0.5)));
+    ShadowData own;
+    if (shadow_moving_tile(sd, position, own)) stored = min(stored, stored_depth(shadow_tile_uv(own, position)));
     return ndc.z <= stored ? 1.0 : 0.0;
 }
 

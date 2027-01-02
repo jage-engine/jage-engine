@@ -4957,15 +4957,15 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
     const std::string lib = sh::engine_library_path();
     struct Budget { std::uint32_t variant; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {36974720u, "Lit", 9896, 158833, 133314},
-        {36976769u, "Lit, normal and mask maps", 10155, 160312, 134316},
-        {36976801u, "Lit, maps and alpha clip", 10266, 162257, 136033},
-        {36976785u, "Lit, maps and emission", 10223, 160560, 134500},
-        {36974848u, "Simple Lit", 8259, 158610, 133090},
+        {36974720u, "Lit", 9896, 161695, 135011},
+        {36976769u, "Lit, normal and mask maps", 10155, 163139, 136013},
+        {36976801u, "Lit, maps and alpha clip", 10266, 165095, 137730},
+        {36976785u, "Lit, maps and emission", 10223, 163387, 136197},
+        {36974848u, "Simple Lit", 8259, 161472, 134787},
         {36701184u, "Unlit", 2336, 39748, 34439},
-        {37007488u, "skin Lit", 12244, 177189, 149750},
-        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12347, 196172, 166162},
-        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10584, 166699, 140092},
+        {37007488u, "skin Lit", 12292, 179983, 151451},
+        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12347, 199010, 167859},
+        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10584, 169552, 141776},
     };
     constexpr sh::Target kTargets[] = {sh::Target::Spirv, sh::Target::Metal, sh::Target::Hlsl};
     std::vector<sh::CompileRequest> requests;
@@ -4991,7 +4991,7 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
             JAGE_CHECK(r.ok);
             if (!r.ok) continue;
             if (target == sh::Target::Metal) {
-                const bool penumbra = std::string_view(reinterpret_cast<const char*>(r.code.data()), r.code.size()).find("shadow_directional_penumbra") != std::string_view::npos;
+                const bool penumbra = std::string_view(reinterpret_cast<const char*>(r.code.data()), r.code.size()).find("shadow_levels_penumbra") != std::string_view::npos;
                 if (penumbra) std::printf("    %s metal: the low profile compiled the variable penumbra\n", req.entry.c_str());
                 JAGE_CHECK(!penumbra);
             }
@@ -5016,7 +5016,7 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
     desktop.target = sh::Target::Metal;
     desktop.entry = "fsLit<36714625>";
     const sh::CompileResult d = compile_file(desktop);
-    JAGE_CHECK(d.ok && std::string_view(reinterpret_cast<const char*>(d.code.data()), d.code.size()).find("shadow_directional_penumbra") != std::string_view::npos);
+    JAGE_CHECK(d.ok && std::string_view(reinterpret_cast<const char*>(d.code.data()), d.code.size()).find("shadow_levels_penumbra") != std::string_view::npos);
     sh::set_cache_directory(previous_cache);
     JAGE_CHECK(over == 0u);
 }
@@ -5042,11 +5042,11 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     const std::string lib = sh::engine_library_path();
     struct Budget { const char* entry; const char* define; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", "", "plain", 13112, 210641, 168391},
-        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13068, 210132, 167866},
-        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14314, 231720, 188979},
-        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14711, 226779, 181255},
-        {"fsMainDBuffer", "", "decal buffers", 13208, 213254, 170747},
+        {"fsMain", "", "plain", 13858, 225759, 181471},
+        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13815, 225250, 180946},
+        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 15043, 246892, 202070},
+        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 15457, 241956, 194348},
+        {"fsMainDBuffer", "", "decal buffers", 13954, 228372, 183839},
         {"fsDepthNormals", "", "depth and normals", 1944, 32683, 23231},
     };
     std::vector<sh::CompileRequest> requests;

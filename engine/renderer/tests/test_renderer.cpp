@@ -36,6 +36,7 @@
 #endif
 #include "mesh_census.hpp"
 #include "../src/quality_matrix.hpp"
+#include "../src/local_shadows.hpp"
 #include "jage/build/metal_library.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
@@ -2405,7 +2406,7 @@ JAGE_TEST(scene, the_instance_store_uploads_nothing_on_a_still_frame_and_only_th
     JAGE_CHECK(renderer.render_to_image(world, settings, img, error));
     JAGE_CHECK(renderer.stats().store_written == 4 && renderer.stats().store_bytes == 4 * sizeof(rn::GpuInstance));  // the velocity settles to zero
     std::vector<std::uint8_t> still;
-    JAGE_CHECK(renderer.render_to_image(world, settings, still, error));
+    for (std::uint32_t f = 0; f < rn::local_shadows::kRestFrames + 4; ++f) JAGE_CHECK(renderer.render_to_image(world, settings, still, error));  // until the four rest in the static tiles
     JAGE_CHECK(renderer.stats().store_written == 0 && renderer.stats().store_bytes == 0 && renderer.stats().store_records == records);
     // A renderer column touched in place rebuilds its records without allocating one map entry per part.
     // the engine's own: a driver's or validation layer's allocations on the frame thread are not the renderer's
@@ -4233,7 +4234,8 @@ JAGE_TEST(shadows, a_normal_mapped_floor_and_a_smooth_low_poly_sphere_shadow_as_
     JAGE_CHECK(scene.build(renderer, 0));
     const jage::ecs::Entity sphere = scene.place(renderer, smooth_mesh, {-0.3f, 0.4f, -0.2f}, 0.2f, {1, 1, 1});
     const std::uint64_t floor_material_key = scene.world.get_read<rn::MeshRenderer>(scene.floor)->material.id, sphere_mesh_key = scene.world.get_read<rn::MeshRenderer>(sphere)->mesh.id;
-    const rn::RenderSettings s = shadow_floor_settings();
+    rn::RenderSettings s = shadow_floor_settings();
+    s.sun_shadow_cache = false;  // a changed mesh counts as moving and would go over into the moving tile
     std::vector<float> a, b;
     std::string error;
     auto frame = [&](std::uint32_t floor, std::uint32_t mesh, std::vector<float>& out) {
@@ -8375,8 +8377,9 @@ JAGE_TEST(motion, camera_only_blur_leaves_a_moving_object_sharp_and_objects_mode
     if (!jage::jobs::started()) jage::jobs::start();
     rn::RenderSettings settings = rn::test_scene_settings();
     JAGE_CHECK(rn::MotionBlur{}.mode.value == rn::MotionBlurMode::CameraOnly);
-    // a renderer with a history whose row cube moves between two frames, and the moved pose rendered sharp
-    auto render = [&](rn::MotionBlurMode mode, bool history, std::vector<std::uint8_t>& out) -> bool {
+    // Move the cube in all three runs so its shadow uses the same moving tile.
+    settings.forward_targets = rn::ForwardTargets::Motion;
+    auto render = [&](rn::MotionBlurMode mode, bool blur, std::vector<std::uint8_t>& out) -> bool {
         rn::Renderer renderer(*dev);
         std::string error;
         const bool inited = init_renderer(renderer, error);
@@ -8387,7 +8390,7 @@ JAGE_TEST(motion, camera_only_blur_leaves_a_moving_object_sharp_and_objects_mode
         JAGE_CHECK(rn::build_test_scene(renderer, world, ts, error));
         world.get<rn::Camera>(ts.camera)->post_processing = true;
         rn::VolumeProfile prof;
-        prof.settings.motion_blur.intensity = {1, true};
+        prof.settings.motion_blur.intensity = {blur ? 1.0f : 0.0f, true};
         prof.settings.motion_blur.clamp = {0.2f, true};
         prof.settings.motion_blur.quality = {rn::MotionBlurQuality::High, true};
         prof.settings.motion_blur.mode = {mode, true};
@@ -8395,7 +8398,7 @@ JAGE_TEST(motion, camera_only_blur_leaves_a_moving_object_sharp_and_objects_mode
         const jage::ecs::TypeId vt[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Volume>()};
         world.get<rn::Volume>(world.create(vt))->profile.id = 9;
         world.advance_tick();
-        if (history) JAGE_CHECK(renderer.render_to_image(world, settings, out, error));
+        JAGE_CHECK(renderer.render_to_image(world, settings, out, error));
         world.get<jage::scene::Transform>(ts.entities[1])->position.y += 1.5f;
         world.advance_tick();
         JAGE_CHECK(renderer.render_to_image(world, settings, out, error));

@@ -32,7 +32,7 @@ public struct CameraData {
     public float4 viewport;        // width, height, near, far
     public float4 cluster;         // grid x, y, z counts; w the temporal method's tile pad in pixels (0 without it)
     public float4 shadow_level_ends;  // the directional shadow levels' radii up to the fitted far end; w that far end
-    public float4 shadow_params;   // x atlas size in texels, y the pipeline soft shadow quality (records carry each light's), z the far-field cell size (debug view 12), w 1 when shadows are on
+    public float4 shadow_params;   // x atlas size in texels, y the moving tiles' near map as its bindless index + 1 (0 without one), z the far-field cell size (debug view 12), w 1 when shadows are on
     public uint light_count;
     public uint layers;
     public uint shadow_atlas;      // bindless texture index of the R32F shadow atlas
@@ -289,9 +289,9 @@ public bool light_uses_main_shadow(LightData light) {
 public struct ShadowData {
     public float4x4 view_projection;
     public float4 rect;    // uv in the view's atlas (the suns' or the local lights'): x, y origin, z size; w the light's shadow filter (0 hard, 1 to 3 the soft filters, low to high)
-    public float4 params;  // x the receiver's bias toward the light, one texel of the view (a level's in world units, a spot's and a point face's per metre of depth along the view); y a level's blend end (camera distance), local: penumbra scale (source_radius / texel_per_meter); z kind (0 level, 1 point face, 2 spot; plus 16 and 32 for what drew while debug view 20 is on); w level count (directional), local: penumbra tier (0 off, 1 medium, 2 high)
+    public float4 params;  // x the receiver's bias toward the light, one texel of the view (a level's in world units, a spot's and a point face's per metre of depth along the view); y a level's blend end (camera distance), a moving tile's pixel (its width a metre away, below 0 at every distance), local: penumbra scale (source_radius / texel_per_meter); z kind (0 level, 1 point face, 2 spot; plus 16 and 32 for what drew while debug view 20 is on; a level with a moving tile: -1 minus that tile's record); w level count (directional), a moving tile: the record of its cells, local: penumbra tier (0 off, 1 medium, 2 high)
     public float4 sphere;  // levels: the level's sphere, xyz its snapped centre, w radius squared; spot and point views: xyz the light, w 0 or a layered view's moving tile (16-texel steps, plus one)
-    public float4 forward; // xyz the view's forward direction (world): what a graph's shadow pass reads as the view direction; w the light's shadow strength
+    public float4 forward; // xyz the view's forward direction (world): what a graph's shadow pass reads as the view direction; w the light's shadow strength, a moving tile: its widest penumbra's radius in metres
 };
 
 // One reflection probe (GpuReflectionProbe in reflection_probes.hpp).
@@ -544,6 +544,37 @@ public ShadowData shadow_record(uint i) { return shadow_view(min(i, gCamera.shad
 // source: own, manual 07 "Records"
 public ShadowData shadow_record(uint i) { return gShadows[min(i, gCamera.shadow_last.x)]; }
 #endif
+
+// The record of a level's moving tile (`kind`: the level's params.z) at a point; 0 without one, off its square or where no moving caster lies near.
+// source: own, manual 15 "The moving tile"
+public uint shadow_moving_record(float kind, float3 position) {
+    if (kind > -1.5) return 0u;
+    uint i = uint(-0.5 - kind);
+    ShadowData tile = shadow_record(i);
+    float2 at = mul(tile.view_projection, float4(position - tile.sphere.xyz, 1.0)).xy * 0.5 + 0.5;
+    if (any(at < 0.0) || any(at >= 1.0)) return 0u;
+    uint2 cell = uint2(at * 48.0);
+    uint word = cell.y * 2u + cell.x / 24u, at_record = uint(tile.params.w) + (word >> 4u);
+#if JAGE_RECORD_TEXTURES
+    float bits = shadow_record(at_record).view_projection[(word >> 2u) & 3u][word & 3u];
+#else
+    float bits = gShadows[min(at_record, gCamera.shadow_last.x)].view_projection[(word >> 2u) & 3u][word & 3u];
+#endif
+    return ((uint(bits) >> (cell.x % 24u)) & 1u) != 0u ? i : 0u;
+}
+// A level's moving tile at a point: a view and record of its own (manual 15, "The moving tile"); false as above.
+// source: own, manual 15 "The moving tile"
+public bool shadow_moving_tile(ShadowData level, float3 position, out ShadowData tile) {
+    uint i = shadow_moving_record(level.params.z, position);
+    tile = level;
+    if (i != 0u) tile = shadow_record(i);
+    return i != 0u;
+}
+// Where a point lies in a view's tile of the atlas, for a single read inside its square.
+// source: own, manual 15 "The moving tile"
+public float2 shadow_tile_uv(ShadowData view, float3 position) {
+    return view.rect.xy + (mul(view.view_projection, float4(position - view.sphere.xyz, 1.0)).xy * float2(0.5, -0.5) + 0.5) * view.rect.z;
+}
 
 // Decals in the DBuffer (decal.slang): rgb the premultiplied sum, a the share the surface keeps of its own value
 public static const uint kNoDecalBuffer = 0xFFFFFFFFu;

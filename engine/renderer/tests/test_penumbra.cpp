@@ -2,6 +2,7 @@
 #include "jage/renderer/shadow_penumbra_scene.hpp"
 // Variable shadow penumbra acceptance and regression tests (manual 15, "Shadow penumbra").
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1297,4 +1298,255 @@ JAGE_TEST(shadows, the_low_profile_packs_no_penumbra_and_warns_once) {
         if (low) JAGE_CHECK(records == 0u && guards == 0u && warnings.count == 1);
         else JAGE_CHECK(records >= 2u && guards >= 1u && warnings.count == 0);
     }
+}
+
+// Thin casters on a moving hull seen from high above: poles of 5 to 40 cm and a rope of 3 cm, 25 m high, the shadow's strength frame by frame.
+namespace {
+struct ThinMovers {
+    struct Part { jage::ecs::Entity e; jage::schema::Vec3 at; float lean = 0; };
+    jage::ecs::World world;
+    std::vector<Part> parts;  // the hull, then the thin ones
+    jage::ecs::Entity camera{}, sun{}, stray{};
+    jage::schema::Vec3 eye{};
+    static constexpr float kPitch = 40.0f, kHigh = 25.0f, kRad = 3.14159265f / 180.0f;
+    static constexpr std::size_t kThin = 6;
+    static constexpr float kWidths[kThin] = {0.03f, 0.05f, 0.10f, 0.20f, 0.40f, 0.03f};
+    static constexpr std::size_t kAlong = 5;  // this rope's shadow runs within a degree of the tile's columns, the least steady way: printed, its change not judged
+    // the most a shadow may change from one frame to the next: a tenth of itself, or a fortieth of the light where it lies
+    static float most(float mean, float distance, float source_angle, std::uint32_t height) {
+        const float pixel = 2 * distance * std::tan(30.0f * kRad) / static_cast<float>(height), penumbra = 2 * std::tan(source_angle * kRad / 2) * 0.68f * kHigh / 0.587785f;
+        return std::max(0.10f * mean, 0.025f * std::max({pixel, penumbra, 0.15f}));
+    }
+    std::uint64_t ids = 91000;
+
+    static jage::assets::MeshPrimitive round_bar() {
+        jage::assets::MeshPrimitive p;
+        p.name = "bar";
+        const int n = 24;
+        for (int i = 0; i <= n; ++i) for (const float y : {-0.5f, 0.5f}) {
+            const float a = static_cast<float>(i) * 6.2831853f / static_cast<float>(n);
+            p.positions.push_back({0.5f * std::cos(a), y, 0.5f * std::sin(a)});
+            p.normals.push_back({std::cos(a), 0, std::sin(a)});
+            p.uv0.push_back({0, 0});
+        }
+        for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(n); ++i) {
+            const std::uint32_t a = i * 2, idx[6] = {a, a + 1, a + 2, a + 2, a + 1, a + 3};
+            p.indices.insert(p.indices.end(), idx, idx + 6);
+        }
+        p.bounds_min = {-0.5f, -0.5f, -0.5f}; p.bounds_max = {0.5f, 0.5f, 0.5f};
+        return p;
+    }
+    jage::ecs::Entity add(PenumbraGpu& gpu, jage::schema::Vec3 pos, jage::schema::Vec3 scale, std::uint32_t mesh, std::uint32_t mat, bool only) {
+        const jage::ecs::TypeId t[] = {jage::ecs::type_id<rn::MeshRenderer>()};
+        const jage::ecs::Entity e = spawn_ent(world, pos, {}, scale, t);
+        rn::MeshRenderer* mr = world.get<rn::MeshRenderer>(e);
+        mr->mesh.id = ids++; mr->material.id = ids++; mr->layers = 1;
+        if (only) mr->shadow_casting_mode = rn::ShadowCastingMode::ShadowsOnly;
+        gpu.renderer->bind_mesh(mr->mesh.id, mesh);
+        gpu.renderer->bind_material(mr->material.id, mat);
+        return e;
+    }
+    void build(PenumbraGpu& gpu, float source_angle) {
+        const std::uint32_t bar = gpu.renderer->meshes().add_primitive("thin-movers/bar", round_bar());
+        const jage::ecs::TypeId et[] = {jage::ecs::type_id<rn::Environment>()};
+        rn::Environment* env = world.get<rn::Environment>(spawn_ent(world, {0, 0, 0}, {}, {1, 1, 1}, et));
+        env->ambient_mode = rn::AmbientMode::Flat;
+        env->ambient_sky_color = {0, 0, 0, 1};
+        env->reflection_intensity = 0;
+        add(gpu, {0, 0, 0}, {150, 1, 150}, gpu.plane_mesh, gpu.ground_mat, false);  // 6 km of ground
+        parts.push_back({add(gpu, {0, 2, 0}, {8, 4, 34}, gpu.cube_mesh, gpu.slab_mat, true), {0, 2, 0}});
+        for (std::size_t i = 0; i < kThin; ++i) {
+            const float lean = i == 0 ? -25.0f : i == 5 ? -35.0f : 0.0f;  // two ropes, away from the poles
+            parts.push_back({add(gpu, {0, 0, 0}, {kWidths[i], kHigh / std::cos(lean * kRad), kWidths[i]}, bar, gpu.slab_mat, true), {0, kHigh / 2, i == 5 ? -26.0f : -14.0f + 7.0f * static_cast<float>(i)}, lean});
+        }
+        const jage::ecs::TypeId lt[] = {jage::ecs::type_id<rn::Light>()};
+        sun = spawn_ent(world, {0, 50, 0}, rn::quat_from_euler_degrees(-36.0f, 64.0f, 0.0f), {1, 1, 1}, lt);
+        rn::Light* l = world.get<rn::Light>(sun);
+        l->kind = rn::LightKind::Directional;
+        rn::set_reference_intensity(*l, 3.5f);
+        l->color = {1, 1, 1, 1};
+        l->shadows = true;
+        l->source_angle = source_angle;
+        const jage::ecs::TypeId ct[] = {jage::ecs::type_id<rn::Camera>()};
+        camera = spawn_ent(world, {0, 3, 0}, rn::quat_from_euler_degrees(-kPitch, 0, 0), {1, 1, 1}, ct);
+        rn::Camera* c = world.get<rn::Camera>(camera);
+        c->near_plane = 0.3f; c->far_plane = 6000; c->fov = 60; c->layers = 1; c->msaa = 4;
+        c->exposure_mode = rn::ExposureMode::Fixed; c->ev100 = 15; c->post_processing = false;
+    }
+    // the hull `t` seconds on its way at 7 m/s and 2 degrees a second, the camera `distance` from its middle plus `pan`
+    void place(float t, float distance, float pan = 0) {
+        const float turn = 2.0f * kRad * t, c = std::cos(turn), s = std::sin(turn);
+        const jage::schema::Vec3 go{1000.37f + 7.0f * t * std::cos(0.4f), 0, -200.91f - 7.0f * t * std::sin(0.4f)};
+        for (const Part& p : parts) {
+            auto* tr = world.get<jage::scene::Transform>(p.e);
+            tr->position = {go.x + p.at.x * c + p.at.z * s, p.at.y, go.z - p.at.x * s + p.at.z * c};
+            tr->rotation = rn::quat_from_euler_degrees(p.lean, 2.0f * t, 0);
+        }
+        eye = {go.x + pan, distance * std::sin(kPitch * kRad), go.z + distance * std::cos(kPitch * kRad)};
+        world.get<jage::scene::Transform>(camera)->position = eye;
+        world.advance_tick();
+    }
+    // the luma of the ground at a place, between four pixels; -1 off the picture
+    [[nodiscard]] float at(const std::vector<float>& px, std::uint32_t w, std::uint32_t h, float x, float z) const {
+        const float a = kPitch * kRad, dx = x - eye.x, dy = -eye.y, dz = z - eye.z;
+        const float depth = -dy * std::sin(a) - dz * std::cos(a), up = dy * std::cos(a) - dz * std::sin(a), k = static_cast<float>(h) / 2 / std::tan(30.0f * kRad) / depth;
+        const float fx = static_cast<float>(w) / 2 + dx * k - 0.5f, fy = static_cast<float>(h) / 2 - up * k - 0.5f;
+        if (!(fx >= 0 && fy >= 0 && fx < static_cast<float>(w - 1) && fy < static_cast<float>(h - 1))) return -1;
+        const auto ix = static_cast<std::uint32_t>(fx), iy = static_cast<std::uint32_t>(fy);
+        const float rx = fx - static_cast<float>(ix), ry = fy - static_cast<float>(iy);
+        return (luma(px, w, ix, iy) * (1 - rx) + luma(px, w, ix + 1, iy) * rx) * (1 - ry) + (luma(px, w, ix, iy + 1) * (1 - rx) + luma(px, w, ix + 1, iy + 1) * rx) * ry;
+    }
+    // a thin one's shadow beyond the hull's: the width of full shade it amounts to, in metres
+    float strength(const std::vector<float>& px, std::uint32_t w, std::uint32_t h, std::size_t thin, float distance) {
+        const auto* tr = world.get<jage::scene::Transform>(parts[1 + thin].e);
+        const float lx = -0.727151f, ly = -0.587785f, lz = -0.354651f;  // the sun's direction
+        const float pixel = 2 * distance * std::tan(30.0f * kRad) / static_cast<float>(h);
+        // the axis' shadow: from its foot to its top, both moved along the light to the ground
+        const jage::schema::Vec3 up = rn::rotate(tr->rotation, {0, 1, 0});
+        const float half = kHigh / 2 / up.y;
+        const auto fall = [&](float s) { const jage::schema::Vec3 q{tr->position.x + up.x * s, tr->position.y + up.y * s, tr->position.z + up.z * s}; const float d = q.y / -ly; return jage::schema::Vec3{q.x + lx * d, 0, q.z + lz * d}; };
+        const jage::schema::Vec3 a = fall(-half), b = fall(half);
+        const float length = std::hypot(b.x - a.x, b.z - a.z), ax = (b.x - a.x) / length, az = (b.z - a.z) / length;
+        float sum = 0;
+        int steps = 0;
+        for (float s = length * 0.4f; s < length * 0.95f; s += pixel / 2) {
+            const auto point = [&](float q) { return at(px, w, h, a.x + ax * s - az * q, a.z + az * s + ax * q); };
+            const float one = point(-3), other = point(3), lit = (one + other) / 2;
+            if (one <= 0 || other <= 0) continue;  // off the picture
+            for (float q = -2.4f; q <= 2.4f; q += pixel / 2) sum += (1 - point(q) / lit) * pixel / 2;
+            ++steps;
+        }
+        return steps > 0 ? sum / static_cast<float>(steps) : 0;
+    }
+};
+
+rn::RenderSettings thin_movers_settings(const char* tier) {
+    std::vector<std::string> issues;
+    rn::RenderSettings s;
+    rn::render_settings_from_json(rn::quality_preset(tier), s, issues);
+    s.width = 1280; s.height = 800; s.msaa = 4; s.post = false;
+    s.shadow_distance = 2000;
+    return s;
+}
+}  // namespace
+
+JAGE_TEST(shadows, thin_moving_casters_keep_their_shadow_from_frame_to_frame) {
+    PenumbraGpu gpu;
+    if (!gpu.ok) { JAGE_CHECK(false); return; }
+    std::string error;
+    for (const float angle : {2.5f, 0.0f}) {
+        ThinMovers scene;
+        scene.build(gpu, angle);
+        float t = 0;
+        for (const char* tier : {"high", "medium"}) for (const float distance : {30.0f, 100.0f, 300.0f}) {
+            const rn::RenderSettings s = thin_movers_settings(tier);
+            std::array<std::vector<float>, ThinMovers::kThin> all;
+            for (int f = 0; f < 16; ++f, t += 1.0f / 30.0f) {
+                scene.place(t, distance);
+                std::vector<float> px;
+                if (!gpu.renderer->render_to_float(scene.world, s, px, error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+                if (f >= 4) for (std::size_t i = 0; i < all.size(); ++i) all[i].push_back(scene.strength(px, s.width, s.height, i, distance));
+            }
+            for (std::size_t i = 0; i < all.size(); ++i) {
+                float mean = 0, worst = 0;
+                for (const float v : all[i]) mean += v / static_cast<float>(all[i].size());
+                for (std::size_t f = 1; f < all[i].size(); ++f) worst = std::max(worst, std::fabs(all[i][f] - all[i][f - 1]));
+                std::printf("    %s, sun %.1f, camera %.0f m, %.0f cm: %.3f m, worst step %.1f %%\n", tier, static_cast<double>(angle), static_cast<double>(distance), static_cast<double>(ThinMovers::kWidths[i] * 100), static_cast<double>(mean), static_cast<double>(100 * worst / std::max(mean, 1e-4f)));
+                if (i != ThinMovers::kAlong) JAGE_CHECK(worst <= ThinMovers::most(mean, distance, angle, s.height));
+                JAGE_CHECK(mean > ThinMovers::kWidths[i] * 0.6f);
+            }
+        }
+    }
+}
+
+// The moving tile's square goes up in steps as a second caster walks away and the camera backs off: at a step no pole's shadow changes by more than motion itself may.
+JAGE_TEST(shadows, a_step_of_the_moving_tiles_size_shows_in_no_thin_shadow) {
+    PenumbraGpu gpu;
+    if (!gpu.ok) { JAGE_CHECK(false); return; }
+    std::string error;
+    for (const float angle : {2.5f, 0.0f}) {
+        ThinMovers scene;
+        scene.build(gpu, angle);
+        const auto stray = scene.add(gpu, {0, 1, 0}, {2, 2, 2}, gpu.cube_mesh, gpu.slab_mat, true);
+        const rn::RenderSettings s = thin_movers_settings("high");
+        std::array<float, ThinMovers::kThin> before{};
+        std::array<float, ThinMovers::kThin> worst{};
+        float half = 0;
+        int steps = 0;
+        for (int f = 0; f < 72; ++f) {
+            // forth and back over the same steps, the hull creeping at 2 cm a frame
+            const float k = static_cast<float>(f < 36 ? f : 72 - f);
+            const float distance = 100.0f + 0.25f * k;
+            scene.place(static_cast<float>(f) * 0.02f / 7.0f, distance);
+            const auto* hull = scene.world.get<jage::scene::Transform>(scene.parts[0].e);
+            scene.world.get<jage::scene::Transform>(stray)->position = {hull->position.x + 40.0f + (angle > 0 ? 6.0f : 3.0f) * k, 1, hull->position.z - 30.0f};
+            std::vector<float> px;
+            if (!gpu.renderer->render_to_float(scene.world, s, px, error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+            float now = 0;
+            for (const rn::ShadowView& v : gpu.renderer->shadow_views()) if (v.kind == 0 && v.layer == 2) now = std::max(now, v.moving_half);
+            if (f >= 4 && now != half) ++steps;
+            for (std::size_t i = 0; i < before.size(); ++i) {
+                const float is = scene.strength(px, s.width, s.height, i, distance);
+                if (f >= 4) worst[i] = std::max(worst[i], std::fabs(is - before[i]));
+                before[i] = is;
+            }
+            half = now;
+        }
+        std::printf("    sun %.1f: %d steps of the square, worst change of a shadow", static_cast<double>(angle), steps);
+        for (std::size_t i = 0; i < worst.size(); ++i) std::printf(" %.1f", static_cast<double>(100 * worst[i] / ThinMovers::kWidths[i]));
+        std::printf(" %% of its width\n");
+        JAGE_CHECK(steps >= 3);
+        for (std::size_t i = 1; i < ThinMovers::kAlong; ++i) JAGE_CHECK(worst[i] <= ThinMovers::most(ThinMovers::kWidths[i], 100, angle, s.height));
+    }
+}
+
+// A caster at rest keeps every bit of its shadow whether another one moves in the same level or not.
+JAGE_TEST(shadows, casters_at_rest_keep_their_bits_beside_a_moving_one) {
+    PenumbraGpu gpu;
+    if (!gpu.ok) { JAGE_CHECK(false); return; }
+    std::string error;
+    ThinMovers scene;
+    scene.build(gpu, 2.5f);
+    const auto stray = scene.add(gpu, {0, 1, 0}, {2, 6, 2}, gpu.cube_mesh, gpu.slab_mat, true);
+    const rn::RenderSettings s = thin_movers_settings("high");
+    std::vector<float> still, beside;
+    const auto far_off = [&](float x) { scene.world.get<jage::scene::Transform>(stray)->position = {scene.eye.x + x, 1, scene.eye.z - 90.0f}; scene.world.advance_tick(); };
+    scene.place(0, 100);
+    far_off(38);
+    JAGE_CHECK(gpu.renderer->render_to_float(scene.world, s, still, error) && gpu.renderer->render_to_float(scene.world, s, still, error));
+    const auto layered = [&] { std::uint32_t n = 0; for (const rn::ShadowView& v : gpu.renderer->shadow_views()) n += v.kind == 0 && v.layered ? 1u : 0u; return n; };
+    const std::uint32_t none = layered();
+    for (int f = 1; f <= 3; ++f) { far_off(38.0f + 0.1f * static_cast<float>(f)); JAGE_CHECK(gpu.renderer->render_to_float(scene.world, s, beside, error)); }
+    const std::uint32_t moving = layered();
+    std::size_t apart = 0, right = 0;
+    for (std::uint32_t y = 0; y < s.height; ++y) for (std::uint32_t x = 0; x < s.width; ++x) {
+        const std::size_t at = (static_cast<std::size_t>(y) * s.width + x) * 4;
+        const bool differs = std::memcmp(&still[at], &beside[at], 16) != 0;
+        if (x < s.width / 2) apart += differs ? 1u : 0u; else right += differs ? 1u : 0u;
+    }
+    std::printf("    levels with a moving tile %u then %u; %zu pixels of the half at rest apart, %zu beside the moving one\n", none, moving, apart, right);
+    JAGE_CHECK(none == 0 && moving > 0 && apart == 0 && right > 0);
+}
+
+// A step of the render origin moves no caster: what stands keeps its static tiles, so its shadow does not go over into the moving ones and back.
+JAGE_TEST(shadows, casters_at_rest_stay_at_rest_when_the_render_origin_steps) {
+    PenumbraGpu gpu;
+    if (!gpu.ok) { JAGE_CHECK(false); return; }
+    std::string error;
+    ThinMovers scene;
+    scene.build(gpu, 2.5f);
+    const rn::RenderSettings s = thin_movers_settings("high");
+    std::vector<float> px;
+    const auto frame = [&](float pan) { scene.place(0, 100, pan); return gpu.renderer->render_to_float(scene.world, s, px, error); };
+    JAGE_CHECK(frame(-20) && frame(-20));
+    const jage::schema::Vec3 before = gpu.renderer->render_origin();
+    std::uint32_t moving = 0;
+    int stepped = -1;
+    for (int f = 0; f < 8; ++f) {
+        JAGE_CHECK(frame(60.0f * static_cast<float>(f)));
+        moving += gpu.renderer->stats().sun_shadow_views_moving;
+        if (stepped < 0 && gpu.renderer->render_origin().x != before.x) stepped = f;
+    }
+    std::printf("    the render origin stepped in frame %d, %u moving tiles in 8 frames\n", stepped, moving);
+    JAGE_CHECK(stepped > 0 && stepped < 7 && moving == 0);
 }

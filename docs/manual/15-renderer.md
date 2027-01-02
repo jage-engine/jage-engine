@@ -298,6 +298,19 @@ of that distance. The low tier uses the automatic spacing.
 }
 ```
 
+**A camera high above the scene.** The automatic spacing starts 8 m from the camera. From 200 m up the
+first two maps then hold nothing that you see, and everything lies in the coarse last ones. Put the first
+end a little beyond the ground in the middle of the picture and use one map fewer:
+
+```json
+"settings": {
+  "renderer": { "shadow_distance": 2000, "shadow_levels": 3, "shadow_level_ends": { "metres": [420, 900] } }
+}
+```
+
+If the camera also comes close to the ground, keep an end for the near view, for example
+`[40, 420, 900]` with four maps.
+
 Give one to three positive numbers in increasing order. A share must be below 1. Leave out
 the last distance. The camera and the scene set it. Pulling an end closer sharpens its map
 and moves the objects just beyond it onto the coarser map. Allow room for the maps to blend
@@ -305,6 +318,19 @@ near each end. Omit the key or use `"auto"` for the usual spacing.
 
 Check a narrow strut in your scene at the furthest distance where its shadow matters.
 A strut narrower than one shadow texel can disappear. A strut narrower than the filter can look faint.
+
+### The moving tile
+
+With the sun shadow cache on, the renderer fits a separate shadow map to moving objects.
+It turns the map so that a narrow upright pole crosses several columns of texels as it moves.
+
+The moving grid snaps to world texels using both the flat scene origin and the render origin.
+Changing either origin discards the cached tiles. A tree keeps its shadow when the same
+scene is drawn in a new local coordinate system (`renderer.urpshadersgpu`, flat origin shift).
+
+A mast or wire can still fade when other moving objects far from it force the map to cover a wide area.
+Check the shadow with those objects in view. Bring a level end closer if the mast is too faint.
+The level ends also apply to objects at rest.
 
 ### Receiver bias
 
@@ -2796,6 +2822,11 @@ contacts run, their depth test and reprojection still need packed eye depth. The
 of the same entry writes it without tracing a sun ray. The first lit frame rebuilds the sun levels
 and discards stale contact history before the first read.
 
+In the door test in `renderer.portals`, the reference draws the sun even in the closed
+room. It draws on one grid while the sealed view skips the sun so that neither view
+tracks the door as a moving sun caster during the pause. On reopening, both views
+build fresh tiles from the changes since the last lit frame.
+
 **A renderer's cell.** Each cull record carries a cell word (record row 5's last word, freed by
 packing `group_level` and `levels` into one word of row 4): the cell whose box holds the renderer's
 world box whole, `kRoomOutside` when the box meets no cell, `kRoomNone` when it meets a cell it does not
@@ -3805,7 +3836,7 @@ material draws nothing and says so once.
 
 Writing the stream again changes its shadow in the next frame, even with the same bounds, indices
 and transform. Each store entry has a `GpuMesh::draw_revision`. The sun and local lights use
-this number in the caster's pose. This covers packed meshes without a CPU copy. A skinned mesh
+this number in the caster's content digest. This covers packed meshes without a CPU copy. A skinned mesh
 that rotates its vertex buffer uses the pose digest to detect vertex changes. The store reports
 writes through its changed and moved lists, so a standing scene visits no extra caster.
 
@@ -11341,7 +11372,7 @@ on the material and the frame affects alpha or the clip threshold (chapter 21, "
 Animated colour and a time-varying alpha with clipping off leave the tiles at rest. A baked impostor
 drawn alone keeps its shadow even when the mesh graph moves. A cross-fade drawing both uses the
 mesh's rule. Changes of pick and fade still invalidate the affected tiles. Changing a per-instance
-graph property block changes the caster's pose digest even when the base material stays the same.
+graph property block changes the caster's content digest even when the base material stays the same.
 
 The renderer writes the texels of render textures, storage textures and runtime textures
 (`create_texture`, `draw_texture`) without a material change, so a texture sample counts as a
@@ -11445,9 +11476,10 @@ switch.
   (a changed pose within `kRestFrames`, that of a skinned mesh's joints and shapes too, wind sway, a draw
   submitted each frame, the terrain shaders, a terrain graph, or a mesh graph whose shadow changes with the frame; above,
   "Materials with their own shadow stages") draws into the moving tiles of the levels it reaches (below); a crate set down keeps
-  counting as moving for `kRestFrames` (30) frames and stays in the moving tiles until then. A material
-  or pose change of a caster at rest makes it move, so its old box leaves the static tiles and its new
-  one joins them when it comes to rest. Before the levels are planned, the cull stage makes the shadow
+  counting as moving for `kRestFrames` (30) frames and stays in the moving tiles until then. A step of
+  the render origin moves no caster: what stood keeps standing, and every level draws again. Editing a mesh or material at rest redraws both its old and new boxes in
+  the static tiles in the same frame. Keeping the same grid avoids a jump in the shadow when a script
+  changes an object without moving it. Before the levels are planned, the cull stage makes the shadow
   picks of the casters that changed again (their keys and fades and each level drawn alone,
   `Renderer::cull_update_picks`, on both cull stages alike, section "What a standing scene
   costs") and keeps them per cull slot (`CullState::picks`): a caster at rest before and after whose pick
@@ -11491,17 +11523,16 @@ switch.
   its static tile: it holds the casters at rest (cull layer 1), the terrain and the plants of vegetation
   cells that rest in it (below, "Plants"). A level that a moving
   caster's box reaches (with the filter's margin) gets a moving tile half the atlas's side below its
-  static tile, at the same x: the same view over the moving casters alone (cull layer 2: moving,
+  static tile, at the same x: a view of its own, turned and fitted (section "The moving tile"), over
+  the moving casters alone (cull layer 2: moving,
   drawn, swaying and indirect casters, casters of the terrain shaders and of graphs of
   another domain than Mesh, and mesh graphs whose shadow changes with the frame; the terrain itself
   stays in the static tile), reset and drawn at the level's
   interval (below, "Update rates"; every frame on the high tier). A moving tile drawn in every frame takes
   the casters the camera's own receivers need, one kept over frames those of the whole level
-  (`SunLevel::moving_seen`). The static tile's record (`ShadowView::layered`) carries a kind of -1, and the lookup
-  (`shadow_level_moving` in lighting.slang, used by `shadow_directional_on` for the level and the
-  next level in the blend, and by the debug probe) takes per texel read the nearer depth of the
-  two tiles. A level that no moving caster reaches has no moving tile and its lookup reads the static
-  tile alone. So:
+  (`SunLevel::moving_seen`). The static tile's record (`ShadowView::layered`) names the moving view's record,
+  and the lookup multiplies the light the two tiles leave. A level that no moving caster reaches has no
+  moving tile and its lookup reads the static tile alone. So:
   - a caster that starts moving draws the static tiles its old box reaches once, without it, and is
     drawn into the moving tiles from that frame on, whose moving tiles draw with them whatever their
     interval; one that comes to rest draws the static tiles its
@@ -11511,15 +11542,16 @@ switch.
   - a moving caster that is destroyed, disabled, stops drawing or leaves a level is gone from that
     level's moving tile in the same frame, whatever the interval (a level no other moving caster
     reaches loses the tile), so its shadow goes at once and no static tile draws;
-  - a moving tile is drawn with its level's placement of the frame, so it follows its static tile when
-    that redraws, scrolls or moves and when a repack moves the tile;
+  - a moving tile is drawn again when its static tile redraws, scrolls or moves and when a repack moves
+    the tile;
   - with another camera (split screen), a render texture or a probe capture drawing into the lower
     half before the frame camera, the frame camera's moving tiles draw again after it in the same
     frame.
-  In a frame in which every moving tile that a moving caster reaches drew (every frame on the high
-  tier) and the light keeps the direction its levels drew with (below, "The sun turning"; the
-  uncached frame takes the light's own), the two tiles give the same image as the one tile of the
-  uncached frame bit for bit, a crate
+  Casters at rest give the same image as the uncached frame bit for bit, with a moving caster in the
+  level or without. A moving caster's edge differs from it, since the uncached frame has one tile on the
+  level's grid for every caster. In a frame in which every moving tile that a moving caster reaches drew
+  (every frame on the high tier) the frame equals the one drawn from emptied tiles
+  (`Renderer::empty_sun_shadow_cache`) bit for bit, a crate
   standing on a static ramp among it (the tests below); a moving tile kept for its interval on medium
   and low shows its casters where they stood when it last drew (below, "Update rates"). The exception is a
   clip whose alpha meets the threshold exactly, for example a UV against a cutoff of 1.0: interpolated
@@ -11528,7 +11560,16 @@ switch.
   same exception. Where the frame camera's levels do not lie in the top
   half (twelve levels of 128 in 512), there is no room for moving tiles: a level keeps one tile of
   every caster (cull layer 0) and a moving caster draws it whole in every frame, and once more in the
-  frame after none reaches it, so a caster that stopped drawing or left casts no more.
+  frame after none reaches it, so a caster that stopped drawing or left casts no more. A thin moving
+  caster then has the level's own texels, as in the uncached frame.
+- Comparing pictures. A change of shadow grid can affect a comparison even when the object
+  has the same final pose. `renderer.motion` moves the cube in both the sharp and blurred
+  runs. `renderer.reflections` lets the pane come to rest before starting either history
+  in the clear colour check.
+- To compare a moving caster with a fresh drawing of the same shadows, call
+  `empty_sun_shadow_cache()` before drawing the reference. Turning the cache off
+  also removes the moving grid. The door in `renderer.portals` checks that the
+  reference reused no sun views.
 - Scrolling. When the camera crosses a level's texel grid across the light by fewer texels than the
   tile, the level's kept depths move by whole texels (`ShadowView::scroll`, `scroll_x` and `scroll_y`:
   the new texel c holds the old texel c plus the step) and only the strips that enter draw:
@@ -11774,7 +11815,8 @@ counters `sun-shadow-views-rendered`, `sun-shadow-views-cached`, `sun-shadow-vie
 levels` lists the static tiles only.
 
 Tests (`renderer.shadows`, `test_shadow_cache.cpp`, a yard of 25 crates under a sun 40 degrees up, four
-levels, 320 x 180):
+levels, 320 x 180). While a caster moves, "the uncached frame" below is the same frame drawn from emptied
+tiles (`Renderer::empty_sun_shadow_cache`), since a frame without the cache has no moving tile:
 `a_still_yard_under_the_sun_draws_no_shadow_level_after_the_first_frame` (four levels and four draws in
 the first frame, none in the four after it, the image equal to the uncached frame bit for bit and 3018
 of 57600 pixels darker than without shadows; before the cache 16 levels and 16 draws in those four
@@ -11783,9 +11825,9 @@ frames),
 0 levels and 0 draws, 4 of 4 compared poses equal to the uncached frame; before, 96 levels),
 `a_moving_crate_draws_alone_in_its_levels_moving_tiles_and_the_static_tiles_once_at_each_layer_switch`
 (a crate moving 2 cm a frame: in its first frame no static tile draws whole, 3 of the 4 redraw the
-crate's rect and 3 moving tiles draw, equal to the uncached frame; in each of 7 frames after the
-refill no static tile and the 3 moving tiles with 3 draws and 3 casters, the crate alone, the last
-one equal to the uncached one; at rest, the switch frame redraws the crate's rect in the 3 static
+crate's rect and share one moving tile. Each of the next 7 frames after the refill draws
+the crate alone in that tile and leaves the static tiles alone. The first and last moving
+frames match a fresh draw. At rest, the switch frame redraws the crate's rect in the 3 static
 tiles and draws no moving tile, equal to the uncached frame, and the frames after draw none; before
 the rects the 3 static tiles drew whole at each switch, and before the moving tiles, when a moving
 caster drew its levels whole, in every moving frame),
@@ -11806,7 +11848,7 @@ it stops, the box's shadow stays),
 and no moving tile draws, the frame equals the uncached one),
 `a_moving_tile_follows_its_levels_record_and_rect_and_matches_the_uncached_frame` (24 frames walking a
 quarter of level 0's texel with the crate moving: the static tiles scroll exactly when their place
-on the grid moves, 8 times, every moving tile lies half the side below its static tile in every frame; a second
+on the grid moves, 8 times, each level points to a tile half the side below its owning level; a second
 sun moves 3 layered levels and their moving tiles with them; each last frame equal to the uncached
 one),
 `split_screen_keeps_the_frame_cameras_static_tiles_and_redraws_its_moving_tiles_after_the_other_camera`
@@ -11859,8 +11901,8 @@ destroyed: the sun's 4 levels draw when it returns and the frame equals the unca
 `a_crate_at_rest_destroyed_added_switched_off_or_given_another_material_redraws_only_its_rects_and_matches_the_uncached_frame`
 (crates 20 m and more from the camera, outside level 0: destroyed, added, switched off and given
 another material, each draws no level whole and redraws its rects in the 2 of the 4 levels whose
-volume reaches it, 1338, 1266, 1338 and 1338 texels, the texels drawn being those rects (and for the
-material, which makes the crate move, its moving tiles), and the frame equals the uncached one; with
+volume reaches it, 1338, 1266, 1338 and 1338 texels, all in static tiles. The frame equals
+the uncached one. With
 every reached level drawn whole instead, as before, 2 levels and 524288 texels of static tiles each),
 `a_lod_switch_at_rest_redraws_only_its_rects_in_the_levels_it_reaches_on_both_cull_stages` (a LOD
 group 4 m in front of the camera switches from a box to a slab: on the CPU and the GPU stage no level
@@ -11900,7 +11942,7 @@ proxies drawing within their boxes),
 the frame after draws all twelve and equals the uncached frame), `the_sun_cache_holds_on_the_cpu_and_the_gpu_cull_stage` (each stage: no
 level after the first frame, a moved crate redraws its rects in its levels, both frames equal to the uncached ones),
 `a_drawn_caster_casts_from_the_moving_tiles_and_leaves_no_sun_shadow_when_it_stops` (a box drawn
-with `draw_mesh` for one frame: 3 moving tiles and no static tile draw in its frame, equal to the
+with `draw_mesh` for one frame: only the shared moving tile draws, equal to the
 uncached frame; the frame after draws none and its image is the first frame's; a lookup that reads
 the lower half of every level keeps the box's shadow there, and the destroyed crate's) and `terrain.render.leaks`
 `a_sun_over_terrain_draws_a_level_only_when_it_snaps_under_a_walking_or_turning_camera` (16 frames
@@ -12002,6 +12044,83 @@ from the static tiles the first one drew: `shadows.one_worker_and_four_find_the_
 and `scene.one_worker_and_four_build_the_same_camera_buckets_and_lists` (one worker against four, so
 static and moving tiles both pass through the chunked cull) and the packed against float boxes of
 `runtime` (`test_runtime.cpp`, their shadow casters and triangles).
+
+### How the moving tile is fitted
+
+At 2560 x 1440 on Metal with moving casters over half the picture, the median frame over three runs
+went from 6.933 to 7.090 ms at High (+0.16 ms) and from 4.948 to 5.150 ms at Medium (+0.20 ms).
+A wide spread of casters can still fill the square. A thin pole then covers fewer texels, especially at Medium.
+
+A level's texels stand still in the world, so a caster at rest keeps its texels in every frame. A moving
+caster crosses them. One narrower than a texel is hit in one frame and missed in the next, and an upright
+pole is worse: its shadow runs along the texel columns, so the whole pole appears and vanishes at once.
+The moving tile therefore has a view of its own (`ShadowView::moving_half`, `Renderer::place_moving_tile`):
+
+- **Turned.** Its axes are the level's, turned about the light by 31.72 degrees. A pole then crosses a
+  column every 1.6 rows at a fraction that never repeats, so the texels it hits stay a constant share of
+  its length. At a slope of one half (26.57 degrees) the fractions repeat after two rows and the shadow
+  still jumps.
+- **Fitted.** Its square holds the moving casters over the receivers it serves (`MovingFit`), with 13 texels
+  around them for the blocker search, not the whole level. It is never larger than the level.
+- **Not finer than the filter covers.** Its texel is at least 0.085 of a pixel at the nearest moving caster and
+  0.075 at the farthest, and the widest penumbra fits into 8 texels: the tangent of the source's half
+  angle times the longest way from a caster's top to what lies under it (`ShadowView::moving_soft`, from
+  `Renderer::moving_drop`, which looks through the boxes of the casters at rest once in 32 frames).
+- **In steps.** Its half side is a quarter octave of a metre. It grows as soon as the casters need it and
+  shrinks once they need less than the kept one by half an octave, so nothing pumps at a step
+  (`Cache::moving_squares`). Its centre moves by whole texels of its own grid, which is fixed in the world.
+
+Two levels whose moving casters are the same need the same square. Then only the outer level's tile is drawn and
+both levels read it (`ShadowView::shared`, `Renderer::finish_sun_levels`), as long as both draw in every frame.
+
+The moving view has its own shadow record. Its `params.w` names the first of six more records that hold the
+square's cells, 48 by 48, a bit each: set where the outline of a moving caster's box lies, with a margin as wide as
+the search and the filter read. `shadow_moving_record` in common.slang reads one word of them, so a point outside the
+square or in an empty cell reads no texel of the tile.
+
+**The near map.** After the shadow pass the pass `shadow-near` writes a small texture for the moving tiles
+(`Renderer::shadow_near_record`, shadow_near.slang): the nearest and the farthest depth of every 8 by 8 texels.
+It has an eighth of the atlas's width, is drawn only with a soft sun and a moving caster, and
+`CameraData::shadow_params.y` names it. Until its program is there, a moving caster's shadow has a hard
+sun's edge.
+
+`shadow_moving_penumbra` in lighting.slang does the same on Medium and on High:
+
+1. It looks at the blocks of the near map within reach, two a side while the widest penumbra is at most 3 texels,
+   else three. A block counts by how close it lies compared with the penumbra its nearest depth throws. No block is
+   stepped over and none enters at once, so a caster a texel wide is always found and the width of the penumbra
+   changes smoothly. A point no block reaches is lit; one whose blocks all lie in front of it is dark. Neither reads
+   the tile.
+2. The filter is as wide as the mean of those penumbras, and at least 0.6 of the pixel, so a shadow narrower than the
+   pixel is not stepped over either. Up to a radius of 3.5 texels it reads every texel of its disk once, each
+   by its share of the disk. A wider one takes 13 to 24 bilinear taps.
+
+A hard sun has no first step. Where a moving caster leaves no light, the levels are not searched at all. The low
+profile has neither step: it reads the tile with the level's fixed kernel, and the texel is at least 0.35 of a pixel
+there (0.5 with the two narrow kernels). The skin's transmission, the sun shafts, the mist and the debug probe find
+the tile through `shadow_moving_tile` too. The static tile's search and filter do not see it.
+
+What is left:
+
+- A caster that comes to rest goes over into the static tile after `kRestFrames` frames. A thin one's
+  shadow changes once there, from its own fine texels to the level's.
+- A long thin caster whose shadow runs within about a degree of the tile's columns or rows crosses them so
+  rarely that its strength still changes.
+- Where the moving casters of a level lie far apart, the square is large and its texels are coarse. At the
+  size of the level only the turn is left.
+
+Tests (`renderer.shadows`, `test_penumbra.cpp`, a hull at 7 m/s that turns slowly, with poles of 5, 10, 20 and
+40 cm and two ropes of 3 cm, a sun 36 degrees up):
+
+- `thin_moving_casters_keep_their_shadow_from_frame_to_frame`: from 30, 100 and 300 m, under a soft and a hard
+  sun, on Medium and High, the light a shadow takes changes by at most a tenth of itself from one frame to the
+  next, or by a fortieth of the light where it lies. The rope whose shadow runs along the tile's columns is
+  printed and not judged.
+- `a_step_of_the_moving_tiles_size_shows_in_no_thin_shadow`: a second caster walks away and the camera backs
+  off, so the square goes up in steps; no pole's shadow changes more at a step than motion itself may.
+- `casters_at_rest_keep_their_bits_beside_a_moving_one`: the picture of the casters at rest is the same bit
+  for bit with and without a moving caster in the level.
+- `casters_at_rest_stay_at_rest_when_the_render_origin_steps`: no moving tile draws after a step of the origin.
 
 ### Sun shadow cache: debug view, CLI and MCP
 
@@ -12677,18 +12796,17 @@ camera).
   `a_box_moved_while_a_mirror_rests_casts_from_its_new_place_in_the_next_picture`).
 - What changes a tile. The light's own values (kind, position, direction, range, angle, filter), its face,
   and the casters at rest in its range. The renderer keeps per renderer part (entity, part, primitive)
-  a digest of its pose (world matrix, bound mesh, its draw revision and what a pose made its vertices from
-  (below, "Skinned meshes"), the store's material record (a
-  `MaterialOverride` block moves it) and `MaterialStore::shadow_hash` (the shadow-affecting material
+  separate digests of its pose (world matrix and the inputs to skinning, below, "Skinned meshes"),
+  its content (bound mesh, draw revision, material record and `MaterialStore::shadow_hash` (the shadow-affecting material
   fields: shader, flags, render state, wind, alpha-clip parameters and maps, terrain holes, or the
   revision for graph and extension records; shading-only edits on opaque materials and unchanged
   re-records leave static shadow tiles intact and keep casters out of the moving layer), the version
-  of a graph's property block,
-  `RendererUserValue` (the dissolve clip)) and of its state (casting mode, `LodMember` level and group,
+  of a graph's property block and `RendererUserValue` (the dissolve clip)) and its state (casting mode, `LodMember` level and group,
   impostor, far-field proxy), and makes it again for the parts that changed alone (section "What a standing
   scene costs"). A part the instance store still holds back casts nothing yet and has no digest. A part whose pose
   changes is moving; it stays moving until it stood still for `local_shadows::kRestFrames` (30) frames.
-  A change of the material samplers' rule (a quality tier with another `textures.anisotropy`) moves no
+  A content edit at rest invalidates the static tiles at both boxes immediately, outside the lamp
+  budget. The caster keeps the same projection. A change of the material samplers' rule (a quality tier with another `textures.anisotropy`) moves no
   part: the parts at rest whose digest it changes stay at rest and mark their boxes as a layer switch,
   so their static tiles draw again in that frame. As moving parts they would ask for a moving layer,
   whose tiles can halve the faces of a full atlas, and the frames after a tier change would differ from
@@ -17170,7 +17288,7 @@ struct of `Jage.Components` carries them).
 
 Tests (`renderer.urpshadersgpu`): `wind_sway_moves_a_flat_trees_silhouette_and_its_shadow_between_two_times` (a Flat box 3 m
 tall in 20 m/s along +x, wave 0.27 at 0.5 s and -0.50 at 1.5 s: its top six rows move 11.43 pixels and the pixels its shadow
-darkens 7.21 pixels at 160 x 90 on Metal; the frame at 1.5 s against `wind-sway.rgba`, Metal within one level, the other backends
+darkens 7.19 pixels at 160 x 90 on Metal with the fitted moving tile; the frame at 1.5 s against `wind-sway.rgba`, Metal within one level, the other backends
 at most one pixel in 200 beyond four levels), `wind_sway_writes_motion_on_the_crown_and_none_at_the_trunk_base` (0.696 pixels a
 frame at the crown, 0.0222 at the base, which stays under a twentieth of the crown's), `a_material_without_wind_sway_renders_the_same_bytes_in_any_wind` (the same bytes
 under the default wind and under 30 m/s; the references of every other scene are unchanged) and
@@ -17262,11 +17380,11 @@ Non-finite numbers and out-of-range fields are errors. Files write canonical JSO
 
 **Pre-integrated lookup form.** In the lookup form (`skin.slang`, variant bit `kLitSkin = 1 << 15` outside `kLitEveryPath`), direct diffuse reads the material's band in `$jage-skin-lookup` (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2, 2011) indexed by `N.L` and screen-derivative vertex-normal curvature `sqrt((|ddx(n)|^2 + |ddy(n)|^2) / (|ddx(p)|^2 + |ddy(p)|^2))` clamped to `[0, 200] m^-1`. A zero-distance profile bypasses the lookup, transmission, both skin lobes and the split targets. A Lit material whose profile has distance `0` drops `kLitSkin` from its variant (`lit_material_bits`) and is drawn by Lit's own pipeline, so its picture is Lit's bit for bit on every backend: two shaders that hold the same sums in the same order still round apart by one half-float step in a few pixels, as the compiler fuses them differently. A Lit graph keeps its own shader and takes the ordinary Lit specular response at that distance. Both follow a profile bound during play, and restoring a positive distance uses the authored lobe values again. The shader census asks for a skin material's forms with and without `kLitSkin` and for the split form whatever distance its profile has, so a built game that binds the other kind of profile builds no pipeline and draws no fallback (`renderer.memory`). A single zero channel passes through the centre diffuse term for that channel.
 
-**Transmission and shadow depth.** `skin_transmission` in `skin.slang` computes `t = lerp(remap.min, remap.max, thickness)` from `_ThicknessMap`'s red channel (1 without a map). On non-slots profiles with a covering shadow view, `skin_shadow_thickness` raises `t` to `max(t, t_shadow - texel)` using the nearer depth of the static and moving tiles via `shadow_load`:
+**Transmission and shadow depth.** `skin_transmission` in `skin.slang` computes `t = lerp(remap.min, remap.max, thickness)` from `_ThicknessMap`'s red channel (1 without a map). On non-slots profiles with a covering shadow view, `skin_shadow_thickness` raises `t` to `max(t, t_shadow - texel)` using the blocker closest to the light. For the sun, the moving tile can belong to an outer level with a different depth range. Each tile converts its own depth difference to metres. The larger distance sets both the thickness and the choice of texel size.
 
 | Light type | View | Stored depth to metres (`t_shadow`) | View texel (`texel`) |
 |---|---|---|---|
-| Directional | Level of `shadow_level_at` (orthographic) | `(ndc_z - stored) / length(view_projection[2].xyz)` | `params.x` |
+| Directional | Level of `shadow_level_at` and its moving view (orthographic) | `(ndc_z - stored) / length(view_projection[2].xyz)` | `params.x` |
 | Spot | Single view (perspective) | `z_f = clip.w`, `z_s = view_projection[2].w / (stored - dot(view_projection[2].xyz, forward.xyz))`, `(z_f - z_s) * dist / z_f` | `params.x * max(dot(rel, forward.xyz), 0.05)` |
 | Point | Cube face by major axis (perspective) | Same as spot | Same as spot |
 

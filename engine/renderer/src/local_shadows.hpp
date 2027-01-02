@@ -115,7 +115,7 @@ class Cache {
 public:
     // The frame's caster boxes that changed the casters at rest: the lights whose range they touch draw their static tiles again.
     void invalidate(std::span<const Box> boxes) { changed_.insert(changed_.end(), boxes.begin(), boxes.end()); }
-    // Boxes of casters that moved between the layers: the static tiles they touch draw this frame, outside the update budget.
+    // Layer switches and edits of static casters: the static tiles they touch draw this frame, outside the update budget.
     void switch_layers(std::span<const Box> boxes) { switched_.insert(switched_.end(), boxes.begin(), boxes.end()); }
     // Tiles for the requests (most on screen first); `grants` parallels them.
     using Picks = std::function<void(std::span<const std::uint32_t>, std::vector<PickDigest>&)>;
@@ -163,7 +163,7 @@ public:
     // Per cull slot its caster as this camera last saw it: known with its key and layers, placed once its range cell was in.
     struct Caster {
         CasterKey key{};
-        std::uint64_t hash = 0, state = 0;
+        std::uint64_t pose = 0, content = 0, state = 0;
         Box box{};
         std::uint32_t still = 0, layers = 0;
         bool known = false, placed = false, drawn = false, moving = false, always = false, by_pick = false, grouped = false, shades = true, covers = false;  // grouped: its LOD group has a bound impostor
@@ -195,6 +195,9 @@ public:
         std::vector<std::uint64_t> movers;  // the moving casters in it then, sorted
         std::vector<std::uint64_t> now;     // the moving casters that reach it this frame, sorted
         sun_cells::BlendGrid blend_grid;
+        float moving_half = 0;              // half the side of the square its moving tile holds, 0 none (manual 15, "The moving tile")
+        std::int64_t moving_u = 0, moving_v = 0;  // that square's place on its own texel grid
+        MovingCells moving_cells{};         // and its cells with a caster
         bool band = false;                  // a moving caster's shadow reaches its blend into the next level this frame
         bool band_drawn = false;            // and did when its moving tile last drew: the next level's moving tile draws with it until both drew without
         std::uint32_t turn = 0;     // the band of plants that sway at rest it draws next
@@ -207,8 +210,21 @@ public:
         std::uint64_t seen = 0, world = 0;
     };
     std::map<std::uint64_t, SunTurn> sun_turns;
+    // The longest way along the light from a moving caster's top to what stands under it, and the search for the next one.
+    struct SunDrop {
+        float way = 0;
+        std::uint64_t seen = 0;
+        std::size_t next = 0;     // the caster at rest it goes on with
+        std::vector<Box> movers;
+        std::vector<float> down;
+    };
+    SunDrop sun_drop;
+    // Per sun level the half side its moving tile's square had last: the steps' hysteresis, kept when the tiles are emptied.
+    struct MovingSquare { float half = 0; std::uint64_t seen = 0; };
+    std::map<std::uint64_t, MovingSquare> moving_squares;
     std::vector<Box> sun_procedural;  // the procedural draws (terrain) of the sun's levels in the frame camera's last render
     schema::Vec3 sun_procedural_origin{};  // the render origin they are relative to
+    schema::Vec3 caster_origin{};          // the render origin the casters were last seen with
     bool sun_lower_written = false;   // another render drew into the lower half since the frame camera's last render
     std::map<std::uint64_t, SunLevel> sun_levels;
     sun_cells::ReachBoxes sun_boxes;  // for the sun's turn threshold and blend rule

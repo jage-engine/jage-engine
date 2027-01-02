@@ -1019,6 +1019,8 @@ struct MeshIntoParams {
 struct IndirectCommand { std::uint32_t index_count = 0, instance_count = 0, first_index = 0, base_vertex = 0, first_instance = 0; };
 
 inline constexpr std::uint32_t kOverheadView = 3;  // ShadowView::kind of the map from above, which has a texture of its own
+inline constexpr std::uint32_t kMovingCells = 48;  // a moving tile's cells a side
+using MovingCells = std::array<std::uint32_t, 2 * kMovingCells>;  // a bit a cell, two whole numbers of 24 bits a row, which a float of a record holds (common.slang)
 struct ShadowView {
     Mat4 view_projection;                  // of a position relative to sphere_centre, the view's anchor (exact far from the origin)
     std::uint32_t x = 0, y = 0, size = 0;  // atlas tile in texels
@@ -1044,6 +1046,11 @@ struct ShadowView {
     std::uint32_t layer = 0;               // 0 every caster, 1 the light's casters at rest, 2 its moving casters
     bool layered = false;                  // a static view (a spot's, a point face's or a sun level's) with a moving tile at moving_x, moving_y
     std::uint32_t moving_x = 0, moving_y = 0;
+    float moving_half = 0;                 // a sun level's moving tile: half the side of the square it holds
+    bool shared = false;                  // a moving tile that is not drawn: the next level's holds the same casters on the same square, and both levels read that
+    float moving_soft = 0;                 // the radius of its widest penumbra in metres, 0 for a hard sun
+    MovingCells moving_cells{};            // and the square's cells a moving caster lies near
+    std::uint32_t moving_view = 0;         // a sun level's: the index of its moving tile's own view and record
     // sun levels: the level's place on the light's world texel grid across the light and on its coarse depth grid along it (manual 15, "Sun shadow cache")
     std::int64_t grid_x = 0, grid_y = 0, grid_depth = 0;
     float depth_centre = 0, depth_half = 0;  // the cached level's receivers along the light: the depth grid's cell around its origin, relative to sphere_centre
@@ -4371,6 +4378,12 @@ private:
     std::uint32_t slot_packed_views_ = 0, slot_packed_instances_ = 0, slot_packed_materials_ = 0;  // vsPacked's
     rhi::TextureHandle shadow_atlas_;
     std::uint32_t shadow_atlas_size_ = 0, shadow_atlas_index_ = 0;
+    rhi::TextureHandle shadow_near_;  // the moving tiles' near map: the nearest and the farthest depth of every 8x8 texels of the atlas's lower half
+    rhi::ResourceState shadow_near_state_ = rhi::ResourceState::Common;
+    std::uint32_t shadow_near_side_ = 0;                // the atlas side it was made for
+    const PostProgram* shadow_near_program_ = nullptr;  // null in a frame without the map
+    [[nodiscard]] bool ensure_shadow_near();
+    [[nodiscard]] rendergraph::TextureId shadow_near_record(rendergraph::Graph& graph, rendergraph::TextureId atlas);
     std::uint32_t shadow_atlas_target_ = 0;  // the side build_shadows packed the frame's views into
     std::uint32_t shadow_atlas_shrink_ = 0;  // frames in a row the views needed a smaller texture than the atlas is
     rhi::SamplerHandle shadow_sampler_;
@@ -4425,13 +4438,16 @@ private:
     bool sun_shadow_load_ = false;               // the suns' atlas keeps its tiles: drawn tiles are reset, the others load
     bool shadow_atlas_cleared_ = false;          // the suns' atlas texture had its first pass, which clears it to far depth
     bool sun_cache_emptied_ = false;             // empty_sun_shadow_cache was called
-    bool samplers_moved_ = false;                // material samplers were re-made since the casters were last observed
     bool sun_cache_on_ = false;                  // the last render's shadows.sun_cache and shadows.sun_update (sun_shadow_state)
     std::uint32_t sun_update_ = 1;
     [[nodiscard]] std::uint32_t sun_cache_debug_word() const;  // debug view 22: per level of the first sun 1 drawn, 2 scrolled, 4 moving tile, 8 it drew; 8 bits a level
     [[nodiscard]] bool sun_cutout_coverage(const ShadowView& view, const RenderSettings& settings) const noexcept;
     void plan_sun_levels(const RenderSettings& settings, std::uint32_t side, std::vector<std::uint64_t>& keys, std::vector<ShadowView>& moving_views, std::vector<ShadowView>& strips);
     void finish_sun_levels(std::span<const std::uint64_t> keys, std::span<const std::vector<ProceduralDraw>> procedural);
+    void place_moving_tile(ShadowView& m, const ShadowView& v) const;
+    [[nodiscard]] float moving_penumbra(const RenderSettings& settings, const ShadowView& v, float tall);
+    [[nodiscard]] float moving_drop(const schema::Vec3& dir);
+    [[nodiscard]] float pixel_size(const RenderSettings& settings, float distance) const;
     struct CasterViews;
     void collect_procedural_casters(const RenderSettings& settings, const Mat4& view, std::span<const ProceduralShadowView> views, std::vector<std::vector<ProceduralDraw>>& casters);
     // A draw's plants and their triangles, 0 where the GPU alone knows the counts.

@@ -531,12 +531,15 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
     overhead_boxes_.clear();
     overhead_sets_ = 0;
     const std::uint32_t slots = static_cast<std::uint32_t>(c.records.size()), mask = camera_.camera.layers;
-    const bool above = history() && overhead_request_.active, samplers_moved = history() ? std::exchange(samplers_moved_, false) : samplers_moved_;
+    const bool above = history() && overhead_request_.active;
     // another world's parts share entity ids with this one's: its caster records start afresh
     const std::uint64_t world = frame_world_ != nullptr ? frame_world_->id() : 0u;
     if (world != cache.world) { cache.casters.clear(); cache.in_motion.none(); cache.parked.none(); cache.resting.none(); }
     if (world != cache.world || mask != cache.mask || above != cache.above) c.caster_marks.fill(slots);
     cache.world = world; cache.mask = mask; cache.above = above;
+    // a step of the render origin moves no caster: the places are other numbers and every tile draws again by its signature
+    const schema::Vec3 before = std::exchange(cache.caster_origin, render_origin_);
+    const bool origin_moved = before.x != render_origin_.x || before.y != render_origin_.y || before.z != render_origin_.z;
     // what changed while its range cell was out waits for the cell
     if (cache.range_builds != c.range_builds) {
         cache.range_builds = c.range_builds;
@@ -643,7 +646,7 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
         if (marked) cache.parked.clear(slot);
         const bool shades = (s.kind & kSrcCoverOnly) == 0, hidden = (s.layers & mask) == 0;  // the frame camera's mask leaves a hidden one out: it casts nothing, so it keeps no moving tile drawing
         const bool covers = above && (s.kind & kSrcNoCover) == 0 && !hidden;
-        bool fresh = false, posed = false, stated = false, skinned = false;
+        bool fresh = false, posed = false, edited = false, stated = false, skinned = false;
         ls::Cache::Caster was = k;
         if (marked) {
             if (!k.placed && !k.drawn) if (const auto it = left_at.find(k.key); it != left_at.end()) { was = left[it->second]; left[it->second].placed = false; left_at.erase(it); }
@@ -664,23 +667,24 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
             k.always = k.drawn || (!k.grouped && (sway > 0.0f || (reads && s.impostor == cull::kNone)));
             // it stands still while it draws its impostor alone, or its group another level
             k.by_pick = (k.grouped && sway > 0.0f) || (reads && (k.grouped || s.impostor != cull::kNone));
+            const std::uint64_t pose = bits_hash(at.m, sizeof at.m, mesh != nullptr ? mesh->pose : 0u);
             // A packed stream can change under a fixed handle without a CPU geometry copy.
-            std::uint64_t pose = bits_hash(at.m, sizeof at.m, (static_cast<std::uint64_t>(s.mesh) << 32) | s.material);
-            pose = core::hash_combine(pose, materials_->shadow_hash(s.material));
-            pose = core::hash_combine(pose, mesh != nullptr ? mesh->draw_revision : 0u);
-            pose = core::hash_combine(pose, mesh != nullptr ? mesh->pose : 0u);
-            pose = core::hash_combine(pose, fbits(gi.bounds_max[3]));
+            std::uint64_t content = core::hash_combine((static_cast<std::uint64_t>(s.mesh) << 32) | s.material, materials_->shadow_hash(s.material));
+            content = core::hash_combine(content, mesh != nullptr ? mesh->draw_revision : 0u);
+            content = core::hash_combine(content, fbits(gi.bounds_max[3]));
             if (s.override_block != 0) {
                 const PropertyBlock* block = property_block(s.override_block);
-                pose = core::hash_combine(pose, core::hash_combine(s.override_block, block != nullptr ? block->version() : 0));
+                content = core::hash_combine(content, core::hash_combine(s.override_block, block != nullptr ? block->version() : 0));
             }
             std::uint64_t state = core::hash_combine(static_cast<std::uint64_t>(s.kind & (kSrcCasts | kSrcNoCover | kSrcCoverOnly | kSrcProxy)) | (hidden ? 1u : 0u), s.group_level);
             state = core::hash_combine(core::hash_combine(state, s.lod_group), s.impostor);
             fresh = !was.placed;
             skinned = mesh != nullptr && mesh->pose != 0;
-            posed = !fresh && was.hash != pose;
+            posed = !fresh && was.pose != pose;
+            edited = was.content != content;
             stated = was.state != state;
-            k.hash = pose;
+            k.pose = pose;
+            k.content = content;
             k.state = state;
             k.moving = was.moving;
             k.still = was.still;
@@ -694,23 +698,24 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
         }
         const bool waits = k.by_pick && k.grouped && !shown(slot);
         const bool always = k.always || (k.by_pick && !waits && (s.sway > 0.0f || !only_impostor(slot)));
-        if ((covers || was.covers) && (fresh || posed || stated)) { overhead_boxes_.push_back(k.box); if (!fresh) overhead_boxes_.push_back(was.box); }
+        if ((covers || was.covers) && (fresh || posed || edited || stated)) { overhead_boxes_.push_back(k.box); if (!fresh) overhead_boxes_.push_back(was.box); }
         const bool shaded = shades || (!fresh && was.shades);  // an unseen weather proxy changes no light's tile
         if (fresh) {
             // a posed mesh starts out moving and rests in the next frame if its pose stands: one that plays never enters the static tiles
             k.moving = always || skinned;
             k.still = skinned ? ls::kRestFrames - 1 : 0;
             if (!k.moving && shaded) rest.push_back(k.box);
-        } else if (posed && samplers_moved && !always && !k.moving) {
-            // new samplers move no caster: its static tiles draw again, at its old box and its new one
-            if (shaded) { switched.push_back(was.box); switched.push_back(k.box); }
-        } else if (posed || always) {
+        } else if ((posed && (!origin_moved || k.moving)) || always) {
             if (!k.moving && shaded) switched.push_back(was.box);  // it leaves the casters at rest
             k.moving = true;
             k.still = 0;
         } else if (k.moving && ++k.still >= ls::kRestFrames) {
             k.moving = false;  // at rest again: it joins the static tiles
             if (shaded) switched.push_back(k.box);
+        } else if (!k.moving && edited && shaded) {
+            // Redraw both footprints immediately without changing the shadow grid.
+            switched.push_back(was.box);
+            switched.push_back(k.box);
         } else if (!k.moving && stated && shaded) {
             rest.push_back(k.box);
         }

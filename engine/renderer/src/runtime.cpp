@@ -425,7 +425,8 @@ void Renderer::rest() noexcept {
     light_shafts_rest();
     // the suns' atlas draws every level again; the local lights' smaller one keeps its tiles, which would all draw in one frame
     drop(shadow_atlas_);
-    shadow_atlas_size_ = 0;
+    drop(shadow_near_);
+    shadow_atlas_size_ = shadow_near_side_ = 0;
 }
 
 void Renderer::release_unused_camera_graphs() noexcept {

@@ -618,7 +618,9 @@ struct Hall {
         if (!ok) return;
         auto always = settings;
         always.portals = rn::Portals::Off;
-        always.sun_shadow_cache = false;
+        // A sealed view stops tracking sun casters. Draw its control on one grid until both track again.
+        if (skip) always.sun_shadow_cache = false;
+        else reference.r->empty_sun_shadow_cache();
         if (fresh) reference.r->reset_contact_shadows_history();
         std::vector<std::uint8_t> expected;
         JAGE_CHECK(reference.r->render_to_image(reference.world, always, expected, error));
@@ -631,7 +633,7 @@ struct Hall {
         std::printf("    skip %d, sun views %u, contact %d, visibility %d, largest channel difference %d\n",
                     s.portal_sun_skipped, s.sun_shadow_views_rendered, s.sun_contact, s.sun_visibility, largest);
         JAGE_CHECK(largest <= 1);
-        JAGE_CHECK(!ref.portal_sun_skipped && ref.sun_shadow_views_rendered > 0);
+        JAGE_CHECK(!ref.portal_sun_skipped && ref.sun_shadow_views_rendered > 0 && ref.sun_shadow_views_cached == 0);
         JAGE_CHECK(ref.sun_contact == (settings.contact_shadows != rn::ContactShadowsTier::Off));
         JAGE_CHECK(ref.sun_visibility == visibility);
         JAGE_CHECK(s.portal_sun_skipped == skip);

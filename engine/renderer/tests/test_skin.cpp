@@ -1003,7 +1003,10 @@ JAGE_TEST(skingpu, a_slab_of_20_mm_reads_its_thickness_under_every_light_type) {
             float texel_m = 0.0f;
             for (const rn::ShadowView& sv : r.shadow_views()) {
                 if (kinds[ki] == rn::LightKind::Directional && sv.kind == 0 && sv.layer != 2 && !sv.strip) {
-                    texel_m = sv.texel_world;
+                    if (moving) {
+                        JAGE_CHECK(sv.layered && sv.moving_view < r.shadow_views().size());
+                        if (sv.layered && sv.moving_view < r.shadow_views().size()) texel_m = r.shadow_views()[sv.moving_view].texel_world;
+                    } else texel_m = sv.texel_world;
                     break;
                 }
                 if (kinds[ki] == rn::LightKind::Spot && sv.kind == 2 && sv.layer != 2) {

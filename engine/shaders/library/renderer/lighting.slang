@@ -423,8 +423,8 @@ public float4 shadow_probe(LightData light, float3 position, float3 normal, floa
     float2 t = sd.rect.xy + uv * sd.rect.z;
     // spot and point views are in the local lights' atlas; each branch reads its atlas by the camera's index
     float stored = kind < 0.5 ? shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, t) : shadow_load(gCamera.local_shadows.x, gCamera.shadow_sampler, t);
-    // a level's moving tile, read inside the tile only (a point off it would read another tile's depths)
-    if (kind < 0.5 && sd.params.z < -0.5) stored = min(stored, shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, clamp(t, sd.rect.xy + 0.5 / gCamera.shadow_params.x, sd.rect.xy + sd.rect.z - 0.5 / gCamera.shadow_params.x) + float2(0.0, 0.5)));
+    ShadowData own;
+    if (kind < 0.5 && shadow_moving_tile(sd, position, own)) stored = min(stored, shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, shadow_tile_uv(own, position)));
     return float4(ndc.z, stored, uv);
 }
 
@@ -831,10 +831,6 @@ float shadow_view<let Kernel : int>(ShadowData sd, float3 position, float3 norma
 #endif
 }
 
-// A sun level with a moving tile (a kind of -1): that tile lies half the atlas below its static one.
-// source: own, manual 15 "Shadow levels"
-float3 shadow_level_moving(ShadowData sd) { return sd.params.z < -0.5 ? float3(0.0, 0.5, 1.0) : float3(0.0, 0.0, 0.0); }
-
 #if JAGE_SHADOW_PENUMBRA
 // Deterministic golden-angle Vogel disk tap (world-stable under camera motion, zero noise).
 // source: sterna2018
@@ -911,7 +907,6 @@ float2 shadow_dir_search_level(ShadowData sd, float3 position, float3 normal, fl
     float size, depth;
     if (!shadow_tile_frame(sd, position, normal, l, side, origin, size, uv, depth, slope, held)) return float2(0.0, 0.0);
     float texel = 1.0 / side;
-    float3 moving = shadow_level_moving(sd);
     float2 local = clamp(uv * size, 0.5, size - 0.5);
     float z_span = 1.0 / max(length(sd.view_projection[2].xyz), 1e-6);
     float texel_world = 2.0 / max(length(sd.view_projection[0].xyz) * size, 1e-6);
@@ -922,7 +917,7 @@ float2 shadow_dir_search_level(ShadowData sd, float3 position, float3 normal, fl
     {
         float2 c_off = floor(local) + 0.5 - local;
         float d_rec = min(depth + dot(held, c_off), depth + dot(slope, c_off));
-        float d_blk = shadow_tile_depth(atlas, origin, size, local, texel, moving);
+        float d_blk = shadow_tile_depth(atlas, origin, size, local, texel, float3(0.0, 0.0, 0.0));
         if (d_blk < d_rec) { sum_ndc += (d_rec - d_blk); ++blockers; }
     }
     for (int i = 0; i < search_taps; ++i) {
@@ -933,7 +928,7 @@ float2 shadow_dir_search_level(ShadowData sd, float3 position, float3 normal, fl
         float2 pos_tile = clamp(local + off, 0.5, size - 0.5);
         float2 c_off = floor(pos_tile) + 0.5 - local;
         float d_rec = min(depth + dot(held, c_off), depth + dot(slope, c_off));
-        float d_blk = shadow_tile_depth(atlas, origin, size, pos_tile, texel, moving);
+        float d_blk = shadow_tile_depth(atlas, origin, size, pos_tile, texel, float3(0.0, 0.0, 0.0));
         if (d_blk < d_rec) { sum_ndc += (d_rec - d_blk); ++blockers; }
     }
     if (blockers == 0) return float2(0.0, 0.0);
@@ -947,21 +942,20 @@ float shadow_dir_filter_level(ShadowData sd, float3 position, float3 normal, flo
     float size, depth;
     if (!shadow_tile_frame(sd, position, normal, l, side, origin, size, uv, depth, slope, held)) return 1.0;
     float texel = 1.0 / side;
-    float3 moving = shadow_level_moving(sd);
     float2 local = clamp(uv * size, 1.0, size - 1.0);
     float texel_world = 2.0 / max(length(sd.view_projection[0].xyz) * size, 1e-6);
-    float min_r = 0.2 + 0.35 * float(level_idx) * saturate(sd.rect.w / 3.0);
     float max_r = min(14.0, max(1.0, size * 0.08));
+    float min_r = 0.2 + 0.35 * float(level_idx) * saturate(sd.rect.w / 3.0);
     float r_tex = clamp(r_world / texel_world, min_r, max_r);
     if (abs(dot(normal, l)) < 0.55) {
-        float hold = shadow_plane_hold(atlas, origin, local, texel, depth, held, r_tex + 1.0, moving);
+        float hold = shadow_plane_hold(atlas, origin, local, texel, depth, held, r_tex + 1.0, float3(0.0, 0.0, 0.0));
         slope *= hold;
         held *= hold;
     }
     float3 vis = float3(0.0);
     for (int i = 0; i < pcf_taps; ++i) {
         float2 off = vogel_disk(i, pcf_taps) * r_tex;
-        vis += shadow_tile_pcf_bilinear(atlas, origin, size, local, local + off, texel, depth, slope, held, moving);
+        vis += shadow_tile_pcf_bilinear(atlas, origin, size, local, local + off, texel, depth, slope, held, float3(0.0, 0.0, 0.0));
     }
     vis /= float(pcf_taps);
     // Contrast is zero on a straight split, one at a corner and two on a checker. Keep isolated contact corners sharp.
@@ -969,9 +963,116 @@ float shadow_dir_filter_level(ShadowData sd, float3 position, float3 normal, flo
     return sd.rect.w > 0.0 ? lerp(vis.x, vis.y, saturate((vis.z - limit) * 4.0)) : vis.x;
 }
 
+// The light a moving tile leaves and its penumbra's radius: the near map says what lies in reach; no filter is narrower than 0.6 of the pixel.
+// source: fernando2005, own, manual 15 "The moving tile"
+float2 shadow_moving_penumbra(ShadowData tile, float3 position, float3 plane, float3 l, float half_tan, uint atlas, float side) {
+    float2 origin, uv, slope, held;
+    float size, depth;
+    if (!shadow_tile_frame(tile, position, plane, l, side, origin, size, uv, depth, slope, held)) return float2(1.0, 0.0);
+    float texel = 1.0 / side;
+    float2 local = clamp(uv * size, 1.0, size - 1.0);
+    float texel_world = 2.0 / max(length(tile.view_projection[0].xyz) * size, 1e-6);
+    float pixel = max(0.6 * (tile.params.y < 0.0 ? -tile.params.y : tile.params.y * length(position - gCamera.position.xyz)) / texel_world, 1.25);
+    // the receiver's depth at a place p of the tile is the smaller of (near_side + held * p) and (far_side + slope * p)
+    float near_side = depth - dot(held, local), far_side = depth - dot(slope, local);
+    float r_world = 0.0;
+    if (half_tan > 0.0 && gCamera.shadow_params.y > 0.5) {
+        uint map = uint(gCamera.shadow_params.y - 0.5);
+        float spread = half_tan / max(length(tile.view_projection[2].xyz) * texel_world, 1e-9);  // the penumbra's radius in texels a unit of depth
+        float2 half_rise = 4.0 * float2(abs(held.x) + abs(held.y), abs(slope.x) + abs(slope.y));  // what the receiver's planes rise over half a block
+        // the blocks within reach: two a side reach 4 texels, three reach 8
+        bool near_two = max(tile.forward.w / texel_world, pixel) <= 3.0;
+        int count = near_two ? 2 : 3;
+        float reach = near_two ? 4.0 : 8.0;
+        float2 low = floor(origin * 0.125), high = low + floor(size * 0.125) - 1.0;
+        float2 first = near_two ? floor((origin + local) * 0.125 - 0.5) : floor((origin + local) * 0.125) - 1.0, sum = float2(0.0, 0.0);
+        float open = 1e9;
+        bool near_one = false;
+        for (int i = 0; i < clamp(count * count, 1, 9); ++i) {
+            float2 at = clamp(first + float2(float(i % count), float(i / count)), low, high), middle = at * 8.0 + 4.0 - origin;
+            float2 depths = bindless_load(map, int3(int2(at) - int2(0, int(side) / 16), 0)).rg;
+            float away = length(max(abs(local - middle) - 4.0, 0.0));
+            float2 planes = float2(near_side + dot(held, middle), far_side + dot(slope, middle));
+            float least = min(planes.x - half_rise.x, planes.y - half_rise.y), most = min(planes.x + half_rise.x, planes.y + half_rise.y);
+            if (depths.y >= least) open = min(open, away);
+            if (depths.x < most && away < min(max((most - depths.x) * spread, pixel) + 1.0, reach)) near_one = true;
+            float wide = (least - depths.x) * spread;
+            if (wide > 0.0) sum += float2(wide, 1.0) * saturate(1.0 - away / min(max(wide, pixel), reach));
+        }
+        if (!near_one) return float2(1.0, 0.0);
+        float r_tex = sum.y > 0.0 ? sum.x / sum.y : 0.0;
+        r_world = r_tex * texel_world;
+        // everything the filter reads is in shadow
+        if (open > max(r_tex, pixel) + 1.0 && max(r_tex, pixel) + 1.0 <= reach) return float2(0.0, saturate(max(r_world, 0.005) / 0.25));
+    }
+    float radius = min(max(r_world / texel_world, pixel), 12.0);
+    if (abs(dot(plane, l)) < 0.55) {
+        float hold = shadow_plane_hold(atlas, origin, local, texel, depth, held, radius + 1.0, float3(0.0, 0.0, 0.0));
+        slope *= hold;
+        held *= hold;
+        near_side = depth - dot(held, local);
+        far_side = depth - dot(slope, local);
+    }
+    float lit = 0.0;
+    if (radius <= 3.5) {
+        // every texel of the disk by its share: no more reads than the taps, and none stepped over
+        float edge = radius + 0.5, all = 0.0;
+        int row = int(ceil(local.y - edge - 0.5)), rows = clamp(int(floor(local.y + edge - 0.5)) - row + 1, 1, 9);
+        for (int j = 0; j < rows; ++j) {
+            float y = float(row + j) + 0.5, across = sqrt(max(edge * edge - (y - local.y) * (y - local.y), 0.0));
+            int column = int(ceil(local.x - across - 0.5)), columns = clamp(int(floor(local.x + across - 0.5)) - column + 1, 0, 9);
+            for (int i = 0; i < columns; ++i) {
+                float2 p = float2(float(column + i) + 0.5, y);
+                float share = saturate(edge - length(p - local));
+                float g = shadow_load(atlas, gCamera.shadow_sampler, (origin + clamp(p, 0.5, size - 0.5)) * texel);
+                all += share;
+                if (min(near_side + dot(held, p), far_side + dot(slope, p)) <= g) lit += share;
+            }
+        }
+        return float2(lit / max(all, 1e-4), saturate(max(r_world, 0.005) / 0.25));
+    }
+    int blocks = clamp(int(ceil(radius * radius)), 12, 24);
+    float stride = radius / sqrt(float(blocks));
+    float2 turn = float2(1.0, 0.0);  // vogel_disk's directions, each the one before turned by the golden angle
+    for (int i = 0; i < blocks; ++i) {
+        float2 p = clamp(local + turn * (stride * sqrt(float(i) + 0.5)), 1.0, size - 1.0) - 0.5;
+        turn = float2(turn.x * -0.7373689 - turn.y * 0.6754903, turn.x * 0.6754903 + turn.y * -0.7373689);
+        float2 k = floor(p), f = p - k;
+        float4 g = shadow_block4(atlas, gCamera.shadow_sampler, (origin + k + 1.0) * texel, texel);
+        float a = near_side + dot(held, k + 0.5), b = far_side + dot(slope, k + 0.5);
+        float4 at = min(float4(a + held.y, a + held.x + held.y, a + held.x, a), float4(b + slope.y, b + slope.x + slope.y, b + slope.x, b));
+        float4 open = float4(at.x <= g.x ? 1.0 : 0.0, at.y <= g.y ? 1.0 : 0.0, at.z <= g.z ? 1.0 : 0.0, at.w <= g.w ? 1.0 : 0.0);
+        float2 column = lerp(open.wx, open.zy, f.x);
+        lit += lerp(column.x, column.y, f.y);
+    }
+    return float2(lit / float(blocks), saturate(max(r_world, 0.005) / 0.25));
+}
+
+// The light the level's moving casters leave, blended into the next level's as the level is; half_tan is 0 for a hard sun.
+// source: own, manual 15 "The moving tile"
+float2 shadow_moving_light(uint entry, uint count, ShadowLevel at, float3 position, float3 plane, float3 l, float half_tan, uint atlas, float side) {
+    float start = 0.87 * sqrt(at.view.sphere.w), t = 0.0, outer = 0.0;
+    if (at.index + 1u < count) t = saturate((length(position - gCamera.position.xyz) - start) / max(at.view.params.y - start, 1e-4));
+    if (t > 0.0) {
+        ShadowData next = shadow_record(entry + at.index + 1u);
+        float3 e = position - next.sphere.xyz;
+        outer = next.params.z;
+        // two levels may share one tile
+        if (dot(e, e) >= next.sphere.w || outer == at.view.params.z) t = 0.0;
+    }
+    float2 lit = float2(1.0, 0.0);
+    [loop] for (uint k = 0u; k < 2u; ++k) {
+        float share = k == 0u ? 1.0 - t : t;
+        if (share <= 0.0) continue;
+        uint i = shadow_moving_record(k == 0u ? at.view.params.z : outer, position);
+        if (i != 0u) lit += (shadow_moving_penumbra(shadow_record(i), position, plane, l, half_tan, atlas, side) - float2(1.0, 0.0)) * share;
+    }
+    return lit;
+}
+
 // Directional variable penumbra: blocker search in receiver level (with coarse fallback for wide penumbras) + level selection and blend.
 // source: fernando2005, own, manual 15 "Shadow penumbra"
-float2 shadow_directional_penumbra(uint entry, uint count, ShadowLevel at, float3 position, float3 plane, float3 l, float half_tan, float tier_f, uint atlas, float side) {
+float2 shadow_levels_penumbra(uint entry, uint count, ShadowLevel at, float3 position, float3 plane, float3 l, float half_tan, float tier_f, uint atlas, float side) {
     bool high = tier_f > 1.5;
     int search_taps = high ? 16 : 12;
     int pcf_taps = high ? 24 : 16;
@@ -1013,6 +1114,15 @@ float2 shadow_directional_penumbra(uint entry, uint count, ShadowLevel at, float
         vis = lerp(vis, vis1, blend);
     }
     return float2(vis, saturate(max(r_world, 0.005) / 0.25));
+}
+
+// The same with the moving casters' own tiles: the light both leave.
+// source: own, manual 15 "The moving tile"
+float2 shadow_directional_penumbra(uint entry, uint count, ShadowLevel at, float3 position, float3 plane, float3 l, float half_tan, float tier_f, uint atlas, float side) {
+    float2 lit = shadow_levels_penumbra(entry, count, at, position, plane, l, half_tan, tier_f, atlas, side);
+    if (lit.x <= 0.0) return lit;
+    float2 moving = shadow_moving_light(entry, count, at, position, plane, l, half_tan, atlas, side);
+    return float2(lit.x * moving.x, max(lit.y, moving.y));
 }
 
 // Local (spot and point cube face) variable penumbra: centre tap + texel-centre plane + cube-face guard clamp + uniform Vogel PCF.
@@ -1116,27 +1226,29 @@ public float shadow_directional_on<let Kernel : int>(LightData light, float3 pos
         t = saturate((length(position - gCamera.position.xyz) - start) / max(view.params.y - start, 1e-4));
         if (t > 0.0 && dot(e, e) < next.sphere.w) passes = 2u;
     }
-#if JAGE_RECORD_TEXTURES
-    // GL inlines every call: the level's view and, inside the blend, the next level's as one body
-    float terms[2] = {1.0, 1.0};
-    for (uint k = 0u; k < passes; ++k) {
-        if (k == 1u) view = next;
-        terms[k] = shadow_view<Kernel>(view, position, plane, l, gCamera.shadow_atlas, gCamera.shadow_params.x, shadow_level_moving(view), false);
+    // these compilers inline every call: one filter body for the level, its moving tile and, inside the blend, the next level's two
+    float2 terms = float2(1.0, 1.0);
+    [loop] for (uint k = 0u; k < 2u * passes; ++k) {
+        ShadowData own = k < 2u ? view : next;
+        if ((k & 1u) != 0u) {
+            ShadowData tile;
+            if (!shadow_moving_tile(own, position, tile)) continue;
+            own = tile;
+        }
+        float term = shadow_view<Kernel>(own, position, plane, l, gCamera.shadow_atlas, gCamera.shadow_params.x, float3(0.0, 0.0, 0.0), false);
+        terms *= k < 2u ? float2(term, 1.0) : float2(1.0, term);
     }
-    float shadow = passes == 2u ? lerp(terms[0], terms[1], t) : terms[0];
+    float shadow = passes == 2u ? lerp(terms.x, terms.y, t) : terms.x;
 #else
-    // the low profile's compilers inline every call: one filter body for the level and, inside the blend, the next level
-    float shadow = 1.0;
-    [loop] for (uint k = 0u; k < passes; ++k) {
-        if (k == 1u) view = next;
-        float term = shadow_view<Kernel>(view, position, plane, l, gCamera.shadow_atlas, gCamera.shadow_params.x, shadow_level_moving(view), false);
-        shadow = k == 0u ? term : lerp(shadow, term, t);
-    }
-#endif
+#if defined(JAGE_NO_PENUMBRA)
+    float moving = shadow_moving_light(entry, count, at, position, plane, l, 0.0, gCamera.shadow_atlas, gCamera.shadow_params.x).x;
 #else
-#if !defined(JAGE_NO_PENUMBRA)
-    if (light.position_range.w > 0.5) {
-        float shadow = shadow_directional_penumbra(entry, count, at, position, plane, l, light.spot.y, light.position_range.w, gCamera.shadow_atlas, gCamera.shadow_params.x).x;
+    // the moving casters' own tiles, for a soft and a hard sun alike
+    bool soft = light.position_range.w > 0.5;
+    float moving = shadow_moving_light(entry, count, at, position, plane, l, soft ? light.spot.y : 0.0, gCamera.shadow_atlas, gCamera.shadow_params.x).x;
+    if (soft) {
+        float shadow = 0.0;
+        if (moving > 0.0) shadow = moving * shadow_levels_penumbra(entry, count, at, position, plane, l, light.spot.y, light.position_range.w, gCamera.shadow_atlas, gCamera.shadow_params.x).x;
         shadow = lerp(1.0, shadow, at.strength);
         return lerp(shadow, 1.0, sun_shadow_fade(position));
     }
@@ -1156,9 +1268,10 @@ public float shadow_directional_on<let Kernel : int>(LightData light, float3 pos
     }
     [loop] for (uint k = 0u; k < passes; ++k) {
         ShadowData view = shadow_record(entry + c + k);
-        float term = shadow_view<Kernel>(view, position, plane, l, gCamera.shadow_atlas, gCamera.shadow_params.x, shadow_level_moving(view), true);
+        float term = shadow_view<Kernel>(view, position, plane, l, gCamera.shadow_atlas, gCamera.shadow_params.x, float3(0.0, 0.0, 0.0), true);
         shadow = k == 0u ? term : lerp(shadow, term, t);
     }
+    shadow *= moving;
 #endif
     // the light's shadow strength: the share of the shadow that is kept
     shadow = lerp(1.0, shadow, at.strength);

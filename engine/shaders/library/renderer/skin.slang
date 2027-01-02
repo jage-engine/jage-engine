@@ -173,22 +173,22 @@ public bool skin_shadow_thickness(LightData light, float3 position, out float t_
     if (kind < 0.5) {
         ShadowLevel at = shadow_level_at(entry, position);
         if (at.index >= at.count) return false;
-        ShadowData sd = at.view;
-        float3 rel = position - sd.sphere.xyz;
-        float4 clip = mul(sd.view_projection, float4(rel, 1.0));
-        if (clip.w <= 0.0) return false;
-        float3 ndc = clip.xyz / clip.w;
-        float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        if (any(uv < 0.0) || any(uv > 1.0) || ndc.z > 1.0) return false;
-        float side = gCamera.shadow_params.x;
-        if (side < 1.0) return false;
-        float half_texel = 0.5 / side;
-        float2 tile_uv = clamp(sd.rect.xy + uv * sd.rect.z, sd.rect.xy + half_texel, sd.rect.xy + sd.rect.z - half_texel);
-        float stored = shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, tile_uv);
-        if (sd.params.z < -0.5) stored = min(stored, shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, tile_uv + float2(0.0, 0.5)));
-        float depth_scale = max(length(sd.view_projection[2].xyz), 1e-6);
-        t_shadow = max(0.0, (ndc.z - stored) / depth_scale);
-        texel_m = sd.params.x;
+        float half_texel = 0.5 / gCamera.shadow_params.x;
+        uint moving = shadow_moving_record(at.view.params.z, position);
+        [loop] for (uint k = 0u; k < (moving == 0u ? 1u : 2u); ++k) {
+            ShadowData sd = shadow_record(k == 0u ? entry + at.index : moving);
+            float3 ndc = mul(sd.view_projection, float4(position - sd.sphere.xyz, 1.0)).xyz;
+            // The level sphere and the moving tile's cell test already bound xy.
+            if (ndc.z > 1.0) continue;
+            float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
+            float2 tile_uv = sd.rect.xy + clamp(uv * sd.rect.z, half_texel, sd.rect.z - half_texel);
+            float stored = shadow_load(gCamera.shadow_atlas, gCamera.shadow_sampler, tile_uv);
+            float depth = (ndc.z - stored) / max(length(sd.view_projection[2].xyz), 1e-6);
+            if (depth > t_shadow) {
+                t_shadow = depth;
+                texel_m = sd.params.x;
+            }
+        }
         return true;
     }
     float3 to_light = light.position_range.xyz - position;

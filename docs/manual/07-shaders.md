@@ -999,7 +999,7 @@ Counted again on 2026-12-10 once the lit library reads each probe and shadow-vie
 | `lit.slang` `fsLit<36745344>` (skin Lit, low tier) | `glsl-es` | 137,657 | 10,664 | 21 | 69 | 1,095 |
 | `lit.slang` `fsLit<36745344>` (skin Lit, low tier) | `glsl-es-indexed` | 127,235 | 6,887 | 0 | 0 | 168 |
 
-`shaders.gles` holds the form: `an_indexed_slot_read_is_one_read_under_a_bound_test` (a 2D sample, fetch and size, a cube, an array and a 3D read, each one call at a variable index behind a test against its split's count, no `switch`), `every_engine_entry_with_a_glsl_es_form_has_an_indexed_form` (the same reflection for every entry with a GL form, the stored head and no other `#extension`, no `binding =` in a graphics stage, no ladder, and with `glslangValidator` every text valid under the stored head and under `kIndexedHead320`; `JAGE_REQUIRE_GLSLANG=1` makes a missing validator a failure), `the_ladder_form_keeps_its_text` (the `glsl-es` text starts with `#version 300 es` and measures 158,237 bytes for `fsMain`, 29,102 for `vsMain` and 162,506 for `fsGroundSplat`), `the_indexed_lit_fragment_stays_within_its_shape_budget` (at most 5 percent above 6,152 lines and 135 texture reads of 2026-12-24: 6,459 and 141, no ladder copy and no record choice), `an_indexed_record_is_read_from_one_indexed_texture`, `every_record_read_of_the_library_names_a_constant_slot` ("Records") and `a_per_pixel_index_fails_the_indexed_compile` (the uniformity fixture fails for `glsl-es-indexed` too, and both targets refuse another profile with their own name).
+`shaders.gles` holds the form: `an_indexed_slot_read_is_one_read_under_a_bound_test` (a 2D sample, fetch and size, a cube, an array and a 3D read, each one call at a variable index behind a test against its split's count, no `switch`), `every_engine_entry_with_a_glsl_es_form_has_an_indexed_form` (the same reflection for every entry with a GL form, the stored head and no other `#extension`, no `binding =` in a graphics stage, no ladder, and with `glslangValidator` every text valid under the stored head and under `kIndexedHead320`; `JAGE_REQUIRE_GLSLANG=1` makes a missing validator a failure), `the_ladder_form_keeps_its_text` (the `glsl-es` text starts with `#version 300 es` and measures 147,866 bytes for `fsMain`, 29,102 for `vsMain` and 152,179 for `fsGroundSplat`), `the_indexed_lit_fragment_stays_within_its_shape_budget` (at most 5 percent above 6,152 lines and 135 texture reads of 2026-12-24: 6,459 and 141, no ladder copy and no record choice), `an_indexed_record_is_read_from_one_indexed_texture`, `every_record_read_of_the_library_names_a_constant_slot` ("Records") and `a_per_pixel_index_fails_the_indexed_compile` (the uniformity fixture fails for `glsl-es-indexed` too, and both targets refuse another profile with their own name).
 
 ## Texture slots
 
@@ -1396,18 +1396,21 @@ constants alone make the Metal and HLSL text of each row longer, as the gusts' d
 
 | Entry | SPIR-V instructions (bound) | Metal bytes (bound) | HLSL bytes (bound) | Before (SPIR-V, Metal, HLSL) |
 |---|---|---|---|---|
-| `fsLit<36974720>` Lit | 9,824 (9,896) | 158,833 (158,833) | 133,314 (133,314) | 16,905, 171,495, 144,518 |
-| `fsLit<36976769>` with maps | 10,083 (10,155) | 160,312 (160,312) | 134,316 (134,316) | 17,151, 172,995, 145,524 |
-| `fsLit<36976801>` with alpha clip | 10,194 (10,266) | 162,257 (162,257) | 136,033 (136,033) | 17,171, 173,195, 145,709 |
-| `fsLit<36976785>` with emission | 10,151 (10,223) | 160,560 (160,560) | 134,500 (134,500) | 17,215, 173,241, 145,708 |
-| `fsLit<36974848>` Simple Lit | 8,200 (8,259) | 158,610 (158,610) | 133,090 (133,090) | 15,851, 171,330, 144,352 |
+| `fsLit<36974720>` Lit | 9,866 (9,896) | 161,695 (161,695) | 135,011 (135,011) | 16,905, 171,495, 144,518 |
+| `fsLit<36976769>` with maps | 10,125 (10,155) | 163,139 (163,139) | 136,013 (136,013) | 17,151, 172,995, 145,524 |
+| `fsLit<36976801>` with alpha clip | 10,236 (10,266) | 165,095 (165,095) | 137,730 (137,730) | 17,171, 173,195, 145,709 |
+| `fsLit<36976785>` with emission | 10,193 (10,223) | 163,387 (163,387) | 136,197 (136,197) | 17,215, 173,241, 145,708 |
+| `fsLit<36974848>` Simple Lit | 8,242 (8,259) | 161,472 (161,472) | 134,787 (134,787) | 15,851, 171,330, 144,352 |
 | `fsLit<36701184>` Unlit | 2,336 (2,336) | 39,748 (39,748) | 34,439 (34,439) | 2,440, 39,407, 32,962 |
-| `fsLit<37007488>` skin Lit | 12,190 (12,244) | 177,189 (177,189) | 149,750 (149,750) | 19,104, 188,279, 159,643 |
-| `fsLit<305412225>` with maps and the shore surf | 12,275 (12,347) | 196,172 (196,172) | 166,162 (166,162) | - |
-| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,512 (10,584) | 166,699 (166,699) | 140,079 (140,092) | - |
+| `fsLit<37007488>` skin Lit | 12,292 (12,292) | 179,983 (179,983) | 151,451 (151,451) | 19,104, 188,279, 159,643 |
+| `fsLit<305412225>` with maps and the shore surf | 12,317 (12,347) | 199,010 (199,010) | 167,859 (167,859) | - |
+| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,554 (10,584) | 169,552 (169,552) | 141,776 (141,776) | - |
 
-The shore surf's swash is a form of its own (`kLitShore`, chapter 37): it adds 2,111 SPIR-V instructions,
-34,873 Metal bytes and 30,542 HLSL bytes to Lit with maps, and only its own row holds it: the other forms hold no text of it.
+The moving sun tile (chapter 15, "The moving tile") adds 42 SPIR-V instructions to Lit and 102 to skin Lit. Skin reads both projections in one loop and compares the distances in metres.
+Unlit stays the same. The plain terrain program uses 13,858 instructions, 225,759 Metal bytes and 181,471 HLSL bytes.
+
+The shore surf's swash has its own form (`kLitShore`, chapter 37). It adds 2,192 SPIR-V instructions,
+35,871 Metal bytes and 31,846 HLSL bytes to Lit with maps. The other forms hold no text of it.
 
 The clouds' heights over land and under a second layer (chapter 38, "Clouds and the land") add 82 SPIR-V instructions, 363 Metal bytes and
 402 HLSL bytes to every row that takes the clouds' shadow, all but Unlit. The shore surf's row grows by 431 HLSL bytes, skin Lit by 355 Metal and 406 HLSL bytes.

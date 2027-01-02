@@ -972,7 +972,7 @@ JAGE_TEST(shadows, a_caster_created_or_destroyed_in_range_redraws_its_lamp) {
 }
 
 // Caster inputs no world matrix shows: the dissolve's user value, a vertex-only edit of a runtime mesh (same mesh index and key, other
-// geometry) and a material key bound to another record, each on a caster at rest: the change starts it moving, and its lamp's static tiles draw.
+// geometry) and a material key bound to another record, each on a caster at rest: its lamp redraws the static tiles in that frame.
 JAGE_TEST(shadows, a_casters_user_value_mesh_binding_and_material_record_redraw_its_lamp) {
     Device& d = device();
     if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
