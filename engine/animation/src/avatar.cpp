@@ -206,6 +206,94 @@ struct Topology {
     }
 };
 
+std::vector<std::string> name_words(std::string_view name, Side& side);
+std::size_t hint_match(const std::vector<std::string>& words, std::string_view hint);
+
+// Resolve names only within a limb already identified by its place on the body.
+struct MainChain {
+    const Topology& topo;
+    const Profile& profile;
+    std::map<int, int> alternate;
+    std::vector<std::vector<std::string>> words;
+    explicit MainChain(const Topology& t, const Profile& p) : topo(t), profile(p) {
+        for (const auto& name : t.rig.names) {
+            Side side{};
+            words.push_back(name_words(name, side));
+        }
+    }
+    bool helper(int b) const {
+        const auto& w = words[static_cast<std::size_t>(b)];
+        for (const auto& part : w)
+            if (part.ends_with("twist") || part == "roll" || part == "helper" || part == "corrective" || part == "socket" || part == "ik") return true;
+        return false;
+    }
+    bool matches(int b, std::string_view kind) const {
+        const auto& w = words[static_cast<std::size_t>(b)];
+        if (helper(b)) return false;
+        for (const auto& part : w)
+            if (part == "end" || part == "tip" || part == "top" || part == "nub" || part == "point" || part == "inner" || part == "outer" || part == "fwd" || part == "bck") return false;
+        for (const auto& slot : profile.slots) if (slot.kind == kind) {
+            for (const auto& hint : slot.hints) if (hint_match(w, hint) != 0) return true;
+            break;
+        }
+        return false;
+    }
+    // A named joint may be on a shorter branch than a cuff or other attachment.
+    int named(int root, std::string_view kind) {
+        int best = -1, second = -1;
+        std::vector<int> stack{root};
+        while (!stack.empty()) {
+            const int b = stack.back();
+            stack.pop_back();
+            const Vec3 offset = sub(topo.pos(b), topo.pos(root));
+            const bool at_ankle = kind == "toes" && offset.x * offset.x + offset.z * offset.z < 1e-10f;
+            if (!at_ankle && matches(b, kind)) {
+                if (best < 0 || topo.size[static_cast<std::size_t>(b)] > topo.size[static_cast<std::size_t>(best)]) {
+                    second = best;
+                    best = b;
+                } else if (second < 0 || topo.size[static_cast<std::size_t>(b)] > topo.size[static_cast<std::size_t>(second)]) second = b;
+                continue;
+            }
+            const auto& children = topo.children[static_cast<std::size_t>(b)];
+            stack.insert(stack.end(), children.rbegin(), children.rend());
+        }
+        if (second >= 0 && topo.size[static_cast<std::size_t>(best)] == topo.size[static_cast<std::size_t>(second)]) alternate[best] = second;
+        return best;
+    }
+    std::vector<int> path(int root, int end) const {
+        std::vector<int> chain;
+        if (end < 0) chain = topo.chain(root);
+        else {
+            for (int b = end; b >= 0; b = topo.rig.parents[static_cast<std::size_t>(b)]) {
+                chain.push_back(b);
+                if (b == root) break;
+            }
+            std::reverse(chain.begin(), chain.end());
+        }
+        std::erase_if(chain, [&](int b) { return helper(b); });
+        return chain;
+    }
+    bool on_line(int a, int b, int c) const {
+        const Vec3 ab = sub(topo.pos(b), topo.pos(a)), bc = sub(topo.pos(c), topo.pos(b));
+        return dot(ab, bc) > 0 && length(cross(ab, bc)) < 0.05f * dot(ab, bc);
+    }
+    // The knee or elbow splits the span into two bones of similar length.
+    int middle(const std::vector<int>& chain, std::size_t first, std::size_t last, std::string_view kind) {
+        int best = -1, second = -1;
+        float cost = 2, next = 2;
+        for (std::size_t i = first + 1; i < last; ++i) {
+            const int b = chain[i];
+            if (matches(b, kind)) return b;
+            const float a = length(sub(topo.pos(b), topo.pos(chain[first]))), c = length(sub(topo.pos(b), topo.pos(chain[last])));
+            const float diff = std::abs(a - c) / std::max(a + c, 1e-6f);
+            if (diff < cost) { second = best; next = cost; best = b; cost = diff; }
+            else if (diff < next) { second = b; next = diff; }
+        }
+        if (second >= 0 && next - cost < 0.05f) alternate[best] = second;
+        return best;
+    }
+};
+
 }  // namespace
 
 int Profile::slot(std::string_view n) const noexcept {
@@ -440,6 +528,7 @@ Avatar auto_map(const Skeleton& rig, const Profile& profile, const Avatar* keep)
     out.skeleton = rig;
     if (rig.size() == 0) { out.issues.push_back("the rig has no bones"); return out; }
     const Topology topo(rig);
+    MainChain main(topo, profile);
     std::map<std::string, int> found;  // slot -> bone
     auto put = [&](std::string_view slot_name, int bone) { if (bone >= 0 && profile.slot(slot_name) >= 0 && !found.contains(std::string(slot_name))) found[std::string(slot_name)] = bone; };
     // hips: the biggest bone with two branches reaching lowest (the legs) and one reaching above it (the spine)
@@ -556,25 +645,30 @@ Avatar auto_map(const Skeleton& rig, const Profile& profile, const Avatar* keep)
     }
     // neck and head
     if (neck_root >= 0) {
+        const int named_head = main.named(neck_root, "head");
         const std::vector<int> nc = topo.chain(neck_root);
         const std::vector<std::string> neck = slots_of("neck", Side::Centre), head = slots_of("head", Side::Centre);
         // the head: the last bone with children of its own (eyes, jaw) or the chain's end
         int head_bone = nc.back();
-        for (const int b : nc) if (topo.children[static_cast<std::size_t>(b)].size() >= 2) { head_bone = b; break; }
+        for (const int b : nc) {
+            const auto& children = topo.children[static_cast<std::size_t>(b)];
+            if (std::count_if(children.begin(), children.end(), [&](int d) { return !topo.helper(d) && !main.helper(d); }) >= 2) { head_bone = b; break; }
+        }
         if (head_bone == nc.back() && nc.size() >= 2) {
             // a leaf end bone (a head tip, a jaw) leaves the head one above
             const std::string n = lower(rig.names[static_cast<std::size_t>(nc.back())]);
             if (n.find("end") != std::string::npos || n.find("top") != std::string::npos || n.find("nub") != std::string::npos || n.find("jaw") != std::string::npos) head_bone = nc[nc.size() - 2];
         }
         // a point helper at the head's own origin that carries the face (Biped: Bip01_Head over Point_Head) is no head: the bone above it is
-        const std::vector<int> face = topo.children[static_cast<std::size_t>(head_bone)];
+        int face = head_bone;
         if (head_bone != nc.front()) {
             const int above = rig.parents[static_cast<std::size_t>(head_bone)];
             if (topo.children[static_cast<std::size_t>(above)].size() == 1 && length(sub(topo.pos(head_bone), topo.pos(above))) < 0.05f * length(sub(topo.pos(above), topo.pos(spine.back())))) head_bone = above;
         }
+        if (named_head >= 0 && head_bone != named_head) face = head_bone = named_head;
         if (!head.empty()) put(head.front(), head_bone);
         if (!neck.empty() && head_bone != nc.front()) put(neck.front(), nc.front());
-        for (const int c : face) {
+        for (const int c : topo.children[static_cast<std::size_t>(face)]) {
             const std::string n = lower(rig.names[static_cast<std::size_t>(c)]);
             const Side s = side_by_name(rig.names[static_cast<std::size_t>(c)]);
             if (n.find("eye") != std::string::npos && s != Side::Centre) { const auto e = slots_of("eye", s); if (!e.empty()) put(e.front(), c); }
@@ -584,52 +678,87 @@ Avatar auto_map(const Skeleton& rig, const Profile& profile, const Avatar* keep)
     // legs: upper, lower, foot, toes
     for (std::size_t k = 0; k < legs.size() && k < 2; ++k) {
         const Side side = k == 0 ? Side::Left : Side::Right;
-        const std::vector<int> c = topo.chain(legs[k]);
+        const int named_foot = main.named(legs[k], "foot");
+        auto c = main.path(legs[k], named_foot);
+        if (c.size() >= 3) {
+            std::size_t ankle = named_foot >= 0 ? c.size() - 1 : 2;
+            if (named_foot < 0 && c.size() > 4) {
+                // The foot turns away from the long axis of the leg.
+                float bend = 0;
+                for (std::size_t i = 2; i + 1 < c.size(); ++i) {
+                    const Vec3 down = sub(topo.pos(c[i]), topo.pos(c.front())), ahead = sub(topo.pos(c.back()), topo.pos(c[i]));
+                    const float area = length(cross(down, ahead));
+                    if (area > bend) { ankle = i; bend = area; }
+                }
+            }
+            const int foot = c[ankle];
+            const int knee = main.middle(c, 0, ankle, "lower_leg");
+            c = {c.front(), knee, foot};
+            const int toes = main.named(foot, "toes");
+            const auto sole = main.path(foot, toes);
+            for (std::size_t i = 1; i < sole.size(); ++i) {
+                const int b = sole[i];
+                const Vec3 offset = sub(topo.pos(b), topo.pos(foot));
+                if (offset.x * offset.x + offset.z * offset.z < 1e-10f) continue;
+                if (toes >= 0 && b != toes) continue;
+                if (i + 2 < sole.size() && main.on_line(sole[i - 1], b, sole[i + 1])) continue;
+                c.push_back(b);
+                break;
+            }
+        }
         const char* kinds[] = {"upper_leg", "lower_leg", "foot", "toes"};
         for (std::size_t i = 0; i < 4 && i < c.size(); ++i) { const auto s = slots_of(kinds[i], side); if (!s.empty()) put(s.front(), c[i]); }
     }
     // arms: an optional shoulder, then upper arm, lower arm and the hand (the bone the fingers or sockets hang on)
     for (std::size_t k = 0; k < arms.size() && k < 2; ++k) {
         const Side side = k == 0 ? Side::Left : Side::Right;
-        std::vector<int> c = topo.chain(arms[k]);
+        const int named_hand = main.named(arms[k], "hand");
+        std::vector<int> c = main.path(arms[k], named_hand);
         // sockets ride on the hand, they are no arm segment
         std::erase_if(c, [&](int bone) { return lower(rig.names[static_cast<std::size_t>(bone)]).find("socket") != std::string::npos; });
         if (c.size() < 3) continue;
         // the hand: the first bone where fingers branch (two or more limbs below it), else the bone a socket rides on
-        int hand_index = -1;
+        int hand_index = named_hand >= 0 ? static_cast<int>(c.size()) - 1 : -1;
         for (std::size_t i = 2; i < c.size() && hand_index < 0; ++i) {
             int digits_here = 0;
-            for (const int d : topo.children[static_cast<std::size_t>(c[i])]) if (lower(rig.names[static_cast<std::size_t>(d)]).find("socket") == std::string::npos && !topo.helper(d) && topo.branches_beyond(d, c[i])) ++digits_here;
+            const int next = topo.next(c[i]);
+            for (const int d : topo.children[static_cast<std::size_t>(c[i])]) {
+                if (main.helper(d) || topo.helper(d)) continue;
+                const bool tips = next >= 0 && topo.size[static_cast<std::size_t>(next)] == 1 && topo.reach(d, c[i]) >= 0.75f * topo.reach(next, c[i]);
+                if (tips || topo.branches_beyond(d, c[i])) ++digits_here;
+            }
             if (digits_here >= 2) hand_index = static_cast<int>(i);
         }
         for (std::size_t i = 2; i < c.size() && hand_index < 0; ++i)
             for (const int d : topo.children[static_cast<std::size_t>(c[i])]) if (lower(rig.names[static_cast<std::size_t>(d)]).find("socket") != std::string::npos) { hand_index = static_cast<int>(i); break; }
-        bool shoulder = false;
-        int first = 0;
-        if (hand_index >= 0) { first = hand_index - 2; shoulder = first >= 1; }
-        else {
-            // no fingers and no socket: a clavicle is short beside the upper arm that follows it
-            auto seg = [&](std::size_t i) { return length(sub(topo.pos(c[i + 1]), topo.pos(c[i]))); };
-            shoulder = c.size() >= 4 && seg(0) < 0.6f * seg(1);
-            first = shoulder ? 1 : 0;
-            hand_index = std::min<int>(first + 2, static_cast<int>(c.size()) - 1);
+        if (hand_index < 0) {
+            // A short first segment without fingers or sockets suggests a clavicle.
+            const float first = length(sub(topo.pos(c[1]), topo.pos(c[0])));
+            const float second = length(sub(topo.pos(c[2]), topo.pos(c[1])));
+            hand_index = c.size() > 4 ? static_cast<int>(c.size()) - 1 : c.size() == 4 && first < 0.6f * second ? 3 : 2;
         }
-        if (shoulder) { const auto s = slots_of("shoulder", side); if (!s.empty()) put(s.front(), c[static_cast<std::size_t>(first - 1)]); }
-        const char* kinds[] = {"upper_arm", "lower_arm", "hand"};
-        for (int i = 0; i < 3; ++i) {
-            const int at = first + i;
-            if (at > hand_index || at >= static_cast<int>(c.size())) break;
-            const int bone = i == 2 ? c[static_cast<std::size_t>(hand_index)] : c[static_cast<std::size_t>(at)];
-            const auto s = slots_of(kinds[i], side);
+        const auto last = static_cast<std::size_t>(hand_index);
+        const int hand = c[last];
+        const bool short_first = length(sub(topo.pos(c[1]), topo.pos(c.front()))) < 0.3f * length(sub(topo.pos(hand), topo.pos(c.front())));
+        std::size_t upper = last > 2 && (main.matches(c.front(), "shoulder") || short_first) ? 1 : 0;
+        for (std::size_t i = 0; i + 2 <= last; ++i) {
+            if (main.matches(c[i], "shoulder")) continue;
+            if (main.matches(c[i], "upper_arm")) { upper = i; break; }
+        }
+        const auto arm_slot = [&](std::string_view kind, int bone) {
+            const auto s = slots_of(kind, side);
             if (!s.empty()) put(s.front(), bone);
-        }
+        };
+        if (upper > 0) arm_slot("shoulder", c.front());
+        arm_slot("upper_arm", c[upper]);
+        arm_slot("lower_arm", main.middle(c, upper, last, "lower_arm"));
+        arm_slot("hand", hand);
         // fingers and sockets below the hand: sockets by name, fingers by name hint, else by their order across the hand
-        const int hand = c[static_cast<std::size_t>(hand_index)];
         std::vector<int> digits;
         for (const int f : topo.children[static_cast<std::size_t>(hand)]) {
             const std::string n = lower(rig.names[static_cast<std::size_t>(f)]);
             if (n.find("socket") != std::string::npos) { const auto s = slots_of("socket", side); if (!s.empty()) put(s.front(), f); continue; }
-            if (!topo.helper(f)) digits.push_back(f);
+            if (!topo.helper(f) && !main.helper(f)) digits.push_back(f);
         }
         // a metacarpal (UE5's index_metacarpal_l) leads its finger: the phalanges start below it
         auto phalanges = [&](int f) {
@@ -686,6 +815,8 @@ Avatar auto_map(const Skeleton& rig, const Profile& profile, const Avatar* keep)
         bool locked = false;
         if (keep != nullptr) for (const SlotBinding& b : keep->map) if (b.slot == ps.name && b.locked) locked = true;
         out.map.push_back(SlotBinding{ps.name, rig.names[static_cast<std::size_t>(it->second)], locked});
+        if (const auto alt = main.alternate.find(it->second); !locked && alt != main.alternate.end())
+            out.issues.push_back("slot " + ps.name + ": doubtful, chose " + out.map.back().bone + ", second best " + rig.names[static_cast<std::size_t>(alt->second)] + ". Check and lock this slot.");
         // a name that contradicts the slot's side is a validation entry, never a remap
         const Side named = side_by_name(rig.names[static_cast<std::size_t>(it->second)]);
         if (ps.side != Side::Centre && named != Side::Centre && named != ps.side) out.issues.push_back("slot " + ps.name + ": bone " + rig.names[static_cast<std::size_t>(it->second)] + " is named for the other side");

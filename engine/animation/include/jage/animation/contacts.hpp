@@ -52,9 +52,15 @@ struct ContactCheck {
     float off = 0;              // metres to the place the source has it, when a source is given and the contact holds a load
 };
 struct JointCheck { std::string slot; float turn = 0, at = 0, source = 0; };  // the fastest turn in degrees a second and its time; `source`: the source clip's
+struct FootCheck {
+    std::string limb;
+    float ankle_low = 0, ball_low = 0;  // minimum heights above the floor, in metres
+    bool mapped_ball = false;
+};
 struct ClipCheck {
     std::vector<ContactCheck> contacts;
     std::vector<JointCheck> joints;
+    std::vector<FootCheck> feet;
     Vec3 ground{};              // ground_speed
     float slip = 0, below = 0, above = 0, off = 0;  // the worst of the feet's slip, depth in the floor, height above it, and the palms' miss, in metres
     float below_at = 0;         // the clip time of the depth

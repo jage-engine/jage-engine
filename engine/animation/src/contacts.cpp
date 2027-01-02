@@ -569,9 +569,21 @@ ClipCheck check_clip(ClipSide side, const std::vector<Contact>& contacts, ClipSi
         }
         out.contacts.push_back(std::move(r));
     }
-    for (const Limb& l : body.limbs) for (std::size_t k = 0; k < p.model.size() && !l.hand; ++k)
-        for (const Vec3& at : {point_of(p.model[k], l.end, l.heel), point_of(p.model[k], l.end, l.ball), point_of(p.model[k], l.toes >= 0 ? l.toes : l.end, l.tip)})
-            if (body.floor - at.y > out.below) { out.below = body.floor - at.y; out.below_at = p.time[k]; }
+    for (const Limb& l : body.limbs) {
+        if (l.hand || p.model.empty()) continue;
+        FootCheck foot{l.id, 1e30f, 1e30f, l.toes >= 0};
+        for (std::size_t k = 0; k < p.model.size(); ++k) {
+            const Pose& pose = p.model[k];
+            const float ankle = pose[static_cast<std::size_t>(l.end)].t.y;
+            const float sole = point_of(pose, l.end, l.ball).y;
+            const float ball = l.toes >= 0 ? pose[static_cast<std::size_t>(l.toes)].t.y : sole;
+            foot.ankle_low = std::min(foot.ankle_low, ankle - body.floor);
+            foot.ball_low = std::min(foot.ball_low, ball - body.floor);
+            const float low = std::min({ankle, ball, sole, point_of(pose, l.end, l.heel).y, point_of(pose, l.toes >= 0 ? l.toes : l.end, l.tip).y});
+            if (body.floor - low > out.below) { out.below = body.floor - low; out.below_at = p.time[k]; }
+        }
+        out.feet.push_back(foot);
+    }
     // each joint's turn against the joint above it that both rigs have, over the same time in both clips and round a loop's end
     const auto fastest = [](const Played& q, int bone, int above, float& when) {
         float best = 0;
@@ -629,7 +641,9 @@ Value contacts_to_json(const std::vector<Contact>& contacts) {
 Value check_to_json(const ClipCheck& c) {
     const auto mm = [](float metres) { return Value(static_cast<double>(metres) * 1000.0); };
     const auto number = [](float v) { return Value(static_cast<double>(v)); };
-    Array contacts, joints;
+    Array contacts, joints, feet;
+    for (const FootCheck& f : c.feet)
+        feet.emplace_back(Object{{"limb", Value(f.limb)}, {"ankle_low_mm", mm(f.ankle_low)}, {"ball_low_mm", mm(f.ball_low)}, {"mapped_ball", Value(f.mapped_ball)}});
     for (const ContactCheck& r : c.contacts) {
         Object o;
         o.emplace_back("contact", Value(contact_name(r.contact)));
@@ -658,6 +672,7 @@ Value check_to_json(const ClipCheck& c) {
     o.emplace_back("ground_speed", Value(Array{number(c.ground.x), number(c.ground.y), number(c.ground.z)}));
     o.emplace_back("contacts", Value(std::move(contacts)));
     o.emplace_back("joints", Value(std::move(joints)));
+    o.emplace_back("feet", Value(std::move(feet)));
     return Value(std::move(o));
 }
 

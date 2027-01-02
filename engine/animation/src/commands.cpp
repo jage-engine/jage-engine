@@ -259,10 +259,10 @@ int cmd_avatar(std::span<const std::string_view> a) {
     const Profile* profile = builtin_profile(option(a, "--profile", "humanoid"));
     if (profile == nullptr) { std::printf("unknown profile %s\n", std::string(option(a, "--profile")).c_str()); return 2; }
     const bool json = has_flag(a, "--json");
-    const RigCheck check = check_model_rig(m, *profile);
     Skeleton rig;
     std::vector<int> joints;
     if (!skeleton_from_model(m, m.skins.empty() ? -1 : 0, rig, joints, error)) {
+        const RigCheck check = check_model_rig(m, *profile);
         // no rig to map: the check's answer is still the answer under --json
         if (!json) { std::printf("%s\n", error.c_str()); return 1; }
         std::printf("%s\n", core::json::write(core::json::Value(core::json::Object{{"model", core::json::Value(std::string(platform::file_name(a[0])))}, {"profile", core::json::Value(profile->name)}, {"bones", core::json::Value(0)}, {"rig", rig_json(check)}})).c_str());
@@ -271,6 +271,7 @@ int cmd_avatar(std::span<const std::string_view> a) {
     Avatar keep;
     const bool has_keep = !option(a, "--keep").empty();
     if (has_keep) { core::json::Value v; if (!load_json_file(option(a, "--keep"), v, error) || !avatar_from_json(v, keep, error)) { std::printf("%s\n", error.c_str()); return 1; } }
+    const RigCheck check = check_rig(rig, *profile, has_keep ? &keep : nullptr);
     Avatar av = auto_map(rig, *profile, has_keep ? &keep : nullptr);
     av.name = std::string(platform::file_name(a[0]));
     measure_skin(skin_of_model(m, rig), av);
@@ -359,6 +360,8 @@ void print_check(const char* what, const ClipCheck& c) {
     std::printf("  %-7s feet slip %.2f mm, %.2f mm into and %.2f mm above the floor, hands %.2f mm off their grip", what, static_cast<double>(c.slip) * 1000, static_cast<double>(c.below) * 1000, static_cast<double>(c.above) * 1000, static_cast<double>(c.off) * 1000);
     if (!c.turn_slot.empty()) std::printf(", %s turns %.2f times as fast as in the source", c.turn_slot.c_str(), static_cast<double>(c.turn));
     std::printf("\n");
+    for (const FootCheck& f : c.feet)
+        std::printf("    foot.%s lowest ankle %.2f mm, %sball %.2f mm above floor\n", f.limb.c_str(), static_cast<double>(f.ankle_low) * 1000, f.mapped_ball ? "" : "estimated ", static_cast<double>(f.ball_low) * 1000);
 }
 void print_contacts(const ClipCheck& c) {
     for (const ContactCheck& r : c.contacts) std::printf("  %-22s %.3f to %.3f s  slip %.2f mm  height %.2f to %.2f mm\n", contact_name(r.contact).c_str(), static_cast<double>(r.contact.from), static_cast<double>(r.contact.to), static_cast<double>(r.slip) * 1000, static_cast<double>(r.low) * 1000, static_cast<double>(r.high) * 1000);

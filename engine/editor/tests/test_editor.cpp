@@ -5245,6 +5245,7 @@ JAGE_TEST(commands, contacts_are_found_set_and_solved_in_a_clip_json_and_a_model
     JAGE_CHECK(c.s.run("anim.clip.solve", obj({{"path", j::Value(body)}, {"name", j::Value("Idle")}, {"moves", moves}})).error.find("name a .clip.json as out") != std::string::npos);
     const ed::CommandResult checked = run("anim.clip.check", {{"clip", j::Value(carried)}, {"avatar", j::Value(body)}, {"source", j::Value(body)}, {"source_name", j::Value("Idle")}});
     JAGE_CHECK(checked.ok && checked.value.find("contacts")->as_array().size() == 4 && checked.value.find("fastest_joint") != nullptr);
+    JAGE_CHECK(checked.value.find("feet") != nullptr && checked.value.find("feet")->as_array().size() == 2);
     JAGE_CHECK(c.s.run("anim.clip.check", obj({{"clip", j::Value(carried)}})).error.find("has no rig") != std::string::npos);
 
     // the avatar panel: its Check Clip and Retarget Clip say why nothing was measured

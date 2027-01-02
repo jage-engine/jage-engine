@@ -12,8 +12,7 @@
 
 JAGE_FP_STRICT_BEGIN
 
-// Avatars and retargeting (manual chapter 32, "Avatars"): a rig's bones mapped onto a skeleton profile, the mapping decided
-// by topology with names confirming or vetoing it; clips move between rigs by rotations relative to each rig's rest pose.
+// Avatars and retargeting (manual chapter 32, "Avatars"): a rig's bones mapped onto a skeleton profile, the mapping decided by topology and joint names; clips move between rigs by rotations relative to each rig's rest pose.
 namespace jage::animation {
 
 enum class Side : std::uint8_t { Centre = 0, Left = 1, Right = 2 };
@@ -90,7 +89,7 @@ struct RigCheck {
 };
 [[nodiscard]] RigCheck check_rig(const Skeleton& rig, const Profile& profile, const Avatar* keep = nullptr);
 // Keys every model import: raised with each change of the mapper, the profiles or the check, so cached rig lines go.
-inline constexpr std::uint32_t kRigCheckVersion = 3;
+inline constexpr std::uint32_t kRigCheckVersion = 4;
 // The rig of the model's first skin, the one `jage anim avatar` maps; a model without a skin fails.
 [[nodiscard]] RigCheck check_model_rig(const assets::Model& model, const Profile& profile);
 

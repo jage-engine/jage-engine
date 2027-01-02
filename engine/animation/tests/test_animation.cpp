@@ -2114,13 +2114,13 @@ JAGE_TEST(rigs, a_skinned_model_imports_with_its_rig_check_and_a_rig_without_a_h
         put("handless", rig_gltf(human, {.drop = "B-hand.L"}));
         // twist helpers beside the hand: no digits so the arm maps as it is
         put("twisted", rig_gltf(human, {.leaves = {{"B-forearm.L", "B-forearm.LTwist01", {0, 0.1f, 0}}, {"B-forearm.L", "B-forearm.LTwist02", {0, 0.2f, 0}}}}));
-        // a cuff off the lower arm reaching past the wrist makes it branch like a hand: the mapper takes it, the hand hangs below
+        // a cuff reaches past the wrist but the named hand still wins
         put("padded", rig_gltf(human, {.leaves = {{"B-forearm.L", "B-cuff.L", {0.03f, 0, 0.03f}, 1.15f}}}));
         // bug: "arm" and "leg" matched inside forearm, lowerarm and upleg, a side's hip named the hips: correct rigs failed
         put("upper-lower", rig_gltf(human, {.rename = sides({{"B-upperArm", "upper_arm.#"}, {"B-forearm", "lower_arm.#"}, {"B-thigh", "upper_leg.#"}, {"B-shin", "lower_leg.#"}})}));
         put("leg-shin", rig_gltf(human, {.rename = sides({{"B-thigh", "Leg_#"}, {"B-shin", "Shin_#"}})}));
         put("hip-knee", rig_gltf(human, {.rename = sides({{"B-thigh", "#Hip"}, {"B-shin", "#Knee"}, {"B-foot", "#Ankle"}}, "Left", "Right")}));
-        // bug: Rigify's deform arm with in-line twist bones maps one slot down and passed, "arm" being in forearm
+        // numbered joints divide the arm into shorter segments
         put("rigify", rig_gltf(human, {.rename = {{"B-upperArm.L", "DEF-upper_arm.L"}, {"B-forearm.L", "DEF-forearm.L"}, {"B-hand.L", "DEF-hand.L"}}, .in_line = {"DEF-upper_arm.L", "DEF-forearm.L"}}));
         // a skinned prop: its line is kept, no issue; declared a humanoid by the import setting rig, it is one
         const std::string flag = R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "Pole", "children": [1]}, {"name": "Cloth", "translation": [0, 1, 0]}], "skins": [{"joints": [0, 1]}]})";
@@ -2149,14 +2149,13 @@ JAGE_TEST(rigs, a_skinned_model_imports_with_its_rig_check_and_a_rig_without_a_h
         const std::string expected = "Rig: expected a humanoid skeleton such as the UE5 Mannequin; ";
         const Rig handless = rig_of("handless"), padded = rig_of("padded"), rigify = rig_of("rigify"), prop = rig_of("flag"), declared = rig_of("declared");
         JAGE_CHECK(!handless.ok && handless.line == expected + "slot LeftHand not found below B-forearm.L");
-        JAGE_CHECK(!padded.ok && padded.line == expected + "slot LeftHand: the mapper took B-forearm.L (named for LeftLowerArm), not B-hand.L");
-        JAGE_CHECK(!rigify.ok && rigify.line.starts_with(expected + "slot LeftUpperArm: bone DEF-forearm.L is named for LeftLowerArm"));
+        JAGE_CHECK(padded.ok && rigify.ok);
         JAGE_CHECK(!prop.ok && !prop.body && prop.line.starts_with(expected + "no hips"));
         JAGE_CHECK(!declared.ok && declared.body && declared.line == prop.line);
         std::vector<std::string> issues;
         for (const as::Issue& i : db.issues()) issues.push_back(i.path);
         std::sort(issues.begin(), issues.end());
-        JAGE_CHECK((issues == std::vector<std::string>{"characters/declared.gltf", "characters/handless.gltf", "characters/padded.gltf", "characters/rigify.gltf"}));
+        JAGE_CHECK((issues == std::vector<std::string>{"characters/declared.gltf", "characters/handless.gltf"}));
     }
     jage::jobs::stop();
 }

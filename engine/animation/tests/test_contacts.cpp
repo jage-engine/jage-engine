@@ -590,3 +590,151 @@ JAGE_TEST(contacts, a_clip_the_solve_does_not_take_is_carried_and_says_why) {
     kept.markers = slow.markers;
     JAGE_CHECK(text(kept) == text(slow));
 }
+
+namespace {
+an::Skeleton joint_chain(float length, bool helpers) {
+    an::Skeleton rig;
+    const auto joint = [&](int parent, const std::string& name, Vec3 offset) {
+        rig.parents.push_back(parent);
+        rig.names.push_back(name);
+        rig.rest.push_back(an::Bone{offset, {}, {1, 1, 1}});
+        return static_cast<int>(rig.size()) - 1;
+    };
+    const int hips = joint(-1, "hips", {0, 1, 0});
+    const int spine = joint(hips, "spine", {0, 0.45f, 0});
+    const int neck = joint(spine, "neck_01", {0, 0.07f, 0});
+    const int top = joint(neck, "neck_02", {0, 0.06f, 0});
+    if (helpers) joint(top, "neck_roll", {0, 0.03f, 0});
+    joint(top, "head", {0, 0.09f, 0});
+    for (const float x : {1.0f, -1.0f}) {
+        const std::string side = x > 0 ? "_l" : "_r";
+        const int thigh = joint(hips, "thigh" + side, {0.1f * x, 0, 0});
+        if (helpers) joint(thigh, "thigh_twist" + side, {0, -0.23f, 0});
+        const int calf = joint(thigh, "calf" + side, {0, -0.46f, 0});
+        if (helpers) joint(calf, "calf_twist" + side, {0, -0.23f, 0});
+        int foot = joint(calf, "foot" + side, {0, -0.46f, 0});
+        if (helpers) foot = joint(foot, "pivot" + side, {});
+        const int ball = joint(foot, "ball" + side, {0, -0.08f, length});
+        joint(ball, "toe_tip" + side, {0, 0, 0.07f});
+        const int shoulder = joint(spine, "clavicle" + side, {0.07f * x, 0, 0});
+        int upper = joint(shoulder, "upperarm" + side, {0.12f * x, 0, 0});
+        if (helpers) upper = joint(upper, "upperarm_twist" + side, {0.14f * x, 0, 0});
+        int lower = joint(upper, "lowerarm" + side, {(helpers ? 0.14f : 0.28f) * x, 0, 0});
+        if (helpers) lower = joint(lower, "link" + side, {0.13f * x, 0, 0});
+        const int hand = joint(lower, "hand" + side, {(helpers ? 0.13f : 0.26f) * x, 0, 0});
+        joint(hand, "index" + side, {0.09f * x, 0, 0.03f});
+        joint(hand, "middle" + side, {0.10f * x, 0, 0});
+    }
+    return rig;
+}
+
+an::Clip squat() {
+    an::ClipSource take;
+    take.duration = 1;
+    take.name = "Squat";
+    for (const char* name : {"hips", "thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"}) {
+        an::BoneCurves b;
+        b.bone = name;
+        b.has_t = b.bone == "hips";
+        b.has_r = !b.has_t;
+        for (int i = 0; i <= 30; ++i) {
+            const float t = static_cast<float>(i) / 30, bend = 0.9f * t, pitch = 0.42f * t;
+            const auto turn = [](float angle) { return an::qaxis_angle({1, 0, 0}, angle); };
+            if (b.has_t) {
+                const Vec3 off = an::qrotate(turn(pitch), {0, -0.08f, 0.16f});
+                b.t[0].keys.push_back({t, 0});
+                b.t[1].keys.push_back({t, 0.92f * cosf(bend) - off.y});
+                b.t[2].keys.push_back({t, 0.16f - off.z});
+            } else {
+                const Quat q = turn(b.bone.starts_with("thigh") ? -bend : b.bone.starts_with("calf") ? 2 * bend : b.bone.starts_with("foot") ? pitch - bend : -pitch);
+                b.r[0].keys.push_back({t, q.x});
+                b.r[1].keys.push_back({t, 0});
+                b.r[2].keys.push_back({t, 0});
+                b.r[3].keys.push_back({t, q.w});
+            }
+        }
+        take.bones.push_back(std::move(b));
+    }
+    an::set_contacts(take.markers, {{"L", an::ContactPart::Ball, 0, 1, {}}, {"R", an::ContactPart::Ball, 0, 1, {}}}, 1, false);
+    return packed(take);
+}
+}  // namespace
+
+JAGE_TEST(rigs, helpers_leave_the_main_chains_and_the_ball_in_their_slots) {
+    const auto& profile = *an::builtin_profile("humanoid");
+    const auto plain = an::auto_map(joint_chain(0.16f, false), profile);
+    const auto rig = joint_chain(0.16f, true);
+    const auto body = an::auto_map(rig, profile);
+    JAGE_CHECK(body.issues.empty() && body.map.size() == plain.map.size());
+    JAGE_CHECK(body.bone_of("Head") == rig.find("head") && body.bone_of("Neck") == rig.find("neck_01"));
+    JAGE_CHECK(body.bone_of("LeftToes") == rig.find("ball_l") && body.bone_of("RightToes") == rig.find("ball_r"));
+    for (const auto& b : plain.map) {
+        const int got = body.bone_of(b.slot);
+        std::printf("    %s: %s (expected %s)\n", b.slot.c_str(), got < 0 ? "-" : rig.names[static_cast<std::size_t>(got)].c_str(), b.bone.c_str());
+        JAGE_CHECK(got == rig.find(b.bone));
+    }
+}
+
+JAGE_TEST(contacts, the_ball_stays_on_the_floor_through_a_squat_with_raised_heels) {
+    const auto& profile = *an::builtin_profile("humanoid");
+    const auto source = an::auto_map(joint_chain(0.16f, false), profile);
+    const auto body = an::auto_map(joint_chain(0.23f, true), profile);
+    const auto& rig = body.skeleton;
+    an::SolveReport report;
+    const auto clip = packed(an::carry_clip(squat(), source, body, {}, report));
+    const auto bind = an::bind_clip(clip, rig);
+    float error = 0, low = 1, lift = 0;
+    for (int i = 0; i <= 60; ++i) {
+        an::Pose pose = rig.rest, model;
+        an::sample_to_end(clip, bind, static_cast<float>(i) / 60, pose);
+        rig.to_model(pose, model);
+        for (const char* name : {"ball_l", "ball_r"}) {
+            const float y = model[static_cast<std::size_t>(rig.find(name))].t.y;
+            error = std::max(error, std::fabs(y));
+            low = std::min(low, y);
+        }
+        const float ankle = model[static_cast<std::size_t>(rig.find("foot_l"))].t.y;
+        lift = std::max(lift, ankle - 0.08f);
+        if (i == 60) for (const char* name : {"hips", "thigh_l", "calf_l", "foot_l", "ball_l", "toe_tip_l"}) {
+            const Vec3 p = model[static_cast<std::size_t>(rig.find(name))].t;
+            std::printf("    %s y %.6f z %.6f\n", name, static_cast<double>(p.y), static_cast<double>(p.z));
+        }
+    }
+    std::printf("    ball error %.3f mm, reported depth %.3f mm\n", 1000.0 * static_cast<double>(error), 1000.0 * static_cast<double>(report.after.below));
+    JAGE_CHECK(lift > 0.04f && error <= 0.003f);
+    JAGE_CHECK(report.after.feet.size() == 2 && report.before.feet.size() == 2);
+    for (const auto& foot : report.after.feet) {
+        JAGE_CHECK(foot.mapped_ball && foot.ankle_low > 0.07f);
+        JAGE_CHECK(std::fabs(foot.ball_low - low) < 0.0001f);
+    }
+    const auto json = an::check_to_json(report.after);
+    JAGE_CHECK(json.find("feet") != nullptr && json.find("feet")->as_array().size() == 2);
+    JAGE_CHECK(report.after.below >= -low - 0.0001f);
+}
+
+
+JAGE_TEST(rigs, a_doubtful_slot_names_both_candidates_until_locked) {
+    auto rig = joint_chain(0.16f, true);
+    rig.names.push_back("ball_02_l");
+    rig.parents.push_back(rig.find("pivot_l"));
+    rig.rest.push_back(an::Bone{{0, -0.08f, 0.15f}});
+    rig.names.push_back("tip_02_l");
+    rig.parents.push_back(rig.find("ball_02_l"));
+    rig.rest.push_back(an::Bone{{0, 0, 0.07f}});
+    const auto& profile = *an::builtin_profile("humanoid");
+    auto body = an::auto_map(rig, profile);
+    JAGE_CHECK(body.issues.size() == 1 && body.issues.front().find("LeftToes: doubtful, chose ball_l, second best ball_02_l") != std::string::npos);
+    for (auto& b : body.map) if (b.slot == "LeftToes") { b.bone = "ball_02_l"; b.locked = true; }
+    const auto locked = an::auto_map(rig, profile, &body);
+    JAGE_CHECK(locked.issues.empty() && locked.bone_of("LeftToes") == rig.find("ball_02_l"));
+    JAGE_CHECK(an::check_rig(rig, profile, &body).ok);
+}
+
+JAGE_TEST(rigs, unnamed_links_on_the_limb_leave_the_elbow_and_the_ball_in_place) {
+    auto rig = joint_chain(0.16f, true);
+    const int elbow = rig.find("lowerarm_l"), hand = rig.find("hand_l"), foot = rig.find("foot_l"), ball = rig.find("ball_l");
+    for (std::size_t i = 0; i < rig.size(); ++i) rig.names[i] = "joint" + std::to_string(i);
+    const auto body = an::auto_map(rig, *an::builtin_profile("humanoid"));
+    JAGE_CHECK(body.bone_of("LeftLowerArm") == elbow && body.bone_of("LeftHand") == hand);
+    JAGE_CHECK(body.bone_of("LeftFoot") == foot && body.bone_of("LeftToes") == ball);
+}

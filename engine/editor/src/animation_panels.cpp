@@ -1332,7 +1332,8 @@ CommandResult cmd_avatar_get(Session& s, const CommandArgs& a) {
     std::string error;
     an::Avatar av;
     if (!read_doc(s, path, v, error) || !an::avatar_from_json(v, av, error)) return CommandResult::fail(error);
-    Array slots, bones;
+    Array slots, bones, issues;
+    for (const auto& issue : av.issues) issues.emplace_back(issue);
     for (const an::SlotBinding& sb : av.map) slots.emplace_back(obj({{"slot", Value(sb.slot)}, {"bone", Value(sb.bone)}, {"locked", Value(sb.locked)}}));
     Array twists;
     for (const an::TwistBinding& t : av.twists) twists.emplace_back(obj({{"bone", Value(t.bone)}, {"slot", Value(t.slot)}, {"child", num(static_cast<double>(t.child))}, {"undo", num(static_cast<double>(t.undo))}, {"locked", Value(t.locked)}}));
@@ -1340,7 +1341,7 @@ CommandResult cmd_avatar_get(Session& s, const CommandArgs& a) {
     av.skeleton.to_model(av.skeleton.rest, model);
     for (std::size_t b = 0; b < av.skeleton.size(); ++b)
         bones.emplace_back(obj({{"name", Value(av.skeleton.names[b])}, {"parent", num(av.skeleton.parents[b])}, {"position", Value(Array{num(static_cast<double>(model[b].t.x)), num(static_cast<double>(model[b].t.y)), num(static_cast<double>(model[b].t.z))})}}));
-    return CommandResult::success(obj({{"path", Value(path)}, {"name", Value(av.name)}, {"profile", Value(av.profile)}, {"slots", Value(std::move(slots))}, {"twist", Value(std::move(twists))}, {"bones", Value(std::move(bones))}}));
+    return CommandResult::success(obj({{"path", Value(path)}, {"name", Value(av.name)}, {"profile", Value(av.profile)}, {"slots", Value(std::move(slots))}, {"issues", Value(std::move(issues))}, {"twist", Value(std::move(twists))}, {"bones", Value(std::move(bones))}}));
 }
 CommandResult cmd_avatar_set_slot(Session& s, const CommandArgs& a) {
     const std::string path = a.str("path");
@@ -1358,6 +1359,7 @@ CommandResult cmd_avatar_set_slot(Session& s, const CommandArgs& a) {
         if (p != nullptr && std::none_of(p->slots.begin(), p->slots.end(), [&](const an::ProfileSlot& ps) { return ps.name == slot; })) return CommandResult::fail("profile " + av.profile + " has no slot " + slot);
         av.map.push_back(an::SlotBinding{slot, bone, a.flag("locked", true)});
     } else { it->bone = bone; it->locked = a.flag("locked", true); }
+    if (a.flag("locked", true)) std::erase_if(av.issues, [&](const std::string& issue) { return issue.starts_with("slot " + slot + ": doubtful,"); });
     return write_doc(s, path, an::avatar_to_json(av), before, read_as, obj({{"slot", Value(slot)}, {"bone", Value(bone)}}));
 }
 
@@ -1890,6 +1892,7 @@ public:
         view.on_paint = [this](ui::Element& e, ui::DrawList& out, const ui::Rect&) { paint(e, out); };
         contact_check(s, root);
         ui::Element& list = add_child(root, "ScrollView", "avatar-slots", "jage-grow");
+        for (const Value& issue : got.value.find("issues")->as_array()) add_child(list, "Label", "", "jage-console--warning", issue.as_string());
         std::string bone_choices = "(none)";
         for (const BoneView& b : bones_) ui::append_choice(bone_choices, b.name);
         for (const Value& sl : got.value.find("slots")->as_array()) {
@@ -1966,6 +1969,11 @@ private:
                 if (fastest != nullptr) { std::snprintf(text, sizeof text, ", fastest %s at %.0f degrees a second", fastest->find("joint")->as_string().c_str(), fastest->find("degrees_per_second")->as_double()); all += text; }
             }
             add_child(root, "Label", id, "jage-dim", all);
+            if (const Value* feet = v.find("feet")) for (const Value& f : feet->as_array()) {
+                std::snprintf(text, sizeof text, "Foot %s lowest ankle %.2f mm, %sball %.2f mm above floor", f.find("limb")->as_string().c_str(),
+                    f.find("ankle_low_mm")->as_double(), f.find("mapped_ball")->as_bool() ? "" : "estimated ", f.find("ball_low_mm")->as_double());
+                add_child(root, "Label", "", "jage-dim", text);
+            }
         };
         line("avatar-check-before", "before", before_);
         line("avatar-check-after", before_.find("slip_mm") != nullptr ? "after" : "clip", after_);
