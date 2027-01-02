@@ -544,7 +544,7 @@ private:
             b.on_click = [this, &s, pictures](ui::Element&) { view_.thumbnails = pictures; list_reveal_ = true; keep(s); };
         }
         segment_ends(modes);
-        ui::Element& create = add_icon_button(bar, "assets-create", Icon::Plus, "Create an asset or import a model");
+        ui::Element& create = add_icon_button(bar, "assets-create", Icon::Plus, "Create an asset or import files");
         create.on_click = [this](ui::Element&) { create_menu_ = !create_menu_; dirty = true; };
     }
     std::string create_folder_for(std::string_view fallback) const {

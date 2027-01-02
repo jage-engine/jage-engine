@@ -8023,6 +8023,22 @@ JAGE_TEST(shell, a_typed_name_is_left_with_its_window_and_with_its_scene) {
     JAGE_CHECK(hand.frames(2) && shown() == "Other" && hand.name_of(hero) == typed && hand.name_of(other) == "Other");
 }
 
+JAGE_TEST(shell, the_project_plus_names_creation_and_file_import) {
+    ShellFixture f("project-plus");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const auto plus = f.rect("assets-create");
+    p::Event move;
+    move.type = p::EventType::MouseMove;
+    move.x = plus.x + plus.width / 2;
+    move.y = plus.y + plus.height / 2;
+    f.app->handle_event(move);
+    JAGE_CHECK(f.app->frame(0.3f) && f.app->frame(0.3f) && f.app->frame(0.3f));
+    const auto* tooltip = f.doc().root().find("tooltip");
+    JAGE_CHECK(tooltip != nullptr && tooltip->text() == "Create an asset or import files");
+    write_still(f, "project-plus");
+}
+
 JAGE_TEST(shell, select_all_in_add_component_replaces_the_search_only) {
     ShellFixture f("component-search");
     JAGE_CHECK(f.ok);
