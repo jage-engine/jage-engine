@@ -572,6 +572,20 @@ JAGE_TEST(declare, quantisation_hints_reach_the_registry_the_docs_and_the_csharp
     JAGE_CHECK(cs.find("[Jage.Quantized(12, 0, 360)] public float yaw;") != std::string::npos);
 }
 
+struct HeldList { float first = 0; std::vector<float> numbers; };
+JAGE_STRUCT(HeldList, 1) { JAGE_FIELD(first); JAGE_FIELD(numbers); }
+
+JAGE_TEST(declare, a_library_compares_no_layout_that_follows_the_platforms_pointers) {
+    std::string cs;
+    s::docs_csharp(cs);
+    const std::size_t at = cs.find("class SurfaceLayouts");
+    JAGE_CHECK(at != std::string::npos);
+    const std::string compared = at != std::string::npos ? cs.substr(at) : std::string();
+    JAGE_CHECK(cs.find("struct HeldList") != std::string::npos);
+    JAGE_CHECK(compared.find("HeldList") == std::string::npos);
+    JAGE_CHECK(compared.find("FineSteps") != std::string::npos && compared.find("HashContainer") != std::string::npos);
+}
+
 struct FineSteps { double phase = 0; float gain = 0; };
 JAGE_COMPONENT(FineSteps, 1) {
     JAGE_FIELD(phase).replicated().quantize_step(1.0 / 65536);

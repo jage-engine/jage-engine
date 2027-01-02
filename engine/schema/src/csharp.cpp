@@ -597,7 +597,8 @@ static void csharp_types(std::string& out, std::string_view module) {
 static void docs_csharp_layouts(std::string& out) {
     std::string pairs, names;
     for (const Type* t : types()) {
-        if (!t->enum_entries.empty() || t->internal || !written(t->module, {})) continue;
+        // a container of C++ has the size of its platform's pointers, and C# reads no such type's memory
+        if (!t->enum_entries.empty() || t->internal || !t->relocatable || !written(t->module, {})) continue;
         pairs += "            " + hex(t->hash) + ", " + hex(layout_fingerprint(*t)) + ",\n";
         names += (names.empty() ? "" : " ") + std::string(t->name);
     }
