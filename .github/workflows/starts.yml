@@ -1,0 +1,104 @@
+name: starts on Windows without a graphics card
+on:
+  push:
+    branches:
+    - starts-trial
+permissions:
+  contents: read
+concurrency:
+  group: starts-trial
+  cancel-in-progress: true
+env:
+  DRAWING: "^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\\.|^animation\\.crowdgpu$"
+  LEFT_OUT: "^core\\.module_dirs$"
+  TOOLS: "^(tools\\.|framework\\.evidence$)"
+  BY_SYSTEM: "^(core|platform|jobs|trace|ecs|scripting|net|audio|persist)\\."
+  JAGE_TIMING_ASSERT: 0
+  CCACHE_DIR: "${{ github.workspace }}/.ccache"
+  CCACHE_MAXSIZE: 3G
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 350
+    env:
+      SCCACHE_DIR: "${{ github.workspace }}/.ccache"
+      SCCACHE_CACHE_SIZE: 3G
+      SCCACHE_IDLE_TIMEOUT: 0
+      RELEASE_FLAGS: "/O2 /Ob2 /DNDEBUG -gline-tables-only -gcodeview"
+    steps:
+    - name: long paths
+      run: git config --system core.longpaths true
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        ref: "${{ matrix.commit }}"
+    - name: tools
+      shell: bash
+      run: bash .github/windows-tools.sh
+    - name: compiled objects of main
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: "${{ env.CCACHE_DIR }}"
+        key: ccache-${{ runner.os }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.os }}-
+    - name: build
+      shell: cmd
+      run: |
+        call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+        set "PATH=%LLVM%;%PATH%"
+        cmake --version
+        clang-cl --version
+        echo started > "%RUNNER_TEMP%\build-started"
+        sccache --start-server
+        cmake --preset windows-clangcl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT= "-DCMAKE_C_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" || exit /b 1
+        cmake --build --preset windows-clangcl -- -k 0 || exit /b 1
+    - name: starts of a game without a graphics card
+      shell: python
+      timeout-minutes: 200
+      run: |
+        import json, os, subprocess, sys, time, glob
+        case = "startup.an_air_that_changes_every_frame_holds_no_loading_screen_and_shows_at_the_same_frames"
+        t = json.loads(subprocess.run(["ctest", "--preset", "windows-clangcl", "--show-only=json-v1", "-R", r"^player\.startup$"], capture_output=True, text=True).stdout)["tests"][0]
+        env = dict(os.environ)
+        for p in t["properties"]:
+            if p["name"] == "ENVIRONMENT":
+                for kv in p["value"]:
+                    k, v = kv.split("=", 1); env[k] = v
+        cwd = next((p["value"] for p in t["properties"] if p["name"] == "WORKING_DIRECTORY"), None)
+        cmd = list(t["command"]); print("command", [c[-60:] for c in cmd], flush=True); cmd[-1] = case
+        dumps = os.path.join(os.environ["RUNNER_TEMP"], "dumps"); os.makedirs(dumps, exist_ok=True)
+        key = r"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps"
+        subprocess.run(["reg", "add", key, "/v", "DumpFolder", "/t", "REG_EXPAND_SZ", "/d", dumps, "/f"]); subprocess.run(["reg", "add", key, "/v", "DumpType", "/t", "REG_DWORD", "/d", "1", "/f"])
+        cdb = next(iter(glob.glob(r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe")), None); print("cdb", bool(cdb))
+        print("software card", subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Item C:\\Windows\\System32\\d3d10warp.dll).VersionInfo.FileVersionRaw.ToString()"], capture_output=True, text=True).stdout.strip(), flush=True)
+        began, seen, count = time.time(), set(), {"green": 0, "red": 0, "cut": 0}
+        for n in range(1, 41):
+            if time.time() - began > 150 * 60: break
+            s = time.time(); log = os.path.join(os.environ["RUNNER_TEMP"], f"start-{n}.txt")
+            with open(log, "wb") as f:
+                p = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=f, stderr=subprocess.STDOUT)
+                try: rc = p.wait(1800); word = "green" if rc == 0 else "red"
+                except subprocess.TimeoutExpired: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True); rc, word = None, "cut"
+            count[word] += 1; print(f"== start {n}: {word}, exit {rc}, {time.time() - s:.0f} s", flush=True)
+            if word != "green" or n == 1: print("\n".join("   " + l[:260] for l in open(log, errors="replace").read().splitlines()[-30:]), flush=True)
+            for d in sorted(set(glob.glob(dumps + r"\*.dmp")) - seen):
+                seen.add(d); print("dump of", os.path.basename(d), flush=True)
+                if cdb: print("\n".join(subprocess.run([cdb, "-z", d, "-c", ".ecxr;kn 30;lmv m d3d10warp;q"], capture_output=True, text=True, errors="replace").stdout.splitlines()[-70:]), flush=True)
+        print("TOTAL", count, flush=True)
+    name: starts (${{ matrix.form }}, ${{ matrix.turn }})
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        form:
+        - before
+        - after
+        turn:
+        - 1
+        - 2
+        include:
+        - form: before
+          commit: 17e8cc5bace9d5ae4b60ecbf7a0b761fd2e49c17
+        - form: after
+          commit: 7ed51d9441f1c2a2d8b301b5a9a309556ea2cf3d
