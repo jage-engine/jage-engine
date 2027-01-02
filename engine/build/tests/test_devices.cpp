@@ -202,7 +202,7 @@ JAGE_TEST(devices, every_adb_state_reads_with_its_sentence_and_the_api_and_abi_r
     const b::Device* tablet = find(list, "TB311");
     JAGE_CHECK(tablet != nullptr && tablet->usable && tablet->os == "Android API " + std::to_string(a::kMinSdk));
     const std::string project = tmp.child("Arm64");
-    JAGE_CHECK(p::create_directories(project) && p::write_text(p::join(project, "project.json"), R"({"name": "Arm64", "player": {"android_abis": ["arm64-v8a"]}})"));
+    JAGE_CHECK(p::create_directories(project) && p::write_text(p::join(project, "project.json"), R"({"name": "Arm64", "settings": {"player": {"android_abis": ["arm64-v8a"]}}})"));
     list = listed(adb, project, "TB311");
     tablet = find(list, "TB311");
     JAGE_CHECK(tablet != nullptr && !tablet->usable && has(tablet->why, "it runs armeabi-v7a, armeabi, and the project builds arm64-v8a"));
@@ -422,7 +422,7 @@ JAGE_TEST(android_deploy, the_one_connected_device_is_chosen_and_two_are_refused
         JAGE_CHECK(adb.spoken_to() == std::vector<std::string>{"R5CX"});
         // its answer can still refuse the build
         const std::string project = tmp.child("X86");
-        JAGE_CHECK(p::create_directories(project) && p::write_text(p::join(project, "project.json"), R"({"name": "X86", "player": {"android_abis": ["x86_64"]}})"));
+        JAGE_CHECK(p::create_directories(project) && p::write_text(p::join(project, "project.json"), R"({"name": "X86", "settings": {"player": {"android_abis": ["x86_64"]}}})"));
         JAGE_CHECK(!pick(adb, "", project) && has(error, "the device Pixel 8a (R5CX) takes no build: it runs arm64-v8a"));
     }
     {
