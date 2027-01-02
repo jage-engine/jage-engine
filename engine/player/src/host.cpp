@@ -1331,8 +1331,7 @@ struct Host::Impl {
             if (!start_replay_thread()) boot_replay.reset();
         }
         begin_first_start();
-        gpu_frame_requested = options.hardware_test || first_start || options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
-        scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
+        update_gpu_timing_request();
         scripting::bindings::set_frame_gpu_ns(0);
         if (gpu_frame_requested || core::profiler_consumers() != 0) {
             graph->set_frame_timer(true);
@@ -7436,14 +7435,16 @@ struct Host::Impl {
         }
     }
 
+    void update_gpu_timing_request() {
+        gpu_frame_requested = hardware_flight || first_start || options.hardware_test || options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
+        scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
+    }
+
     void end_flight() {
         hardware_flight.reset();
         if (world->alive(hardware_source)) world->destroy(hardware_source);
         hardware_source = {};
-        if (!options.hardware_test) {
-            gpu_frame_requested = options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
-            scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
-        }
+        update_gpu_timing_request();
     }
 
     bool hardware_error(std::string message) {
@@ -7475,8 +7476,7 @@ struct Host::Impl {
             if (!world->alive(hardware_source) || !world->set(hardware_source, client_streaming_source_defaults(project, options.profile)))
                 return hardware_error("Hardware test could not attach the streaming source");
         }
-        gpu_frame_requested = true;
-        scripting::bindings::set_gpu_timing_forced(true);
+        update_gpu_timing_request();
         if (hardware_menu) hardware_menu->visible = false;
         if (quality_tier != hardware_flight->target()) request_change(hardware_flight->target());
         return true;
@@ -7559,8 +7559,7 @@ struct Host::Impl {
         result.set("ended", true);
         scripting::bindings::set_first_start(core::json::write_line(result));
         first_start.reset();
-        gpu_frame_requested = options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
-        scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
+        update_gpu_timing_request();
     }
 
     // Whether nothing was made, loaded or baked for the last frame and the window stood, so its time says what a frame costs on this machine.
@@ -8064,7 +8063,7 @@ struct Host::Impl {
         }
         if (!first_start && first_start_due()) {
             begin_first_start();
-            if (first_start) scripting::bindings::set_gpu_timing_forced(gpu_frame_requested = true);
+            if (first_start) update_gpu_timing_request();
         }
         if (first_start && !suspended && !held_start && !minimized) first_start_frame();
         else frame_state.reset();

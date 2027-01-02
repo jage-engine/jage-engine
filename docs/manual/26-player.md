@@ -542,7 +542,9 @@ and a representative `--size`. A headless or server run has no device. A fixed f
 a tier selection, scripted tier changes, image recording and benchmark recording conflict
 with this mode. For an interactive run press F8 in the standalone player. Choose **Hardware
 test** or press Enter. Escape cancels a menu flight. A completed menu flight applies the
-recommendation in play and shows the result.
+recommendation in play and shows the result. If you start the flight while the first start
+is checking the picture, the automatic check ends. The flight keeps the graphics chip's
+timer on so that each tier includes its GPU times on devices that supply them.
 
 The route runs on wall time. A fixed number of offscreen frames can end before the last
 hold. The menu test waits for a new `hardware-test.json` before it requests shutdown,

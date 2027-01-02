@@ -87,7 +87,7 @@ class HardwareTest(unittest.TestCase):
 
     def fly(self, script, saved):
         # A flight uses wall time: play runs until it has written its report, then a termination request ends it with exit 0.
-        args = [cli, *self.play, "--input", str(script)]
+        args = [cli, *self.play, "--auto-tier", "--input", str(script)]
         if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleCP():
             ctypes.windll.kernel32.AllocConsole()  # CTRL_BREAK reaches only a process group on the caller's console
         # files, not pipes: nobody drains a pipe while the flight runs, and a full one would stop the player
@@ -183,7 +183,8 @@ class HardwareTest(unittest.TestCase):
             self.assertEqual(len(received), before + 1)
             self.assertEqual(received[-1][0], "/unavailable")
 
-    def test_menu(self):
+    def test_menu_during_the_first_start_keeps_gpu_times_for_every_tier(self):
+        self.saved.unlink()  # a fresh start, still in its ten warm-up frames when Enter starts the flight
         saved, = self.home.rglob("hardware-test.json")
         saved.unlink()
         script = self.home / "menu.json"
@@ -193,6 +194,12 @@ class HardwareTest(unittest.TestCase):
         self.assertIn("hardware_test", result)
         self.assertEqual(json.loads(saved.read_text()), result["hardware_test"])
         self.assertEqual([t["tier"] for t in result["hardware_test"]["tiers"]], ["low", "medium"])
+        for tier, direct in zip(result["hardware_test"]["tiers"], self.report()["tiers"]):
+            if sys.platform == "darwin" or direct["gpu"]["frames"]:
+                print("F8 during first start", tier["tier"], tier["gpu"])
+                with self.subTest(tier=tier["tier"]):
+                    self.assertGreater(tier["gpu"]["frames"], 0)
+                    self.assertGreater(tier["gpu"]["p50_ms"], 0)
         self.assertEqual(len(received), before)
 
     def test_invalid(self):
