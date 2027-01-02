@@ -618,29 +618,30 @@ Clip compress(const ClipSource& src, const Compression& settings, const Skeleton
     };
     std::vector<char> emitted(src.bones.size(), 0);
     if (skeleton != nullptr && !src.bones.empty()) {
-        // model space, parent first: each bone's error at its farthest descendant, under its ancestors' kept dequantised keys
+        // All source poses must be ready before a parent can measure its children's motion.
         const std::size_t n = skeleton->size();
-        Pose rest_model;
-        skeleton->to_model(skeleton->rest, rest_model);
-        std::vector<Vec3> tip(n, Vec3{});  // the farthest descendant in the bone's own rest frame
-        std::vector<float> far(n, 0.0f);
-        for (std::size_t i = 0; i < n; ++i)
-            for (int p = skeleton->parents[i]; p >= 0; p = skeleton->parents[static_cast<std::size_t>(p)]) {
-                const float d = length(sub(rest_model[i].t, rest_model[static_cast<std::size_t>(p)].t));
-                if (d > far[static_cast<std::size_t>(p)]) { far[static_cast<std::size_t>(p)] = d; tip[static_cast<std::size_t>(p)] = compose(inverse(rest_model[static_cast<std::size_t>(p)]), Bone{rest_model[i].t, {}, {1, 1, 1}}).t; }
-            }
+        std::vector<std::vector<std::size_t>> children(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const int parent = skeleton->parents[i];
+            if (parent >= 0) children[static_cast<std::size_t>(parent)].push_back(i);
+        }
         std::vector<int> clip_of_bone(n, -1);
         for (std::size_t bi = 0; bi < skeleton_bone.size(); ++bi) if (skeleton_bone[bi] >= 0 && clip_of_bone[static_cast<std::size_t>(skeleton_bone[bi])] < 0) clip_of_bone[static_cast<std::size_t>(skeleton_bone[bi])] = static_cast<int>(bi);
         std::vector<std::vector<Bone>> source(n), kept(n);
         for (std::size_t k = 0; k < n; ++k) {
-            const int p = skeleton->parents[k];
-            const int bi = clip_of_bone[k];
+            const int p = skeleton->parents[k], bi = clip_of_bone[k];
             source[k].resize(frames);
             for (std::uint32_t f = 0; f < frames; ++f) {
                 Bone local = skeleton->rest[k];
                 if (bi >= 0) { const Samples& s = all[static_cast<std::size_t>(bi)]; if (s.has_t) local.t = s.t[f]; if (s.has_r) local.r = s.r[f]; if (s.has_s) local.s = s.s[f]; }
                 source[k][f] = p >= 0 ? compose(source[static_cast<std::size_t>(p)][f], local) : local;
             }
+        }
+        std::vector<std::size_t> descendants;
+        std::vector<Vec3> places;
+        std::vector<float> lever;
+        for (std::size_t k = 0; k < n; ++k) {
+            const int p = skeleton->parents[k], bi = clip_of_bone[k];
             const auto parent_kept = [&](std::uint32_t f) { return p >= 0 ? kept[static_cast<std::size_t>(p)][f] : Bone{}; };
             Track t_track, r_track, s_track;
             bool has_t = false, has_r = false, has_s = false;
@@ -666,14 +667,38 @@ Clip compress(const ClipSource& src, const Compression& settings, const Skeleton
                     has_s = true;
                 }
                 if (s.has_r) {
-                    // the shell and the farthest descendant through the kept parent, this bone's kept translation and its dequantised rotation keys
+                    descendants = children[k];
+                    for (std::size_t i = 0; i < descendants.size(); ++i) {
+                        const auto& next = children[descendants[i]];
+                        descendants.insert(descendants.end(), next.begin(), next.end());
+                    }
+                    places.clear();
+                    lever.assign(frames, 0.0f);
+                    for (std::uint32_t f = 0; f < frames; ++f) {
+                        const Bone back = inverse(source[k][f]);
+                        for (const std::size_t d : descendants) {
+                            const Vec3 delta = sub(source[d][f].t, source[k][f].t);
+                            // Undo the rotation before dividing by a non-uniform scale.
+                            places.push_back(mul(back.s, qrotate(back.r, delta)));
+                            lever[f] = std::max(lever[f], length(delta));
+                        }
+                    }
                     auto kept_t = [&](std::uint32_t f) { return has_t ? vec_track_at(t_track, f) : skeleton->rest[k].t; };
                     auto kept_s = [&](std::uint32_t f) { return has_s ? vec_track_at(s_track, f) : skeleton->rest[k].s; };
                     auto off = [&](std::uint32_t f, const Quat& q) {
                         const Bone b = compose(parent_kept(f), Bone{kept_t(f), q, kept_s(f)});
                         const Quat turn = qmul(qconj(b.r), source[k][f].r);
-                        if (2 * settings.shell * length(Vec3{turn.x, turn.y, turn.z}) > position_error) return true;
-                        return far[k] > 0 && length(sub(compose(b, Bone{tip[k], {}, {1, 1, 1}}).t, compose(source[k][f], Bone{tip[k], {}, {1, 1, 1}}).t)) > position_error;
+                        const float half = length(Vec3{turn.x, turn.y, turn.z});
+                        if (2 * settings.shell * half > position_error) return true;
+                        const Vec3 is = b.s, was = source[k][f].s;
+                        // With unchanged scale the longest lever bounds every displacement.
+                        if (is.x == was.x && is.y == was.y && is.z == was.z && length(sub(b.t, source[k][f].t)) + 2 * half * lever[f] <= position_error) return false;
+                        for (std::size_t d = 0; d < descendants.size(); ++d) {
+                            const Vec3 local = places[f * descendants.size() + d];
+                            const Vec3 joint = add(b.t, qrotate(b.r, mul(b.s, local)));
+                            if (length(sub(joint, source[descendants[d]][f].t)) > position_error) return true;
+                        }
+                        return false;
                     };
                     const Quat first = quant_rot(s.r[0]);
                     std::vector<std::uint32_t> keep = keep_or_constant([&](std::uint32_t a, std::uint32_t e, std::uint32_t m) {

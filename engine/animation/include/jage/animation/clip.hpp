@@ -76,9 +76,9 @@ struct ClipSource {
 [[nodiscard]] bool clip_from_json(const core::json::Value& v, ClipSource& out, std::string& error);
 [[nodiscard]] core::json::Value clip_to_json(const ClipSource& c);
 
-// Error targets of the reduction: model-space distance a bone's tip and its shell may move, translations and scales directly.
+// Error targets of the reduction: model-space distance the joints below a bone and its shell may move, translations and scales directly.
 struct Compression {
-    float position_error = 0.0005f;  // metres at the farthest descendant and on the shell
+    float position_error = 0.0005f;  // metres at every joint below and on the shell
     float shell = 0.05f;             // metres around every bone, so that a turn about any axis counts
     float translation_error = 0.0001f;
     float scale_error = 0.0001f;
@@ -122,7 +122,7 @@ struct Clip {
 [[nodiscard]] Clip compress(const ClipSource& source, const Compression& settings = {}, const Skeleton* skeleton = nullptr);
 [[nodiscard]] std::vector<std::uint8_t> serialize_clip(const Clip& c);
 [[nodiscard]] bool deserialize_clip(std::span<const std::uint8_t> bytes, Clip& out);
-constexpr std::uint32_t kClipEncoderVersion = 10;
+constexpr std::uint32_t kClipEncoderVersion = 11;
 
 // How a clip's tracks land on a skeleton: per clip bone the skeleton bone (-1: none).
 struct ClipBinding { std::vector<int> bones; std::uint64_t skeleton = 0; };

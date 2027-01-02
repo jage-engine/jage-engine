@@ -1220,6 +1220,76 @@ JAGE_TEST(clips, reduction_keeps_a_turn_about_every_axis_of_a_joint) {
     }
 }
 
+// Bug: a turn was measured at the rest pose's farthest joint; about the line to it nothing moved there, while the bent arms moved by millimetres.
+JAGE_TEST(clips, reduction_measures_a_turn_at_the_joints_below_where_the_take_has_them) {
+    an::Skeleton rig;  // arms out to the sides at rest, the hands on the chest's own x axis
+    rig.names = {"root", "chest", "arm.L", "hand.L", "arm.R", "hand.R"};
+    rig.parents = {-1, 0, 1, 2, 1, 4};
+    rig.rest = {an::Bone{}, an::Bone{{0, 1.3f, 0}, {}, {1, 1, 1}}, an::Bone{{0.2f, 0, 0}, {}, {1, 1, 1}}, an::Bone{{0.6f, 0, 0}, {}, {1, 1, 1}}, an::Bone{{-0.2f, 0, 0}, {}, {1, 1, 1}}, an::Bone{{-0.6f, 0, 0}, {}, {1, 1, 1}}};
+    const float quarter = 1.5707964f;
+    const auto posed = [&](std::size_t bone, int k) {
+        const float t = static_cast<float>(k) / 30.0f;
+        if (bone == 1) return an::qaxis_angle({1, 0, 0}, 0.05f * std::sin(3.0f * t) + 0.006f * std::sin(22.0f * t));
+        return an::qaxis_angle({0, 1, 0}, bone == 2 ? -quarter : quarter);
+    };
+    an::ClipSource src;
+    src.duration = 2;
+    src.sample_rate = 30;
+    for (const std::size_t bone : {std::size_t{1}, std::size_t{2}, std::size_t{4}}) {
+        an::BoneCurves b;
+        b.bone = rig.names[bone];
+        b.has_r = true;
+        for (int k = 0; k <= 60; ++k) {
+            const an::Quat q = posed(bone, k);
+            const float v[4] = {q.x, q.y, q.z, q.w};
+            for (int c = 0; c < 4; ++c) b.r[c].keys.push_back(an::CurveKey{static_cast<float>(k) / 30.0f, v[c], 0, 0, false});
+        }
+        src.bones.push_back(b);
+    }
+    const an::Compression settings;
+    const an::Clip clip = an::compress(src, settings, &rig);
+    const an::ClipBinding bind = an::bind_clip(clip, rig);
+    float worst = 0;
+    for (int k = 0; k < 60; ++k) {
+        an::Pose is = rig.rest, was = rig.rest, im, wm;
+        an::sample(clip, bind, static_cast<float>(k) / 30.0f, is);
+        for (const std::size_t bone : {std::size_t{1}, std::size_t{2}, std::size_t{4}}) was[bone].r = posed(bone, k);
+        rig.to_model(is, im);
+        rig.to_model(was, wm);
+        for (std::size_t b = 0; b < rig.size(); ++b) worst = std::max(worst, an::length(an::sub(im[b].t, wm[b].t)));
+    }
+    std::printf("    a joint is at most %.3f mm off with %u of %u keys, %.1f mm asked\n", static_cast<double>(worst) * 1000, clip.kept_keys(), clip.source_keys, static_cast<double>(settings.position_error) * 1000);
+    JAGE_CHECK(worst <= settings.position_error);
+    JAGE_CHECK(clip.kept_keys() < clip.source_keys / 2);
+}
+
+// Bug: the joints below a squashed bone were placed by an inverse that turns after it scales, centimetres off, and every rotation key stayed.
+JAGE_TEST(clips, reduction_drops_keys_under_a_squashed_bone_too) {
+    an::Skeleton rig;
+    rig.names = {"root", "body", "arm", "hand"};
+    rig.parents = {-1, 0, 1, 2};
+    rig.rest = {an::Bone{}, an::Bone{{0, 1, 0}, {}, {1, 1, 1}}, an::Bone{{0.2f, 0.3f, 0}, {}, {1, 1, 1}}, an::Bone{{0.6f, 0, 0.1f}, {}, {1, 1, 1}}};
+    an::ClipSource src;
+    src.duration = 2;
+    src.sample_rate = 30;
+    an::BoneCurves b;
+    b.bone = "body";
+    b.has_r = b.has_s = true;
+    for (int k = 0; k <= 60; ++k) {
+        const float t = static_cast<float>(k) / 30.0f, squash = 0.2f * std::sin(3.0f * t);
+        const an::Quat q = an::qaxis_angle(an::normalize({1, 0.5f, 0.3f}), 0.6f + 0.5f * std::sin(1.5f * t));
+        const float r[4] = {q.x, q.y, q.z, q.w}, s[3] = {1 + squash, 1 - squash, 1 + squash};
+        for (int c = 0; c < 4; ++c) b.r[c].keys.push_back(an::CurveKey{t, r[c], 0, 0, false});
+        for (int c = 0; c < 3; ++c) b.s[c].keys.push_back(an::CurveKey{t, s[c], 0, 0, false});
+    }
+    src.bones.push_back(b);
+    const an::Clip clip = an::compress(src, {}, &rig);
+    std::size_t turns = 0;
+    for (const an::Track& track : clip.tracks) if (track.kind == 1) turns += track.frames.size();
+    std::printf("    %zu of 61 rotation keys kept\n", turns);
+    JAGE_CHECK(turns > 1 && turns < 40);
+}
+
 // Bug: a Blender walk kept a quarter turn on its armature (the exporter's for Y up, the import's for Z up). Both exports of
 // blender_axis_rigs.py sample the same model-space poses, the armature holds no turn, and the pelvis stays at hip height.
 JAGE_TEST(clips, a_blender_walk_exported_y_up_and_z_up_samples_the_same_poses_with_no_root_turn) {
