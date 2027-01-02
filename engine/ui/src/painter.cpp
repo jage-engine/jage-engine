@@ -785,11 +785,11 @@ void Painter::paint_self(const Element& e, DrawList& out, bool clip, float box_o
         if (shown.placeholder) tx = r.x + s.padding[3] + s.border_width[3] + inner_w * align_share(s.text_align, s.direction, b);
         shown.align_shift = tx - (r.x + s.padding[3] + s.border_width[3]);  // the hit test reads the same pens from the same origin
         if (e.text_field()) { tx -= e.box().scroll_x; ty -= e.box().scroll_y; bx -= e.box().scroll_x; by -= e.box().scroll_y; }
-        if (e.type() == "TextField" && e.has_pseudo(Pseudo::Focus) && e.enabled() && e.selection_anchor() != e.caret()) {
+        if (e.selection_anchor() != e.caret() && e.enabled() && ((e.type() == "TextField" && e.has_pseudo(Pseudo::Focus)) || e.has_class("jage-dropdown__filter"))) {
             const int lo = static_cast<int>(e.display_unit(std::min(e.caret(), e.selection_anchor())));
             const int hi = static_cast<int>(e.display_unit(std::max(e.caret(), e.selection_anchor())));
             const Color& edge = s.border_color[0];
-            const Color sel = edge.a > 0 ? Color::rgba(edge.r, edge.g, edge.b, 0.35f) : Color::rgba(s.color.r, s.color.g, s.color.b, 0.25f);
+            const Color sel = e.text_field() && edge.a > 0 ? Color::rgba(edge.r, edge.g, edge.b, 0.35f) : Color::rgba(s.color.r, s.color.g, s.color.b, 0.25f);
             for (std::size_t li = b.line_of(lo); li < b.lines.size(); ++li) {
                 const TextLine& ln = b.lines[li];
                 if (ln.first_unit >= hi) break;

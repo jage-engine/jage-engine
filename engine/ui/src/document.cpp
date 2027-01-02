@@ -2908,12 +2908,17 @@ void Document::cancel_text_entry(Element& field) {
 
 void Document::text_input(std::string_view utf8) {
     if (has_open_dropdown()) {
+        Element& field = *dropdown_.filter_field;
         std::vector<char32_t> in;
         text::utf8_decode(utf8, in);
         bool changed = false;
         for (char32_t c : in) {
             if (c < 0x20 || c == 0x7F) continue;
             if (c == U' ' && dropdown_.filter.empty()) continue;
+            if (!changed && field.caret() != field.selection_anchor()) {
+                dropdown_.filter.clear();
+                dropdown_.chosen = false;
+            }
             text::utf8_append(dropdown_.filter, c);
             changed = true;
         }
@@ -3970,6 +3975,7 @@ void Document::dropdown_apply_filter() {
         }
     }
     if (dropdown_.filter_field != nullptr) {
+        dropdown_.filter_field->set_caret(text_units(dropdown_.filter));
         const bool show_filter = !dropdown_.filter.empty() || dropdown_.choices.size() >= 8;
         if (show_filter) dropdown_.filter_field->remove_inline_property("display");
         else dropdown_.filter_field->set_inline_property("display", "none");
@@ -4015,7 +4021,14 @@ void Document::dropdown_key_down(const KeyEvent& e) {
     if (!has_open_dropdown()) return;
     key_taken_ = true;
     Element* dd = dropdown_.owner;
+    Element& field = *dropdown_.filter_field;
     switch (e.key) {
+        case Key::A:
+            if ((e.ctrl || e.super) && !e.alt && !dropdown_.filter.empty()) {
+                field.set_selection(text_units(dropdown_.filter), 0);
+                field.mark_paint_dirty();
+            }
+            return;
         case Key::Escape:
             (void)trigger_sound(*dd, UiSoundEvent::Cancel);
             dropdown_toggle(*dd, false);
@@ -4072,10 +4085,10 @@ void Document::dropdown_key_down(const KeyEvent& e) {
                 dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
-        case Key::Backspace:
-            if (e.ctrl || e.super) {
+        case Key::Backspace: case Key::Delete:
+            if (field.caret() != field.selection_anchor() || (e.key == Key::Backspace && (e.ctrl || e.super))) {
                 if (!dropdown_.filter.empty()) { dropdown_.filter.clear(); dropdown_apply_filter(); }
-            } else if (!dropdown_.filter.empty()) {
+            } else if (e.key == Key::Backspace && !dropdown_.filter.empty()) {
                 while (!dropdown_.filter.empty() && (static_cast<unsigned char>(dropdown_.filter.back()) & 0xC0) == 0x80) dropdown_.filter.pop_back();
                 if (!dropdown_.filter.empty()) dropdown_.filter.pop_back();
                 dropdown_apply_filter();

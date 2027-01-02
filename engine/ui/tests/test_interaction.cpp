@@ -2100,6 +2100,18 @@ JAGE_TEST(interaction, dropdown_popup_filters_by_typing_and_navigates_with_keybo
     const std::vector<ui::Element*> filtered = visible_items();
     JAGE_CHECK(doc.dropdown_filter() == "light" && filtered.size() == 4);
     JAGE_CHECK(filtered.size() == 4 && filtered[0]->text() == "DirectionalLight" && filtered[1]->text() == "Light");
+    for (const auto erase : {ui::Key::Backspace, ui::Key::Delete}) {
+        (void)doc.key_down({.key = ui::Key::A, .ctrl = true});
+        doc.text_input("café");
+        JAGE_CHECK(doc.dropdown_filter() == "café");
+        (void)doc.key_down({.key = ui::Key::A, .super = true});
+        const auto fields = doc.query(".jage-dropdown__filter");
+        JAGE_CHECK(fields.size() == 1 && fields[0]->caret() == 4 && fields[0]->selection_anchor() == 0);
+        (void)doc.key_down({erase});
+        (void)doc.update();
+        JAGE_CHECK(doc.dropdown_filter().empty() && visible_items().size() == 15 && changes == 0);
+        doc.text_input("light");
+    }
     (void)doc.key_down({ui::Key::Enter});
     (void)doc.update();
     JAGE_CHECK(!doc.has_open_dropdown() && dd.selected_index() == 4 && changes == 1);
