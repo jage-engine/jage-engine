@@ -692,8 +692,8 @@ struct Server::Impl {
         ++stats.stats_queries;
         char text[kMaxDatagram];
         int n = std::snprintf(text, sizeof text,
-                              "{\"clients\":%u,\"max_clients\":%zu,\"packets_received\":%llu,\"dropped\":%llu,\"connects\":%llu,\"denied\":%llu,\"timeouts\":%llu,\"migrations\":%llu,\"connections\":[",
-                              connected, slots.size(), static_cast<unsigned long long>(stats.packets_received), static_cast<unsigned long long>(stats.packets_dropped),
+                              "{\"clients\":%u,\"max_clients\":%u,\"slots\":%zu,\"packets_received\":%llu,\"dropped\":%llu,\"connects\":%llu,\"denied\":%llu,\"timeouts\":%llu,\"migrations\":%llu,\"connections\":[",
+                              connected, config.max_clients, slots.size(), static_cast<unsigned long long>(stats.packets_received), static_cast<unsigned long long>(stats.packets_dropped),
                               static_cast<unsigned long long>(stats.connects), static_cast<unsigned long long>(stats.denied), static_cast<unsigned long long>(stats.timeouts),
                               static_cast<unsigned long long>(stats.migrations));
         bool first = true;

@@ -1,3 +1,4 @@
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -203,4 +204,45 @@ JAGE_TEST(web, a_player_in_a_browser_comes_back_to_a_full_server) {
         check(join(stranger, 2, 13, 46) == ClientState::Disconnected && stranger.client->last_reason() == DisconnectReason::Denied, kind + "a stranger is denied");
         check(join(back, 3, 12, 45) == ClientState::Connected, kind + "the player is back");
     }
+}
+
+// The operator's query names the limit of logins, and beside it the slots, of which a returning player makes one more.
+JAGE_TEST(udp, the_stats_query_names_the_limit_and_the_slots) {
+    const auto unix_now = [] { return static_cast<std::uint64_t>(jage::platform::wall_ns() / 1'000'000'000); };
+    UdpLink at;
+    check(at.open(Address::ipv4(127, 0, 0, 1, 0)), "the server binds");
+    ServerConfig sc;
+    sc.token_keys = {{0, test_key(7)}};
+    sc.public_addresses = {Address::local(1)};
+    sc.max_clients = 1;
+    Server server(std::move(sc));
+    server.add_link(at);
+    struct Player {
+        UdpLink link;
+        std::unique_ptr<Client> client;
+    } lost, back;
+    std::uint64_t id = 1;
+    for (Player* p : {&lost, &back}) {
+        check(p->link.open(Address::ipv4(127, 0, 0, 1, 0)), "a client binds");
+        p->client = std::make_unique<Client>(p->link);
+        check(p->client->connect(ticket(test_key(7), id++, 12, 45, unix_now(), 600), jage::platform::monotonic_ns(), at.local_address()), "a handshake starts");
+        for (const std::int64_t end = jage::platform::monotonic_ns() + jage::test::kNetworkBudgetNs; jage::platform::monotonic_ns() < end && p->client->state() != ClientState::Connected;) {
+            p->client->update(jage::platform::monotonic_ns());
+            server.update(jage::platform::monotonic_ns());
+            jage::platform::sleep_ns(200'000);
+        }
+        check(p->client->state() == ClientState::Connected, "the player is in");
+    }
+    std::atomic<bool> asked{false};
+    jage::test::Thread run([&] {
+        while (!asked) {
+            server.update(jage::platform::monotonic_ns());
+            jage::platform::sleep_ns(200'000);
+        }
+    });
+    std::string json;
+    check(query_server_stats(at.local_address(), test_key(7), 0, json, jage::test::kNetworkBudgetMs), "the server answers");
+    asked = true;
+    run.join();
+    check(json.find("\"clients\":2,\"max_clients\":1,\"slots\":2,") != std::string::npos, "with its limit and its slots: " + json.substr(0, 80));
 }
