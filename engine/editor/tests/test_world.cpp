@@ -693,21 +693,26 @@ JAGE_TEST(world, a_spill_that_cannot_be_written_keeps_the_bytes_and_is_tried_aga
     JAGE_CHECK(pick_at(s, 24, 2, 34).ok && s.run("transform.move", obj({{"z", j::Value(-4.0)}})).ok);
     settle(s);
     JAGE_CHECK(s.run("world.save").ok);
+    // a frame that settles takes more ticks on a busy machine, so the wait between two tries is counted in ticks
+    std::vector<std::uint64_t> tries;
     const auto frames = [&](int count) {
         for (int i = 0; i < count; ++i) {
             s.touch("view");
             look(s, 352.0 + (i & 1));
             settle(s);
+            if (!w->spill_failed.empty() && (tries.empty() || tries.back() != w->spill_failed.begin()->second)) tries.push_back(w->spill_failed.begin()->second);
         }
     };
+    const std::uint64_t from = w->tick;
     frames(40);
-    const std::uint64_t first = w->spill_failures, at = w->spill_failed.empty() ? 0 : w->spill_failed.begin()->second;
-    std::printf("    %llu failed writes in 40 frames, %llu spilled\n", static_cast<unsigned long long>(first), static_cast<unsigned long long>(w->spills));
-    JAGE_CHECK(first == 1 && w->spills == 0 && w->rebaked_bytes() != 0);
+    const std::uint64_t failures = w->spill_failures, at = tries.empty() ? 0 : tries.back();
+    std::printf("    %llu failed writes in 40 frames of %llu ticks, %llu spilled\n", static_cast<unsigned long long>(failures), static_cast<unsigned long long>(w->tick - from), static_cast<unsigned long long>(w->spills));
+    JAGE_CHECK(failures >= 1 && failures <= 1 + (w->tick - from) / 120 && w->spills == 0 && w->rebaked_bytes() != 0);
+    for (std::size_t i = 1; i < tries.size(); ++i) JAGE_CHECK(tries[i] - tries[i - 1] >= 120);
     // the folder can be made again: the next try, 120 ticks after the failure, writes it
     w->spill.dir.clear();
     for (int i = 0; i < 200 && w->spills == 0; ++i) frames(2);
-    JAGE_CHECK(w->spills == 1 && w->spill_failures == 1 && at != 0 && w->tick - at >= 120);
+    JAGE_CHECK(w->spills == 1 && w->spill_failures == failures && at != 0 && w->tick - at >= 120);
     look(s, 32);
     settle(s);
     JAGE_CHECK(resident(s, "000_000") && pick_at(s, 24, 2, 30).ok && selected_stable(s) == f.stables[0]);
