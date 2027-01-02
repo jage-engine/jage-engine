@@ -33,10 +33,15 @@ struct Surfaces {
 Surfaces surfaces_of(const ShapeRecipe& recipe);
 JPH::ObjectLayer body_layer(const ShapeRecipe& recipe);
 
+// The entity whose body holds a collider: the collider entity itself, its nearest ancestor with a RigidBody, or itself as a static.
+ecs::Entity owner_of(ecs::World& world, ecs::Entity collider);
 void follow_origin(ecs::World& world, Table& t);
 void read_settings(ecs::World& world, Table& t);
 // By body entity id; `quiet` reports no unbound material.
 std::map<std::uint64_t, Pending> pending_bodies(ecs::World& world, Table& t, bool quiet);
+// Test hooks (world.cpp): every sync of the world plans every body, as the reference of Standing; how many bodies the last sync planned.
+void plan_every_body(ecs::World& world, bool every);
+std::uint32_t planned_bodies(ecs::World& world);
 // Takes the inputs of `p`; false: a transform physics cannot use. `ask` as in read_source.
 bool plan_body(const OriginFrame& of, ecs::World& world, const Table& t, Pending& p, bool ask, BodyPlan& plan);
 // The recipe's shape or null with the reason; a moving body takes no shear.

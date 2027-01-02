@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -67,6 +68,7 @@
 #include "jage/scene/origin.hpp"
 #include "jage/physics/joints.hpp"
 #include "jage/physics/physics.hpp"
+#include "standing.hpp"
 #include "weld.hpp"
 
 namespace jage::csg {
@@ -333,6 +335,17 @@ struct Table {
     std::unique_ptr<JPH::PhysicsSystem> system;
     std::unique_ptr<Listener> listener;
     std::map<std::uint64_t, BodyEntry> bodies;               // by body entity id: the deterministic order
+    std::vector<std::pair<std::uint64_t, BodyEntry*>> moving;  // the kinematic and dynamic ones of `bodies` in its order, for the step of the sync that listed them
+    Standing standing;                                         // which bodies a sync plans
+    bool plan_every_body = false;
+    std::uint32_t planned = 0;                                 // bodies the last sync planned
+    struct Place {
+        bool active = false;
+        scene::WorldSpace space = scene::WorldSpace::Local;
+        Vec3d ecef{};
+        std::uint64_t moves = 0;
+        friend bool operator==(const Place& a, const Place& b) noexcept { return a.active == b.active && a.space == b.space && a.moves == b.moves && std::memcmp(&a.ecef, &b.ecef, sizeof(Vec3d)) == 0; }
+    } planned_under;                                           // the origin the standing bodies were planned under
     std::unordered_map<std::uint32_t, std::uint64_t> by_index;  // BodyID index to body entity id
     // the BodyID index of each body entity, reserved in entity order at the first sync that sees its colliders and held while they exist: a body whose CSG result arrives in a following sync takes its index, so ids never follow the order results arrive in
     std::map<std::uint64_t, std::uint32_t> slots;
@@ -593,6 +606,9 @@ Geometry geometry_of(std::shared_ptr<const csg::ColliderShapes> collider);
 bool fits(ShapeKind shape, const Geometry& geometry);
 // Sets the collider's geometry or what is missing; `ask` lets the mesh binder bind an unbound mesh.
 void read_source(ecs::World& world, const Table& t, ShapeInput& in, bool ask);
+// How often what a collider names was bound, changed or given up, in the process: a plan made before that is made again.
+std::uint64_t mesh_changes() noexcept;
+std::uint64_t material_changes() noexcept;
 // Meshes and affine-baked leaves of one block, shared across records with identical shape and linear 3x3.
 struct AffineGeometryCache {
     struct Key {

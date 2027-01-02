@@ -1441,6 +1441,7 @@ void restore_bodies(ecs::World& world, const BodyHold& held) {
         s.written_angular = h.written_angular;
         s.world_position = h.world_position;
         s.world_rotation = h.world_rotation;
+        t->standing.touch(h.body);
     }
     update_welds(*t);
 }

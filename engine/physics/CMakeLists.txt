@@ -1,7 +1,7 @@
 # jage::physics - rigid bodies, colliders, forces, contacts, queries, character moves and the pose history on Jolt (manual
 # chapter 35); Jolt is included only by the sources in src/, its types never reach the public header.
 include(JageJolt)
-add_library(jage_physics STATIC src/plane.cpp src/tiles.cpp src/tilesets.cpp src/world.cpp src/physical_animation.cpp src/shapes.cpp src/queries.cpp src/motor.cpp src/follow.cpp src/simulation.cpp src/physics_commands.cpp src/blocks.cpp src/blocks_bench.cpp src/ground.cpp src/abi_physics.cpp src/joints.cpp src/body_queries.cpp src/snapshot.cpp src/weld.cpp src/materials.cpp src/contacts.cpp src/project_loader.cpp)
+add_library(jage_physics STATIC src/plane.cpp src/tiles.cpp src/tilesets.cpp src/world.cpp src/physical_animation.cpp src/shapes.cpp src/queries.cpp src/motor.cpp src/follow.cpp src/simulation.cpp src/physics_commands.cpp src/blocks.cpp src/blocks_bench.cpp src/ground.cpp src/standing.cpp src/abi_physics.cpp src/joints.cpp src/body_queries.cpp src/snapshot.cpp src/weld.cpp src/materials.cpp src/contacts.cpp src/project_loader.cpp)
 add_library(jage::physics ALIAS jage_physics)
 target_include_directories(jage_physics PUBLIC include)
 target_link_libraries(jage_physics PUBLIC jage::core jage::schema jage::ecs jage::sim jage::scene jage::jobs PRIVATE jage::animation jage::platform jage::csg jage::scripting jage::jolt)

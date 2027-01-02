@@ -619,12 +619,15 @@ void decompose(const JPH::Mat44& m, JPH::Vec3& position, JPH::Quat& rotation, JP
     rotation = r.GetQuaternion().Normalized();
 }
 
-// The entity whose body holds a collider: the collider entity itself, its nearest ancestor with a RigidBody, or itself as a static.
+}  // namespace
+
 ecs::Entity owner_of(ecs::World& w, ecs::Entity e) {
     if (w.has<RigidBody>(e)) return e;
     for (ecs::Entity p = ecs::parent_of(w, e); p.valid() && w.alive(p); p = ecs::parent_of(w, p)) if (w.has<RigidBody>(p)) return p;
     return e;
 }
+
+namespace {
 
 bool finite(JPH::Vec3 v) {
     return std::isfinite(v.GetX()) && std::isfinite(v.GetY()) && std::isfinite(v.GetZ());
@@ -837,9 +840,16 @@ void retire(Table& t, const BodyEntry& b) {
     if (b.motion != MotionType::Static && !t.history.empty()) t.retired.emplace(b.shape.GetPtr(), RetiredShape{b.shape, b.recipe});
 }
 
+// The body's leaves are about to go; one another body took over stays.
+void forget_leaves(Table& t, const BodyEntry& b) {
+    for (const Leaf& l : b.leaves)
+        if (const auto at = t.leaf_of.find(l.entity); at != t.leaf_of.end() && at->second == &l) t.leaf_of.erase(at);
+}
+
 void remove_body(Table& t, std::map<std::uint64_t, BodyEntry>::iterator it) {
     JPH::BodyInterface& bi = t.system->GetBodyInterfaceNoLock();
     retire(t, it->second);
+    forget_leaves(t, it->second);
     drop_joints_of(t, it->first);
     emit_exits_of(t, it->second);
     if (it->second.motion == MotionType::Static) { weld_dirty(t, it->second.id); ground_changed(t, it->second.id); }
@@ -965,6 +975,7 @@ void follow_origin(ecs::World& world, Table& t) {
         JAGE_PROFILE_ZONE("physics.origin", "physics");
         const Changing changing(t);
         map_planar(t, *t.origin);
+        t.standing.touch_all();
     }
     follow_places(world, t);
 }
@@ -997,6 +1008,15 @@ bool awaiting_collider(ecs::World& world) {
     return false;
 }
 
+static void add_collider(ecs::World& world, Table& t, Pending& p, ecs::Entity e, bool quiet) {
+    ShapeInput in;
+    in.collider = e;
+    in.c = *world.get_read<Collider>(e);
+    in.material = collider_material(t, e, in.c.material.id, quiet);
+    if (p.body != e && !in_body(world, in, p.body)) p.valid = false;
+    p.inputs.push_back(std::move(in));
+}
+
 std::map<std::uint64_t, Pending> pending_bodies(ecs::World& world, Table& t, bool quiet) {
     std::map<std::uint64_t, Pending> pending;
     ecs::Query q(world, ecs::QueryDesc{{ecs::type_id<Collider>()}, {}, {}, {}, false});
@@ -1008,12 +1028,7 @@ std::map<std::uint64_t, Pending> pending_bodies(ecs::World& world, Table& t, boo
             if (body != e && !world.enabled(body)) continue;
             Pending& p = pending[body.id()];
             p.body = body;
-            ShapeInput in;
-            in.collider = e;
-            in.c = *world.get_read<Collider>(e);
-            in.material = collider_material(t, e, in.c.material.id, quiet);
-            if (body != e && !in_body(world, in, body)) p.valid = false;
-            p.inputs.push_back(std::move(in));
+            add_collider(world, t, p, e, quiet);
         }
     return pending;
 }
@@ -1528,6 +1543,42 @@ void take_local_edit(const OriginFrame& of, ecs::World& world, const Table& t, e
     to.rotation = wp_rotation_from_world(of, to.ecef, of.rot_to_world(q));
 }
 
+// No stamp tells when a CSG result changes: each Csg collider of a standing body is asked for the one its shape is of.
+bool csg_stands(ecs::World& world, const Table& t, const ShapeRecipe& recipe) {
+    for (const ShapeInput& in : recipe.inputs) {
+        if (in.c.shape != ShapeKind::Csg) continue;
+        ShapeInput now;
+        now.collider = in.collider;
+        now.c = in.c;
+        read_source(world, t, now, false);
+        if (now.importing || now.missing != nullptr || now.geometry.id != in.geometry.id) return false;
+    }
+    return true;
+}
+
+// The bodies to plan: the moving ones, those without a body yet and the standing ones something was written for. `gone`: those without a collider now.
+std::map<std::uint64_t, Pending> due_bodies(ecs::World& world, Table& t, const OriginFrame& of, std::vector<std::uint64_t>& gone) {
+    const Table::Place under{of.active, of.space, of.active ? of.origin.ecef : Vec3d{}, t.origin_moves};
+    if (!(under == t.planned_under)) t.standing.touch_all();
+    t.planned_under = under;
+    if (t.standing.look(world, material_changes(), mesh_changes())) {
+        for (const auto& [id, index] : t.slots) if (!t.standing.holds(id)) gone.push_back(id);
+    } else {
+        gone = t.standing.gone();
+    }
+    std::vector<std::uint64_t> changed;
+    for (const std::uint64_t id : t.standing.csg())
+        if (const auto b = t.bodies.find(id); b == t.bodies.end() || !csg_stands(world, t, *b->second.recipe)) changed.push_back(id);
+    for (const std::uint64_t id : changed) t.standing.touch(id);
+    std::map<std::uint64_t, Pending> pending;
+    for (const std::uint64_t id : t.standing.due()) {
+        Pending& p = pending.try_emplace(pending.end(), id)->second;
+        p.body = ecs::Entity::from_id(id);
+        t.standing.each_collider(id, [&](ecs::Entity e) { add_collider(world, t, p, e, false); });
+    }
+    return pending;
+}
+
 void sync_impl(ecs::World& world, Table& t, float dt) {
     JAGE_PROFILE_ZONE("physics.sync", "physics");
     const Changing changing(t);
@@ -1535,23 +1586,33 @@ void sync_impl(ecs::World& world, Table& t, float dt) {
     core::counter("collider-meshes", "physics", static_cast<std::int64_t>(bound_mesh_count()));
     read_settings(world, t);
     bool importing = false;
-    std::map<std::uint64_t, Pending> pending = pending_bodies(world, t, false);
-    std::erase_if(t.shape_failures, [&](const auto& f) { return !pending.contains(f.first); });
-    std::erase_if(t.full_reported, [&](std::uint64_t id) { return !pending.contains(id); });
+    const OriginFrame of(world);
+    std::vector<std::uint64_t> gone;
+    std::map<std::uint64_t, Pending> pending;
+    t.moving.clear();
+    if (t.plan_every_body) {
+        t.standing.forget();
+        pending = pending_bodies(world, t, false);
+        for (const auto& [id, index] : t.slots) if (!pending.contains(id)) gone.push_back(id);
+        t.leaf_of.clear();
+    } else {
+        pending = due_bodies(world, t, of, gone);
+    }
+    t.planned = static_cast<std::uint32_t>(pending.size());
+    core::counter("planned-bodies", "physics", t.planned);
+    const auto has_colliders = [&](std::uint64_t id) { return t.plan_every_body ? pending.contains(id) : t.standing.holds(id); };
+    std::erase_if(t.shape_failures, [&](const auto& f) { return !has_colliders(f.first); });
+    std::erase_if(t.full_reported, [&](std::uint64_t id) { return !has_colliders(id); });
     if (pending.empty() && t.slots.empty()) { t.set_importing_mesh(false); sync_joints(world, t); update_welds(t); return; }
     ensure_system(t);
-    const OriginFrame of(world);
     t.system->SetGravity(of.dir_to_world(t.settings.gravity));
     JPH::BodyInterface& bi = t.system->GetBodyInterfaceNoLock();
     const JPH::BodyLockInterface& locks = t.system->GetBodyLockInterfaceNoLock();
 
-    std::vector<std::uint64_t> gone;
-    for (const auto& [id, index] : t.slots) if (!pending.contains(id)) gone.push_back(id);
     for (const std::uint64_t id : gone) {
         if (const auto b = t.bodies.find(id); b != t.bodies.end()) remove_body(t, b);
         release_slot(t, id);
     }
-    t.leaf_of.clear();
     std::uint32_t added = 0;
     for (auto& [id, p] : pending) {
         // the index is reserved before the shape is tried: a CSG result that arrives in a following sync finds it waiting, whatever order the jobs finish in
@@ -1571,7 +1632,11 @@ void sync_impl(ecs::World& world, Table& t, float dt) {
             if (const auto b = t.bodies.find(id); b != t.bodies.end()) remove_body(t, b);
             continue;
         }
-        if (plan.importing) { importing = true; continue; }
+        if (plan.importing) {
+            importing = true;
+            if (const auto b = t.bodies.find(id); b != t.bodies.end()) forget_leaves(t, b->second);
+            continue;
+        }
         if (plane) flatten(rb);
         const OriginFrame& on = frame_of(of, plane);
         JPH::RVec3 position = plan.position;
@@ -1642,6 +1707,7 @@ void sync_impl(ecs::World& world, Table& t, float dt) {
                 b.shape = std::move(shape);
                 b.recipe = std::move(recipe);
                 b.shape_hash = plan.hash;
+                forget_leaves(t, b);
                 b.leaves = std::move(surfaces.leaves);
                 b.all_triggers = surfaces.all_triggers;
             }
@@ -1729,6 +1795,9 @@ void sync_impl(ecs::World& world, Table& t, float dt) {
         b.seen_origin_moves = t.origin_moves;
         b.seen = true;
         for (const Leaf& l : b.leaves) t.leaf_of[l.entity] = &l;
+        if (motion != MotionType::Static) { t.moving.emplace_back(id, &b); continue; }
+        const auto of_shape = [&b](ShapeKind a, ShapeKind c) { return std::ranges::any_of(b.recipe->inputs, [&](const ShapeInput& in) { return in.c.shape == a || in.c.shape == c; }); };
+        t.standing.settle(id, of_shape(ShapeKind::Mesh, ShapeKind::Convex), of_shape(ShapeKind::Csg, ShapeKind::Csg));
     }
     t.set_importing_mesh(importing);
     sync_joints(world, t);
@@ -1787,7 +1856,8 @@ void apply_forces(Table& t, float dt) {
 void pull_planar(ecs::World& world, Table& t) {
     if (!OriginFrame(world).turned()) return;
     const JPH::BodyLockInterface& locks = t.system->GetBodyLockInterfaceNoLock();
-    for (const auto& [id, b] : t.bodies) {
+    for (const auto& [id, moving] : t.moving) {
+        const BodyEntry& b = *moving;
         if (b.motion != MotionType::Dynamic || !b.recipe->plane_2d) continue;
         const RigidBody* rb = world.get_read<RigidBody>(ecs::Entity::from_id(id));
         const JPH::BodyLockWrite lock(locks, b.id);
@@ -1932,7 +2002,8 @@ void write_back(ecs::World& world, Table& t) {
     JAGE_PROFILE_ZONE("physics.write", "physics");
     const OriginFrame of(world);
     const JPH::BodyLockInterface& locks = t.system->GetBodyLockInterfaceNoLock();
-    for (auto& [id, b] : t.bodies) {
+    for (const auto& [id, moving] : t.moving) {
+        BodyEntry& b = *moving;
         if (b.motion != MotionType::Dynamic) continue;
         const ecs::Entity e = ecs::Entity::from_id(id);
         JPH::BodyLockRead lock(locks, b.id);
@@ -1996,8 +2067,8 @@ void record_history(Table& t, std::uint64_t key, float dt) {
     HistoryRecord rec;
     rec.key = key;
     const JPH::BodyLockInterface& locks = t.system->GetBodyLockInterfaceNoLock();
-    for (const auto& [id, b] : t.bodies) {
-        if (b.motion == MotionType::Static) continue;
+    for (const auto& [id, moving] : t.moving) {
+        const BodyEntry& b = *moving;
         JPH::BodyLockRead lock(locks, b.id);
         if (!lock.Succeeded()) continue;
         const JPH::Body& body = lock.GetBody();
@@ -2131,6 +2202,13 @@ bool save_body_shape_with_children(ecs::World& world, ecs::Entity entity, std::v
 
 void limit_body_ids(ecs::World& world, std::uint32_t limit) { table(world).slot_limit = limit; }
 
+void plan_every_body(ecs::World& world, bool every) { table(world).plan_every_body = every; }
+
+std::uint32_t planned_bodies(ecs::World& world) {
+    const Table* t = find_table(world);
+    return t != nullptr ? t->planned : 0;
+}
+
 void trace_static_contacts(ecs::World& world, std::vector<ContactSeen>* out) { table(world).seen = out; }
 
 std::size_t weld_bodies_capacity(ecs::World& world) {
@@ -2161,9 +2239,14 @@ bool script_may_query(ecs::World& world) {
 void set_shape_data(ecs::World& world, ecs::Entity entity, ShapeData data) {
     Table& t = table(world);
     t.data[entity.id()] = geometry_of(std::move(data));
+    t.standing.touch_collider(entity);
 }
 
-void clear_shape_data(ecs::World& world, ecs::Entity entity) { table(world).data.erase(entity.id()); }
+void clear_shape_data(ecs::World& world, ecs::Entity entity) {
+    Table& t = table(world);
+    t.data.erase(entity.id());
+    t.standing.touch_collider(entity);
+}
 
 void sync(ecs::World& world) { sync_impl(world, table(world), 0); }
 
@@ -2177,6 +2260,7 @@ void pose_bodies(ecs::World& world, std::span<const ecs::Entity> entities) {
         const ecs::Entity body = body_of(world, e);
         const auto it = body.valid() ? t->bodies.find(body.id()) : t->bodies.end();
         if (it == t->bodies.end() || !it->second.seen) continue;
+        t->standing.touch(it->first);
         JPH::RVec3 position;
         JPH::Vec3 scale;
         JPH::Quat rotation;

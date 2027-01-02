@@ -204,6 +204,29 @@ A body is component data; Jolt's bodies are a side table of each `ecs::World`, c
 - A game writes the components and physics follows: a Transform different from what physics wrote is a teleport, a velocity different from what it wrote is set; a kinematic body moves to its new pose over the step (its velocity follows), a moved static body wakes what slept on it. A changed collider rebuilds the shape (by a hash of its fields and its shape data); `sync(world)` applies all of it without a step, so queries see a new collider at once.
 - `body_state` reads mass, world centre of mass, pose, velocities, principal inertia and the sleep state; `velocity_at` the velocity of the body's material at a world point; `body_of` the body that holds a collider; `has_collider` whether a step finds a Collider for a body (test `bodies.a_body_has_a_collider_where_a_step_gives_it_a_shape`).
 
+### Standing colliders
+
+A sync plans the kinematic and dynamic bodies, the bodies that have no shape yet and those standing ones something was written for. A static body that was planned to its end is left alone until a value its plan read changes, so a scene's standing colliders cost a step nothing but a look at the write stamps of their chunks. `detail::Standing` (`src/standing.hpp`, one per world) keeps what that takes:
+
+- The enabled colliders with their bodies and every ancestor of both, as a tree, and for each chunk that holds one of them its stamps and a copy of the columns a plan reads: `Collider`, `RigidBody`, `Body2D`, `Transform`, `AffineTransform`, `WorldPosition`, `Parent` and `csg::CsgBody`.
+- A chunk whose `write_stamp` and `enabled_stamp` (chapter 06) stand is not read. In a written chunk each row is compared with the copy, bytes with bytes, and only a row that differs plans the bodies below it. A `get` that writes nothing new plans nothing.
+- A row that came, went, changed its chunk or its enable bit, or has another `Parent` is taken out of the tree with all below it and put in again, and the bodies it touches are planned. So a collider that moves to another body plans both. Another `World::structure()`, a restored snapshot or another world reads everything anew.
+- What no stamp shows is counted or asked: a mesh or a material bound, changed or released counts up once for the process (a mesh plans the standing bodies with Mesh and Convex colliders, a material all of them), `set_shape_data` and `clear_shape_data` name their collider, a scene origin, its moves and the world space plan every body, and each standing body with a Csg collider is asked every sync whether its result is still the one its shape is of.
+- A body whose shape failed or waits for its source is planned every sync until it has one, as before.
+- A write is seen by the stamp its chunk gets when `get` or a query hands the column out. A pointer, reference or span of a `Transform` or `Collider` that is kept over a step and written afterwards moves no standing collider: fetch it anew in the step that writes. `pose_bodies` and `restore_bodies` name the bodies they move themselves.
+
+Bodies are planned in ascending entity id, as the full walk does, and the body ids, contacts and snapshots are the same bits. A snapshot's capture and restore still read every body. The write-back and the history walk the moving bodies alone. The counter `planned-bodies` says how many the last sync planned.
+
+Costs (test `physics.standing_cost`, Mac mini M5 Pro, 50 moving boxes beside standing colliders of which two thirds are meshes, the rest boxes and some triggers; medians of 60, other builds running beside it):
+
+| Standing colliders | Sync, every body planned | Sync | Step with its sync, every body planned | Step with its sync |
+|---|---|---|---|---|
+| 0 | 22 us | 20 us | 72 us | 66 us |
+| 1 500 | 916 us | 22 us | 932 us | 78 us |
+| 6 000 | 3 770 us | 29 us | 3 737 us | 85 us |
+
+Tests: `physics.standing` (`a_step_plans_no_more_bodies_with_more_standing_ones`: 50 bodies planned a step beside 0, 1 500 and 6 000 standing meshes, boxes and triggers; `a_write_plans_the_collider_it_changed`; `every_change_takes_effect_in_the_same_step_as_with_a_full_walk`: two worlds, one of which plans every body, take 84 changes of everything a plan reads and after each step have the same state hash, the same physics section of a snapshot byte for byte and the same hits and materials under a grid of rays). Costs: `physics.standing_cost`.
+
 ### Layers
 
 Sixteen layers. A collider sits on `layer` and collides with the layers in its `collides_with` mask; a pair collides when each one's mask holds the other's layer. Jolt's object layer carries both (bits 0 to 15 the mask, 16 to 19 the layer, bit 20 moving, bit 21 XY and bit 22 one-way), and two broad-phase layers keep statics apart from moving bodies.
@@ -949,9 +972,9 @@ A floating origin's move (chapter 18, "Positions kept across steps") does not re
 
 ## Static blocks
 
-A streamed world's static placements are not entities on the server: a chunk's static colliders are one static block, one compound body per layer group plus one heightfield body for its terrain, built off the frame thread and added or removed in one batched call each. The bodies are Jolt's alone: the per-step sync (section "Bodies and colliders") reads only `Collider` rows and walks only entity bodies, and so do the write-back, the history and the forces, so a resident block costs no step any work of its own.
+A streamed world's static placements are not entities on the server: a chunk's static colliders are one static block, one compound body per layer group plus one heightfield body for its terrain, built off the frame thread and added or removed in one batched call each. The bodies are Jolt's alone: the per-step sync (section "Standing colliders") reads only `Collider` rows and walks only entity bodies, and so do the write-back, the history and the forces, so a resident block costs no step any work of its own.
 
-Why. Today's sync scans every enabled `Collider` row into a map every step, hashes each body and builds the shapes of new ones one at a time. Measured with `jage physics blocks step --entities` (static boxes and one in five a mesh rock, 300 kinematic capsules walking over them, 120 steps at 30 Hz, thread CPU per `physics::step`):
+Why. An entity costs its rows, its body record and, when it arrives, a shape built inside the step, one at a time. The first sync planned every static collider in every step too, which section "Standing colliders" ended; the table is of that first sync. Measured with `jage physics blocks step --entities` (static boxes and one in five a mesh rock, 300 kinematic capsules walking over them, 120 steps at 30 Hz, thread CPU per `physics::step`):
 
 | Static collider entities | Mac mini (M5 Pro, load 2) | the Linux test server (Xeon E5-2690 v4, container, load 15 to 28) |
 |---|---|---|
@@ -1290,7 +1313,7 @@ if (Physics.TryGetState(world, boat, out var s)) Log.Info($"{s.Position} {s.Line
 
 ## Profiler zones
 
-`physics.step`, `physics.sync`, `physics.simulate`, `physics.events`, `physics.write`, `physics.raycast`, `physics.sweep`, `physics.overlap`, `physics.closest`, `physics.move`, `physics.motor`, `physics.follow`, `physics.rewind`, `physics.block.prepare`, `physics.block.commit`, `physics.block.remove`, `physics.contact_log`, `physics.joints` (the counter `joints` beside it), `physics.weld` (the counter `welded-edges` beside it), and the job `physics.job` for each Jolt job on the job system.
+`physics.step`, `physics.sync` (the counter `planned-bodies` beside it), `physics.simulate`, `physics.events`, `physics.write`, `physics.raycast`, `physics.sweep`, `physics.overlap`, `physics.closest`, `physics.move`, `physics.motor`, `physics.follow`, `physics.rewind`, `physics.block.prepare`, `physics.block.commit`, `physics.block.remove`, `physics.contact_log`, `physics.joints` (the counter `joints` beside it), `physics.weld` (the counter `welded-edges` beside it), and the job `physics.job` for each Jolt job on the job system.
 
 ## Tests
 

@@ -27,6 +27,8 @@ std::map<std::uint64_t, std::uint32_t> g_held_meshes;  // by id: the MeshHolds t
 std::mutex g_binder_mutex;  // one rebinding at a time; held without g_meshes_mutex
 std::function<bool(std::uint64_t)> g_binder;
 std::set<std::uint64_t> g_unbindable;  // misses the binder could not bind, asked once
+std::atomic<std::uint64_t> g_mesh_changes{0};
+void mesh_changed() noexcept { g_mesh_changes.fetch_add(1, std::memory_order_release); }
 
 JPH::RefConst<JPH::Shape> make(JPH::ShapeSettings& s, std::string& error) {
     JPH::ShapeSettings::ShapeResult r = s.Create();
@@ -388,6 +390,7 @@ void MeshRead::pending() {
     ++g_mesh_reads[asset];
     if (auto old = g_meshes.find(asset); old != g_meshes.end()) old->second.refreshing = true;
     g_failed_meshes.erase(asset);
+    mesh_changed();
     ++mesh_waits;
 }
 
@@ -399,9 +402,12 @@ MeshRead::~MeshRead() {
         g_mesh_reads.erase(at);
         if (auto old = g_meshes.find(asset); old != g_meshes.end()) old->second.refreshing = false;
         else if (failed) g_failed_meshes.insert(asset);
+        mesh_changed();
     }
     --mesh_waits;
 }
+
+std::uint64_t mesh_changes() noexcept { return g_mesh_changes.load(std::memory_order_acquire); }
 
 bool reading_mesh(std::uint64_t asset) {
     const std::lock_guard lock(g_meshes_mutex);
@@ -608,6 +614,7 @@ void bind_mesh(std::uint64_t asset_id, std::span<const Vec3> positions, std::spa
     const std::lock_guard<std::mutex> lock(detail::g_meshes_mutex);
     detail::g_failed_meshes.erase(asset_id);
     detail::BoundMesh& m = detail::g_meshes[asset_id];
+    if (m.refreshing || m.geometry.id != id) detail::mesh_changed();
     m.refreshing = false;
     if (owner == MeshOwner::Caller) m.caller = true;
     if (m.geometry.id == id) return;
@@ -625,7 +632,9 @@ std::size_t release_unused_meshes(scene::AssetUsers& users, std::span<ecs::World
     // a world that steps without a scene flow still names its colliders' meshes
     for (ecs::World* w : detail::table_worlds()) if (std::find(counted.begin(), counted.end(), w) == counted.end()) scene::count_asset_users(*w, users);
     const std::lock_guard<std::mutex> lock(detail::g_meshes_mutex);
-    return std::erase_if(detail::g_meshes, [&](const auto& m) { return !m.second.caller && users.unused(m.first) && !detail::g_held_meshes.contains(m.first); });
+    const std::size_t freed = std::erase_if(detail::g_meshes, [&](const auto& m) { return !m.second.caller && users.unused(m.first) && !detail::g_held_meshes.contains(m.first); });
+    if (freed != 0) detail::mesh_changed();
+    return freed;
 }
 
 MeshHold::MeshHold(std::vector<std::uint64_t> ids) : ids_(std::move(ids)) {
@@ -644,6 +653,7 @@ void set_mesh_binder(std::function<bool(std::uint64_t asset_id)> binder) {
     detail::g_unbindable.clear();
     const std::lock_guard meshes(detail::g_meshes_mutex);
     detail::g_failed_meshes.clear();
+    detail::mesh_changed();
 }
 
 bool mesh_bound(std::uint64_t asset_id) {

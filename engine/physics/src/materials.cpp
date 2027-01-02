@@ -25,6 +25,8 @@ struct Registry {
     std::mutex binder_mutex;                   // one binder call at a time; held without `mutex`
     std::function<bool(std::uint64_t)> binder;
     std::set<std::uint64_t> unbindable;        // ids the binder could not bind, asked once
+    std::atomic<std::uint64_t> changes{0};
+    void changed() noexcept { changes.fetch_add(1, std::memory_order_release); }
 };
 // never destroyed: a world released from a static destructor still resolves its colliders
 Registry& registry() {
@@ -55,6 +57,7 @@ void bind_material(std::uint64_t asset_id, const MaterialValues& values) {
     const std::lock_guard lock(r.mutex);
     r.values[asset_id] = values;
     r.migrated.erase(asset_id);
+    r.changed();
 }
 
 void unbind_material(std::uint64_t asset_id) {
@@ -66,6 +69,7 @@ void unbind_material(std::uint64_t asset_id) {
     }
     const std::lock_guard lock(r.binder_mutex);
     r.unbindable.erase(asset_id);
+    r.changed();
 }
 
 void bind_migrated_material(std::uint64_t asset_id, const MaterialValues& values) {
@@ -75,6 +79,7 @@ void bind_migrated_material(std::uint64_t asset_id, const MaterialValues& values
     if (r.values.contains(asset_id) && !r.migrated.contains(asset_id)) return;
     r.values[asset_id] = values;
     r.migrated.insert(asset_id);
+    r.changed();
 }
 
 std::vector<std::uint64_t> migrated_materials() {
@@ -88,6 +93,7 @@ void set_material_binder(std::function<bool(std::uint64_t asset_id)> binder) {
     const std::lock_guard lock(r.binder_mutex);
     r.binder = std::move(binder);
     r.unbindable.clear();
+    r.changed();
 }
 
 bool material_bound(std::uint64_t asset_id) {
@@ -170,6 +176,8 @@ std::string physics_material_json(const MaterialValues& values, std::string_view
 }
 
 namespace detail {
+
+std::uint64_t material_changes() noexcept { return registry().changes.load(std::memory_order_acquire); }
 
 MaterialValues resolve_material(std::uint64_t id, bool& bound) {
     bound = true;

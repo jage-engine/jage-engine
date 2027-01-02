@@ -1489,6 +1489,12 @@ const void* World::get_read(Entity e, TypeId type) const noexcept JAGE_LIFETIMEB
     return c < 0 ? nullptr : l.archetype->cell(l.chunk, c, l.row);
 }
 
+ChunkView World::chunk_of(Entity e) const noexcept {
+    if (!alive(e)) return {};
+    const Location& l = locations_[e.index];
+    return ChunkView{l.archetype, l.chunk, l.archetype->chunk_rows(l.chunk), nullptr, true};
+}
+
 std::uint32_t World::change_version(Entity e, TypeId type) const noexcept {
     if (!alive(e)) return 0;
     const Location& l = locations_[e.index];

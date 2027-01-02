@@ -401,6 +401,8 @@ public:
     void destroy_all();
     // The archetype holding `e`, null when it is not alive.
     [[nodiscard]] const Archetype* archetype_of(Entity e) const noexcept JAGE_LIFETIMEBOUND { return alive(e) ? locations_[e.index].archetype : nullptr; }
+    // The chunk that holds `e`, disabled or not; a view without an archetype when it is not alive.
+    [[nodiscard]] ChunkView chunk_of(Entity e) const noexcept;
     // The entity's chunk still maps the bytes load_baked gave it: nothing in that chunk was written, added or removed since.
     [[nodiscard]] bool unwritten(Entity e) const noexcept;
     // A new entity with the components, shared values and enabled state of `prefab`, values copied; null when it is not alive.
