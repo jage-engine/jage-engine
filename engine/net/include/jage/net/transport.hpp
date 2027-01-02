@@ -164,6 +164,7 @@ public:
     [[nodiscard]] std::uint32_t login_limit() const noexcept;
     [[nodiscard]] Nonce connect_nonce(ClientIndex client) const noexcept;
     [[nodiscard]] bool reserve_handover(std::uint64_t account, std::uint64_t character, bool game);
+    bool release_handover(std::uint64_t account, std::uint64_t character);  // the reserved place is free at once; false when none was kept for them
     [[nodiscard]] bool handover_room(bool game) const noexcept;  // whether one more arrival has a place
     [[nodiscard]] std::uint64_t client_id(ClientIndex client) const noexcept;
     [[nodiscard]] Address client_address(ClientIndex client) const noexcept;

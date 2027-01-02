@@ -991,6 +991,15 @@ bool Server::reserve_handover(std::uint64_t account, std::uint64_t character, bo
     return true;
 }
 
+bool Server::release_handover(std::uint64_t account, std::uint64_t character) {
+    auto& m = *impl_;
+    const auto lock = m.hold();
+    const auto it = m.arrivals.find(character);
+    if (it == m.arrivals.end() || it->second.account != account) return false;
+    m.arrivals.erase(it);
+    return true;
+}
+
 std::uint32_t Server::client_count() const noexcept {
     const auto lock = impl_->hold();
     return impl_->connected;

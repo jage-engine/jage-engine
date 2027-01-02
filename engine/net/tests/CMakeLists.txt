@@ -1,9 +1,9 @@
-add_executable(jage_net_tests test_net.cpp test_channels.cpp test_robust.cpp test_hosts.cpp test_review.cpp test_websocket.cpp test_webtransport.cpp test_quic.cpp test_web_link.cpp test_security.cpp test_quic_limits.cpp test_ciphers.cpp test_load.cpp main.cpp)
+add_executable(jage_net_tests test_net.cpp test_channels.cpp test_robust.cpp test_hosts.cpp test_review.cpp test_websocket.cpp test_webtransport.cpp test_quic.cpp test_web_link.cpp test_security.cpp test_quic_limits.cpp test_ciphers.cpp test_load.cpp test_places.cpp main.cpp)
 # the whole archive: the `net` command and the probe are static registrations nothing references
 target_link_libraries(jage_net_tests PRIVATE jage::test "$<LINK_LIBRARY:WHOLE_ARCHIVE,jage::net>" jage_sodium jage_ngtcp2)
 target_include_directories(jage_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 jage_apply_warnings(jage_net_tests)
-foreach(t crypto handshake lifecycle migration reliable_ordered reliable_unordered unreliable_sequenced fragmentation congestion fuzz profiles udp lan websocket webtransport web cli bench load allocation)
+foreach(t crypto handshake places lifecycle migration reliable_ordered reliable_unordered unreliable_sequenced fragmentation congestion fuzz profiles udp lan websocket webtransport web cli bench load allocation)
     add_test(NAME net.${t} COMMAND jage_net_tests ${t})
 endforeach()
 # TIMEOUT: a loopback wait is the 60 s budget, so a peer that hangs would cost minutes per check (the suites on real sockets)
