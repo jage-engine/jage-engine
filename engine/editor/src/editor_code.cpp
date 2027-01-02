@@ -5,6 +5,7 @@
 #include <atomic>
 #include <limits>
 #include "jage/core/profiler.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/editor/gizmos.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/scripting/managed_call.hpp"
@@ -388,6 +389,7 @@ Value EditorCode::list(const Session& s) const {
         units.emplace_back(Object{{"scope", Value("project")}, {"error", Value(conflict)}, {"path", Value(path)}, {"loaded", Value(active != 0)}, {"loads", Value(loads)}, {"reload_ns", Value(reload_ns)},
                                   {"collected", collected ? Value(*collected) : Value()}});
     }
+    if (core::mcp_call()) for (auto& unit : units) unit.erase("path");
     Object out{{"units", Value(std::move(units))}, {"extensions", Value(entries)}, {"allowed", Value(s.extensions_allowed())}};
     out.emplace_back("required", requirements());
     if (const auto reason = s.extension_build_reason(); !reason.empty()) out.emplace_back("reason", Value(std::string(reason)));

@@ -10,6 +10,7 @@
 
 #include "jage/assets/http.hpp"
 #include "jage/build/export_install.hpp"
+#include "jage/build/editor_packages.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/package_feed.hpp"
 #include "jage/build/exporter.hpp"
@@ -2812,4 +2813,31 @@ JAGE_TEST(feed, an_update_keeps_the_engines_a_short_or_full_commit_or_a_whole_na
     for (const std::string& c : removed) JAGE_CHECK(!p::exists(folder_of(c)));
     stop = true;
     thread.join();
+}
+
+JAGE_TEST(feed, a_named_feed_must_offer_a_single_copy_of_an_editor_version) {
+    Fixture f("editor-feed");
+    if (!f.ok) return;
+    const EnvVar home("JAGE_EXPORT_HOME", p::join(f.dir, "home"));
+    resign_index(f.pub_feed, [](std::string& text) {
+        json::Value index;
+        json::ParseError why;
+        JAGE_CHECK(json::parse(text, index, why));
+        auto& entries = index.find("packages")->as_array();
+        auto second = entries.front();
+        second.set("kind", json::Value("editor"));
+        second.set("editor_version", json::Value("1.0.0"));
+        entries.front() = second;
+        second.set("file", json::Value("second.jageexport"));
+        entries.push_back(second);
+        text = json::write(index);
+    }, dev_seed("public"));
+    std::string error, signing;
+    JAGE_CHECK(b::add_feed_source({}, b::FeedSource{"tools", f.pub_feed, {}, {}}, error));
+    b::EditorPackageChange request;
+    request.feed = "tools";
+    request.name = "crate";
+    request.version = "1.0.0";
+    JAGE_CHECK(!b::install_editor_package(request, signing, error));
+    JAGE_CHECK(error.contains("tools") && error.contains("crate 1.0.0") && error.contains("twice"));
 }

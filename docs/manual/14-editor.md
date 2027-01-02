@@ -394,7 +394,7 @@ The usual question about trusting editor extensions covers both kinds of tools. 
 
 `jage edit extension.required --project .` lists the requirements. A missing version makes a batch open with `edit`, `mcp` or `editor --headless` fail with the list and the install commands. Run each install command without opening the project.
 
-For example, run `jage edit extension.install name=beds version=1.2.0`. Use `jage edit extension.list --project .` to see each unit and tool with scope `editor` or `project`. The same commands are MCP tools. Give MCP write access to the export home with `--allow` for install and removal.
+For example, run `jage edit extension.install name=beds version=1.2.0`. Use `jage edit extension.list --project .` to see each unit and tool with scope `editor` or `project`. The same commands are MCP tools. MCP listings omit local paths. Give MCP write access to the export home with `--allow` for install and removal.
 
 Each package has a separate collectible assembly load context. A project script reload leaves these units running. **Remove** stops that package in the open editor and removes its files for this engine. The command is `extension.remove name=beds`. Other open editors see the change when they reopen. To put the tool back, install its version again.
 

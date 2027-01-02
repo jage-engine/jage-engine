@@ -78,7 +78,7 @@ An editor package carries one C# editor assembly. Give editor packages a feed of
 
 A package named `beds` installs under `<home>/<commit>/extensions/beds/` with the signed manifest and `tools.dll`. The home is the export home, set with `JAGE_EXPORT_HOME`.
 
-Compile the tools in the `editor` folder of a C# project with `jage script build . --editor`. Take the `editor` file from the result. It may reference Jage.Editor, Jage.Runtime and .NET. Pack checks its assembly references. Install and open check them again.
+Compile the tools in the `editor` folder of a C# project with `jage script build . --editor`. Take the `editor` file from the result. It may reference Jage.Editor, Jage.Runtime and .NET. Pack checks assembly names against the reference pack of the engine's .NET SDK. Install and open check them again.
 
 Make a signing key once. Keep the private file in the engine's user data folder under `editor-signing` and back it up privately. Give users the fingerprint through a channel they know belongs to you.
 

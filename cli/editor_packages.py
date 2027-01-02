@@ -96,6 +96,9 @@ with temp_dir("editor-packages") as work:
         invoke("edit", "extension.remove", "name=beds")
     pack.append("key=" + fingerprint)
     archive = Path(json.loads(invoke(*pack))["file"])
+    other = root / "extra.dll"
+    other.write_bytes(Path(assembly).read_bytes().replace(b"System.Runtime\0", b"System.Unknown\0"))
+    invoke(*pack[:4], "assembly=" + str(other), "out=" + str(root / "bad.jageexport"), pack[-1], refusal="references System.Unknown")
     (author / "source" / "GameOnly.cs").write_text("public class GameOnly { }", encoding="utf-8")
     file.write_text(tools + "public class Depends : GameOnly { }", encoding="utf-8")
     invoke("script", "build", author, "--editor")
@@ -192,6 +195,8 @@ with temp_dir("editor-packages") as work:
     answers = [json.loads(row) for row in replies.splitlines() if "id" in json.loads(row)]
     assert len(answers) == len(calls) and all(not row["result"].get("isError") for row in answers), replies[-3000:]
     a, b, c = [json.loads(answers[i]["result"]["content"][0]["text"]) for i in (0, 2, 4)]
+    for listing in (a, b, c):
+        assert str(root / "home") not in str(listing) and all("path" not in unit for unit in listing["units"]), listing
     assert a["units"][0]["unit"] == b["units"][0]["unit"] and "local.add" in str(b), b
     assert not c["units"][0]["loaded"] and c["units"][0]["collected"] and "bed.add" not in str(c["extensions"]), c
     invoke(*build, refusal="beds/1.2.0")

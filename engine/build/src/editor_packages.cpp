@@ -33,8 +33,11 @@ bool check_code(const Bytes& bytes, std::string& error) {
         return false;
     }
     for (const auto& ref : imports.references) {
-        if (ref == "Jage.Editor" || ref == "Jage.Runtime" || ref == "System" || ref.starts_with("System.") ||
-            ref == "netstandard" || ref == "mscorlib" || ref == "Microsoft.CSharp") continue;
+        static constexpr std::string_view allowed[] = {
+            "Jage.Editor", "Jage.Runtime",
+#include "dotnet_references.inc"
+        };
+        if (std::ranges::find(allowed, ref) != std::end(allowed)) continue;
         error = "editor package references " + ref + ". Use only Jage.Editor, Jage.Runtime and .NET. Put game-specific tools in editor/.";
         return false;
     }
@@ -69,7 +72,12 @@ bool fetch(const EditorPackageChange& c, Bytes& bytes, std::string& archive, std
         if (!read_feed_view(home, source, {}, view, why, false, nullptr, true)) { problems += " " + why; continue; }
         for (const auto& index : view.classes) for (const auto& e : index.packages) {
             if (e.kind != kKindEditor || e.platform != c.name || e.editor_version != c.version || e.engine_commit != engine_commit_name()) continue;
-            if (!entry.file.empty()) { error = "more than one source for " + c.name + ". Choose a single feed by name."; return false; }
+            if (!entry.file.empty()) {
+                const auto package = c.name + " " + c.version;
+                error = selected.name == source.name ? "Feed " + source.name + " lists " + package + " twice. Ask its publisher to keep one copy."
+                                                     : "More than one source for " + package + ". Choose a single feed by name.";
+                return false;
+            }
             chosen = index;
             selected = source;
             entry = e;
