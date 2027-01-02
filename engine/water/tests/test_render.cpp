@@ -3388,7 +3388,7 @@ JAGE_TEST(origin_shift, rendered_ocean_and_wake_stay_invariant_across_1km_flat_s
     std::vector<float> px_before, px_after;
     for (int f = 0; f < 3; ++f) JAGE_CHECK(r.render_to_float(w, s, px_before, error));
 
-    // Shift the flat SceneOrigin east (grid-aligned) and rebase the local Transforms (same world camera and zone).
+    // Rebase the local transforms with the flat origin so the world camera and zone stay put.
     const auto shift = [&](float metres) {
         origin->ecef.x += static_cast<double>(metres);
         w.get<Transform>(cam)->position.x -= metres;
@@ -3398,15 +3398,20 @@ JAGE_TEST(origin_shift, rendered_ocean_and_wake_stay_invariant_across_1km_flat_s
         std::printf("  water.render.origin_shift: %.0f m flat shift at 700 km picture diff %.6f\n", static_cast<double>(metres), diff);
         return diff;
     };
-    // 1 km keeps the renderer's own origin, so the camera is 1 km from it: a one-pixel rain streak may round to its neighbour, the sea may not
+    // The camera starts 416 m west of the grid point. A westward shift keeps it in the same local cell.
     s.rain_density = 0;
-    JAGE_CHECK(r.render_to_float(w, s, px_before, error) && shift(1024.0f) < 0.005);
-    // 1 km more moves it to the camera, and the whole picture with its rain is the first one again
+    const float grid = r.render_origin().x;
+    JAGE_CHECK(r.render_to_float(w, s, px_before, error) && shift(-1024.0f) < 0.005);
+    JAGE_CHECK(r.render_origin().x == grid);
+    // Start back at the first grid point. A two-cell shift snaps to the same world texel even for fine streaks.
     s.rain_density = 1;
-    origin->ecef.x -= 1024.0;
-    w.get<Transform>(cam)->position.x += 1024.0f;
-    w.get<Transform>(ze)->position.x += 1024.0f;
-    JAGE_CHECK(r.render_to_float(w, s, px_before, error) && shift(2048.0f) < 0.005);
+    origin->ecef.x += 1024.0;
+    w.get<Transform>(cam)->position.x -= 1024.0f;
+    w.get<Transform>(ze)->position.x -= 1024.0f;
+    JAGE_CHECK(r.render_to_float(w, s, px_before, error));
+    const double world_grid = r.world_origin_double().x;
+    JAGE_CHECK(r.render_origin().x == grid && shift(2048.0f) < 0.005);
+    JAGE_CHECK(r.world_origin_double().x == world_grid);
     wa::detach_renderer(r);
 }
 
