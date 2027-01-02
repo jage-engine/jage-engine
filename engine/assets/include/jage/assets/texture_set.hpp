@@ -9,7 +9,10 @@
 #include "jage/assets/image.hpp"
 #include "jage/assets/texture.hpp"
 #include "jage/assets/texture_names.hpp"
+#include "jage/core/fp_strict.hpp"
 #include "jage/core/json.hpp"
+
+JAGE_FP_STRICT_BEGIN
 
 // A texture set, `*.textureset.json`: the files that belong to one material and what each holds (manual 10, "Texture sets").
 // As an asset the set is a texture, the mask JAGE packs from its maps; the files it names stay as they are.
@@ -79,3 +82,5 @@ void turn_green(Image& image) noexcept;
 [[nodiscard]] std::vector<TextureSet> group_texture_files(std::span<const std::string> paths, std::vector<std::string>& folders, std::vector<std::string>& left);
 
 }  // namespace jage::assets
+
+JAGE_FP_STRICT_END

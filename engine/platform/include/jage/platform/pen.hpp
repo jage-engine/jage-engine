@@ -5,7 +5,10 @@
 #include <string_view>
 #include <vector>
 
+#include "jage/core/fp_strict.hpp"
 #include "jage/platform/window.hpp"
+
+JAGE_FP_STRICT_BEGIN
 
 namespace jage::platform {
 
@@ -57,3 +60,5 @@ struct PenSample { double ms = 0; Event event; };
 [[nodiscard]] bool read_pen_stroke(std::string_view text, std::vector<PenSample>& out, std::string& error);
 
 }  // namespace jage::platform
+
+JAGE_FP_STRICT_END

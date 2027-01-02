@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "jage/core/command.hpp"
+#include "jage/core/saturate.hpp"
 #include "jage/editor/tool_canvas.hpp"
 
 namespace jage::editor {
@@ -27,7 +28,7 @@ double median(std::vector<double>& v) {
 
 // A block of touched tiles in the middle of the map; the tool's pass draws nothing, so the rest is what the canvas itself costs.
 bool measure(r::Device& device, ToolCanvas& canvas, std::uint32_t count, std::uint32_t runs, std::uint32_t& touched, CanvasCost& cost, std::string& error) {
-    const auto side = static_cast<std::uint32_t>(std::ceil(std::sqrt(static_cast<double>(count)))) * ToolCanvas::kTile;
+    const auto side = core::saturate_cast<std::uint32_t>(std::ceil(std::sqrt(static_cast<double>(count)))) * ToolCanvas::kTile;
     const auto from = [&](std::uint32_t whole) { return static_cast<std::int32_t>(whole > side ? (whole - side) / 2 / ToolCanvas::kTile * ToolCanvas::kTile : 0); };
     std::vector<ToolCanvas::Tile> tiles = canvas.tiles({from(canvas.width()), from(canvas.height()), side, side});
     if (tiles.size() > count) tiles.resize(count);
