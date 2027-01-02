@@ -17,7 +17,7 @@
     <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(JageEngineServices)' == 'false'">
-    <Compile Remove="UI.cs;Rendering.cs;Frustums.cs;Particles.cs;ParticleGraph.cs;Audio.cs;VoiceOver.cs;Voxels.cs" />
+    <Compile Remove="UI.cs;WorldLabels.cs;WorldPanels.cs;Rendering.cs;Frustums.cs;Particles.cs;ParticleGraph.cs;Audio.cs;VoiceOver.cs;Voxels.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="$(JageGeneratedDir)/Jage.Components.g.cs" />
