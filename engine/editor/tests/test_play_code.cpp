@@ -2921,14 +2921,16 @@ public sealed class Studio : EditorPanel {
     JAGE_CHECK(app.init(error));
     app.set_size(1280, 900);
     JAGE_CHECK(app.open_project(root, error));
-    const auto built = s.run("script.schemas");
+    s.jage_program = JAGE_CLI_BINARY;
+    auto built = s.run("script.schemas");
+    (void)frames_until_answered(app, s, built);
     if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
     JAGE_CHECK(built.ok && built.value.find("editor"));
     const auto args = obj({{"panel", "studio.model"}});
     const auto read = [&] { return s.run("panel.read", args).value; };
     const auto first = read();
     JAGE_CHECK(j::write(first).contains("panel:studio.model:figure"));
-    JAGE_CHECK(app.layout().dock("studio.model", "viewport", ed::DockEdge::Center));
+    JAGE_CHECK(app.layout().dock("studio.model", "viewport", ed::DockEdge::Right));
     JAGE_CHECK(app.show_panel("studio.model") && app.frame(0.016f));
     auto& doc = *app.main_window().doc;
     const auto* picture = doc.root().find("figure");

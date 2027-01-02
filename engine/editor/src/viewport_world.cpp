@@ -677,7 +677,8 @@ void finish_closed_streams() {
     std::vector<ClosingStream>& v = closing_streams();
     std::vector<std::shared_ptr<const void>> ended;  // told when the impostors' threads are gone too
     while (!v.empty()) {
-        ended.push_back(v.front().ended);
+        const ClosingStream closing = std::move(v.front());  // destroy its stream before its renderer, even when the next entry moves up
+        ended.push_back(closing.ended);
         v.erase(v.begin());
     }
     renderer::ImpostorsBeside::finish_closed();

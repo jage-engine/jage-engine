@@ -786,7 +786,8 @@ After loading, check the mesh bounds before fitting the camera. A failed import 
 
 Each view uses the full renderer on the editor's graphics device. The canvas samples the finished texture
 directly. The profiler measures the work under `editor.view.studio:front`. An invisible Image needs no
-draw. Removing the last Image or closing the project releases the view.
+draw. Removing the last Image or closing the project releases the view. At shutdown the asset stream
+of each view ends before its renderer, including when a headless capture closes several views together.
 
 The test `editor.view_sources` renders a model twice, once as a scene and once in a panel. It compares
 the pixels in a maximised panel so both pictures start at a whole pixel. It covers Lit skin with a diffusion profile and thickness map, strands of a runtime mesh,
