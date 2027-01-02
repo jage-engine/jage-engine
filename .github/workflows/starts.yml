@@ -1,0 +1,86 @@
+name: starts without a graphics card, clouds as a layer
+on:
+  push:
+    branches:
+    - starts-trial-2
+permissions:
+  contents: read
+concurrency:
+  group: starts-trial-2
+  cancel-in-progress: true
+env:
+  DRAWING: "^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\\."
+  LEFT_OUT: "^core\\.module_dirs$"
+  TOOLS: "^(tools\\.|framework\\.evidence$)"
+  BY_SYSTEM: "^(core|platform|jobs|trace|ecs|scripting|net|audio|persist)\\."
+  JAGE_TIMING_ASSERT: 0
+  CCACHE_DIR: "${{ github.workspace }}/.ccache"
+  CCACHE_MAXSIZE: 3G
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 350
+    env:
+      SCCACHE_DIR: "${{ github.workspace }}/.ccache"
+      SCCACHE_CACHE_SIZE: 3G
+      SCCACHE_IDLE_TIMEOUT: 0
+      RELEASE_FLAGS: "/O2 /Ob2 /DNDEBUG -gline-tables-only -gcodeview"
+    steps:
+    - name: long paths
+      run: git config --system core.longpaths true
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        ref: 881c817fe7f9edca6df52183c572584087c6050c
+    - name: tools
+      shell: bash
+      run: bash .github/windows-tools.sh
+    - name: compiled objects of main
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: "${{ env.CCACHE_DIR }}"
+        key: ccache-${{ runner.os }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.os }}-
+    - name: build
+      shell: cmd
+      run: |
+        call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+        set "PATH=%LLVM%;%PATH%"
+        cmake --version
+        clang-cl --version
+        echo started > "%RUNNER_TEMP%\build-started"
+        sccache --start-server
+        cmake --preset windows-clangcl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT= "-DCMAKE_C_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" || exit /b 1
+        cmake --build --preset windows-clangcl -- -k 0 || exit /b 1
+    - name: starts of a game without a graphics card
+      shell: python
+      timeout-minutes: 170
+      run: |
+        import json, os, subprocess, time
+        layout = os.path.abspath(r"build\windows-clangcl\player\testgame"); player = os.path.join(layout, "jage-player.exe")
+        print("player", os.path.exists(player), flush=True); temp = os.environ["RUNNER_TEMP"]
+        env = dict(os.environ, CI="1", JAGE_TESTGAME_HOOK="scene-screen-air")
+        began, count = time.time(), {}
+        for n in range(1, 13):
+            for tier in ("high", "medium", None):
+                if time.time() - began > 150 * 60: break
+                report, log = os.path.join(temp, "report.json"), os.path.join(temp, "start.txt")
+                if os.path.exists(report): os.remove(report)
+                cmd = [player, "--splash", "--frames", "300", "--size", "640x360", "--startup-report", report, "--jobs", "1" if n % 2 else "4", "--screenshot", os.path.join(temp, "one.png"), "--offscreen", "--fixed-hz", "60"]
+                if tier: cmd += ["--tier", tier]
+                s = time.time()
+                with open(log, "wb") as f:
+                    p = subprocess.Popen(cmd, env=env, cwd=layout, stdout=f, stderr=subprocess.STDOUT)
+                    try: rc = p.wait(900)
+                    except subprocess.TimeoutExpired: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True); rc = None
+                text = open(log, errors="replace").read(); took = time.time() - s
+                if rc == 0 and os.path.exists(report): word = "passed"
+                elif rc is None or "graphics device was lost" in text: word = "stood"
+                else: word = "fell"
+                count.setdefault(str(tier), {}).setdefault(word, 0); count[str(tier)][word] += 1
+                print(f"== {n} {tier}: {word}, exit {rc if rc is None else hex(rc & 0xffffffff)}, {took:.0f} s", flush=True)
+                if word != "passed" or n == 1: print("\n".join("   " + l[:240] for l in text.splitlines()[-25:]), flush=True)
+        print("TOTAL", json.dumps(count), flush=True)
+    name: starts at High and Medium
+    continue-on-error: true
