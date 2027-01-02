@@ -5137,7 +5137,7 @@ void VulkanCommandList::retire_commands() {
 void VulkanCommandList::record_transfer() {
     VulkanDevice::UploadBatch batch;
     batch.pool = std::exchange(transfer_pool_, VK_NULL_HANDLE);
-    batch.cb = std::exchange(transfer_cb_, VK_NULL_HANDLE);
+    batch.cb = std::exchange(transfer_cb_, nullptr);
     if (batch.pool != VK_NULL_HANDLE) (void)device_.api_.vkResetCommandPool(device_.device_, batch.pool, 0);
     if (!device_.begin_work(batch, QueueType::Copy)) { transferable_ = false; return; }
     if (g_trace != nullptr) ++g_trace->lists;
