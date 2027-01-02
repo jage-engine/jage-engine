@@ -354,7 +354,9 @@ When a refresh arrives during a load, a worker looks for the latest assemblies a
 
 **When a tool fails.** The Console shows its name and stack once. Click a frame to open the line. The tool is now `faulted`. The editor calls none of its code again, even `Stop`, until the next script reload. Save a correction to load a fresh copy. Use `--no-extensions` to open without the tools.
 
-**Measure a tool.** Open Window > Profiler and choose Extensions. Calls, Time in milliseconds and GC Alloc in bytes count from the last load. Disable releases that tool. Enable starts a fresh instance. The choice stays with your project preferences. An extension must finish its work in the callback. JAGE0026 covers threads, timers, background tasks, async callbacks, file watchers and processes. Subscribe only to events your tool owns. Static events and events of the application domain or assembly load context can keep old code alive.
+**Measure a tool.** Open Window > Profiler and choose Extensions. Calls, Time in milliseconds and GC Alloc in bytes count from the last load. Disable releases that tool. Enable starts a fresh instance. The choice stays with your project preferences.
+
+An extension must finish its work in the callback. JAGE0026 covers threads, timers, background tasks, async callbacks, file watchers and processes. Subscribe only to events your tool owns. Static events and events of the application domain or assembly load context can keep old code alive.
 
 The commands are `extension.list`, `extension.disable name="Level checks"` and `extension.enable name="Level checks"`. Use the same names in MCP and with `jage edit`.
 
