@@ -91,6 +91,30 @@ JAGE_TEST(places, who_comes_back_takes_their_own_place) {
     check(fourth.join(w, 22, 12, 45), "the next time it goes the same way");
 }
 
+// A returning character and its older connection count as one place, in a full server and in one with room, until one of the two ends.
+JAGE_TEST(places, a_returning_character_and_its_older_connection_count_as_one_place) {
+    World w(3);
+    Guest lost(w, 100), back(w, 101), second(w, 102), third(w, 103), fourth(w, 104), fifth(w, 105), sixth(w, 106);
+    const auto ends = [&](std::uint64_t client_id) {
+        w.server->disconnect(static_cast<ClientIndex>(slot_of(*w.server, client_id)), 8);
+        Event e;
+        while (w.server->poll(e)) {}
+    };
+    check(lost.join(w, 1, 12, 45) && back.join(w, 2, 12, 45) && w.server->client_count() == 2, "a player comes back to a server with room");
+    check(second.join(w, 3, 20, 50) && w.server->handover_room(false) && third.join(w, 4, 21, 51), "two more players have the two other places");
+    check(w.server->client_count() == 4 && !w.server->handover_room(false) && !w.server->reserve_handover(22, 52, false), "then the server is full");
+    check(!fourth.join(w, 5, 22, 52) && fourth.denied(), "for the next login as well");
+    ends(1);
+    check(w.server->client_count() == 3 && !w.server->handover_room(false), "the older connection ends, and the place is the player's");
+    ends(3);
+    check(fifth.join(w, 6, 23, 53) && !w.server->handover_room(false), "a place that gets free goes to one login");
+    check(sixth.join(w, 7, 12, 45) && w.server->client_count() == 4, "the player comes back once more");
+    ends(7);
+    check(w.server->client_count() == 3 && !w.server->handover_room(false), "and the newer one ends: the place is still the player's");
+    ends(2);
+    check(w.server->handover_room(false), "both ended, the place is free");
+}
+
 // Of two logins of one player on their way at once, one gets in.
 JAGE_TEST(places, two_logins_of_one_player_at_once_are_one_more) {
     World w(1);

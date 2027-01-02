@@ -155,6 +155,7 @@ struct Server::Impl {
         Where where;
         std::uint64_t client_id = 0;
         std::uint64_t account = 0, character = 0;  // as its token names them
+        bool beside = false;          // it came back: one place counts for it and its character's older connection
         std::uint32_t connection_id = 0;
         Key c2s{}, s2c{};
         Key token_c2s{};               // the handshake key: a repeated response still decrypts under it
@@ -212,6 +213,7 @@ struct Server::Impl {
     OwnedEvent current;
     std::size_t cursor = 0;
     std::uint32_t connected = 0;
+    std::uint32_t beside = 0;  // of them those beside an older connection of their character
     ServerStats stats;
     std::uint64_t denied_seq = random_u64() >> 16;
     std::uint64_t bytes_out = 0, bytes_in = 0;
@@ -444,11 +446,30 @@ struct Server::Impl {
     }
 
     bool has_place(std::span<const std::uint8_t> user) const {
-        if (connected + arrivals.size() < config.max_clients) return true;
+        if (connected >= UINT16_MAX) return false;
+        if (taken() < config.max_clients) return true;
         const TokenClaims c = read_claims(user);
-        if (connected >= UINT16_MAX || c.account == 0 || c.character == 0) return false;
+        if (c.account == 0 || c.character == 0) return false;
         const auto it = arrivals.find(c.character);
         return (it != arrivals.end() && it->second.account == c.account && it->second.expires > now) || comes_back(c);
+    }
+
+    // The places in use: a returning character and its older connection count as one.
+    [[nodiscard]] std::size_t taken() const { return connected - beside + arrivals.size(); }
+
+    // After one of a character's connections came or went: while there are two or more, one of them stands beside another.
+    void count_pair(std::uint64_t account, std::uint64_t character) {
+        if (account == 0 || character == 0) return;
+        Slot *last = nullptr, *marked = nullptr;
+        std::uint32_t n = 0;
+        for (Slot& s : slots) {
+            if (!s.used || s.account != account || s.character != character) continue;
+            ++n;
+            last = &s;
+            if (s.beside) marked = &s;
+        }
+        if (n > 1 && marked == nullptr) last->beside = true, ++beside;
+        if (n == 1 && marked != nullptr) marked->beside = false, --beside;
     }
 
     // A player whose one connection still counts takes their own place. The owner ends the older one; until then no third gets in.
@@ -498,6 +519,7 @@ struct Server::Impl {
         by_connection[s.connection_id] = index;
         links[s.where.link]->joined(s.where.address);
         ++connected;
+        count_pair(s.account, s.character);
         ++stats.connects;
         OwnedEvent e;
         e.kind = Event::Kind::Connected;
@@ -572,6 +594,9 @@ struct Server::Impl {
         ++unread_ends;
         s.session.reset();
         --connected;
+        if (beside == 0) return;
+        if (std::exchange(s.beside, false)) --beside;
+        count_pair(s.account, s.character);
     }
 
     void send_path_challenge(std::uint32_t index, const Where& w) {
@@ -981,7 +1006,7 @@ std::uint32_t Server::login_limit() const noexcept { return impl_->config.max_cl
 
 bool Server::handover_room(bool game) const noexcept {
     const auto lock = impl_->hold();
-    return impl_->connected + impl_->arrivals.size() < (game ? static_cast<std::uint32_t>(UINT16_MAX) : impl_->config.max_clients);
+    return game ? impl_->connected + impl_->arrivals.size() < UINT16_MAX : impl_->taken() < impl_->config.max_clients;
 }
 Nonce Server::connect_nonce(ClientIndex client) const noexcept {
     const auto lock = impl_->hold();
