@@ -427,4 +427,4 @@ JAGE_COMMAND("script", "scripting", "run C++ modules and C# games headless, comp
              &jage::scripting::cmd_script, Runs,
              {.values = "game steps hz workers warmup reload-at gc package platform filter max-frames profile code",
               .paths = "module assembly reload-from project csproj msbuild",
-              .flags = "realtime json tests force server progress list all"});
+              .flags = "realtime json tests force server editor progress list all"});
