@@ -1080,7 +1080,7 @@ bool SceneView::stale() const {
     if (!looks_.empty()) for (const Look& l : looks_) if (l.picture->ended && platform::monotonic_ns() >= l.until_ns) return true;
     if (showing_stream() && brings_new_) return true;
     if (const SceneTools* tools = find_scene_tools(const_cast<Session&>(s_)); tools != nullptr && tools->waiting()) return true;
-    if (tileset_rev_drawn_ != physics::tileset_revision()) return true;
+    if ((!s_.playing() && edit_tile_stats_.pending > 0) || tileset_rev_drawn_ != physics::tileset_revision()) return true;
     if ((showing_stream() && (stream_->terrain_material_changed() || stream_->edits_waiting())) || systems_wait()) return true;
     if (!has_rendered_ || redraw_ || s_.reads_changed_effects() || s_.particle_asset_change_serial() != particle_changes_seen_ || release_due() || shader_wait_.waiting() || mode_held_ || light_comes_ || (drag_drawn_ && !s_.pointer_drag_active()) || drawn_wanted_ || ids_partial_ || converging_ > 0 || greybox_pending_ || loading_ > 0 || documents_due() || levels_ > 0 || impostor_work().loading > 0 || !stencil_known_ || !sprite_dirty_.empty() || sprite_job_ != nullptr || !(key() == rendered_)) return true;
     if (!overlays_shown() || (!live_gizmos_ && gizmo_version_ == s_.version() && !audition_running(s_) && !volatile_gizmos(s_))) return false;
@@ -3162,16 +3162,31 @@ bool SceneView::draw_in_frame(std::string& error) {
         const TilePalette* tp = find_tile_palette(s_);
         const bool dim_others = tp != nullptr && tp->dim_other_layers && tp->active_layer.valid();
         const ecs::Entity active_ent = dim_others ? edit_mirror(s_).entity(tp->active_layer) : ecs::Entity{};
-        ecs::Query rq(*world, ecs::QueryDesc{{ecs::type_id<physics::TileResident2D>()}, {}, {}, {}, false});
-        for (const ecs::ChunkView& ch : rq.chunks()) {
-            const auto res = ch.get_read<physics::TileResident2D>();
-            for (std::uint32_t i = 0; i < ch.count; ++i) {
-                const float alpha = (dim_others && active_ent.valid() && res[i].layer.id != active_ent.id()) ? 0.35f : 1.0f;
-                for (const schema::EntityRef child : ecs::children_of(*world, ch.entities()[i])) {
-                    if (auto* sr = world->get<renderer::SpriteRenderer>(ecs::Entity::from_id(child.id))) sr->color.a = alpha;
+        const std::uint64_t active_id = active_ent.valid() ? active_ent.id() : 0;
+        const std::uint64_t world_struct = edit_mirror(s_).structure();
+        const bool dim_changed = dim_others != edit_tile_dim_applied_ || active_id != edit_tile_dim_active_ ||
+                                 world_struct != edit_tile_dim_world_ || edit_tile_stats_.loaded > 0 ||
+                                 edit_tile_stats_.hash != edit_tile_dim_hash_;
+        if (dim_changed && (dim_others || edit_tile_dim_applied_)) {
+            ecs::Query rq(*world, ecs::QueryDesc{{ecs::type_id<physics::TileResident2D>()}, {}, {}, {}, false});
+            for (const ecs::ChunkView& ch : rq.chunks()) {
+                const auto res = ch.get_read<physics::TileResident2D>();
+                for (std::uint32_t i = 0; i < ch.count; ++i) {
+                    const float alpha = (dim_others && active_id != 0 && res[i].layer.id != active_id) ? 0.35f : 1.0f;
+                    for (const schema::EntityRef child : ecs::children_of(*world, ch.entities()[i])) {
+                        const ecs::Entity ce = ecs::Entity::from_id(child.id);
+                        const auto* sr_r = world->get_read<renderer::SpriteRenderer>(ce);
+                        if (sr_r != nullptr && sr_r->color.a != alpha) world->get<renderer::SpriteRenderer>(ce)->color.a = alpha;
+                    }
                 }
             }
         }
+        edit_tile_dim_applied_ = dim_others;
+        edit_tile_dim_active_ = active_id;
+        edit_tile_dim_world_ = world_struct;
+        edit_tile_dim_hash_ = edit_tile_stats_.hash;
+    } else {
+        edit_tile_stats_.pending = 0;
     }
     renderer_->render(*world, g, scene, rs);
     if (sampled.valid()) {
@@ -3514,7 +3529,7 @@ bool SceneView::render_now(std::string& error, bool settle, bool wait) {
     const std::int64_t until = platform::monotonic_ns() + kAwaitSettleNs;
     // a world that still streams changes its light with every chunk: there one metering is enough
     const auto dark = [this] { return renderer_->stats().exposure_unmetered || (renderer_->stats().exposure_waits && !arriving_); };
-    while (ok && (loading_ > 0 || documents_due() || !stencil_known_ || rendered_.impostors != impostor_work().bound || renderer_->reflection_probes_due() || dark()) && platform::monotonic_ns() < until) ok = frame();
+    while (ok && (loading_ > 0 || documents_due() || !stencil_known_ || rendered_.impostors != impostor_work().bound || renderer_->reflection_probes_due() || dark() || (!s_.playing() && edit_tile_stats_.pending > 0)) && platform::monotonic_ns() < until) ok = frame();
     if (ok && loading_ > 0) s_.log(core::Severity::Warning, "viewport", std::to_string(loading_) + " assets still loading after " + std::to_string(kAwaitSettleNs / 1'000'000'000) + " s: the frame shows them missing");
     return ok;
 }

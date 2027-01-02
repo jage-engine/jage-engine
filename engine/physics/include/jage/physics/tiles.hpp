@@ -169,7 +169,7 @@ struct TileResident2D {
     std::uint64_t signature = 0;
 };
 struct TileStats {
-    std::uint32_t sources = 0, resident = 0, loaded = 0, unloaded = 0;
+    std::uint32_t sources = 0, resident = 0, loaded = 0, unloaded = 0, pending = 0;
     std::uint32_t sprites = 0, boxes = 0, instances = 0;
     std::uint32_t planned = 0, blocks = 0;  // layers whose window or content changed, blocks whose cells were read for it
     std::uint32_t templates = 0;            // prefab templates whose values were read

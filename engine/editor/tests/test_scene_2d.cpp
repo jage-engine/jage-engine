@@ -38,6 +38,7 @@
 #include "jage/test/test.hpp"
 #include "gizmo_batches.hpp"
 #include "scene_2d_overlay.hpp"
+#include "tile_palette.hpp"
 
 namespace a = jage::assets;
 namespace ed = jage::editor;
@@ -247,27 +248,43 @@ JAGE_TEST(scene_2d, large_tile_layer_1024x256_pans_and_zooms_with_no_load_wait) 
     }
     JAGE_CHECK(ground_count > 0 && prefab_pic_count > 0 && resident_bodies == 0);
 
-    // Pan and zoom across all 1,024 x 256 cells on a real FrameThread and demand zero core::LoadWait.
+    // Pan and zoom across all 1,024 x 256 cells (including a full-layer overview pose covering all 1,024 blocks)
+    // with Scene view actually drawn on a real FrameThread; demand bounded per-frame spawns and zero core::LoadWait.
     const std::uint64_t rss_before = p::resident_bytes();
     jage::core::reset_frame_load_waits();
-    double sum_ms = 0.0, max_ms = 0.0;
+    double sum_ms = 0.0, max_ms = 0.0, overview_max_ms = 0.0;
+    std::uint32_t max_loaded_per_frame = 0, total_loaded = 0, overview_first_pending = 0, min_pose_residents = ~0u;
     int steps = 0;
     {
         const jage::core::FrameThread frame_guard("editor.scene_2d");
-        struct Pose { double x, y, ortho; };
+        struct Pose { double x, y, ortho; bool full_layer; };
         const Pose poses[] = {
-            {64.0, 16.0, 16.0},   {180.0, 48.0, 20.0},  {320.0, 96.0, 24.0},  {480.0, 128.0, 32.0},
-            {640.0, 160.0, 24.0}, {800.0, 200.0, 18.0}, {960.0, 224.0, 14.0}, {512.0, 128.0, 64.0},
-            {512.0, 128.0, 12.0}, {24.0, 12.0, 14.0},
+            {64.0, 16.0, 16.0, false},    {180.0, 48.0, 20.0, false},   {320.0, 96.0, 24.0, false},
+            {480.0, 128.0, 32.0, false},  {640.0, 160.0, 24.0, false},  {800.0, 200.0, 18.0, false},
+            {960.0, 224.0, 14.0, false},  {512.0, 128.0, 64.0, false},  {512.0, 128.0, 300.0, true},
+            {512.0, 128.0, 12.0, false},  {24.0, 12.0, 14.0, false},
         };
         for (const Pose& po : poses) {
             JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(po.x)}, {"y", j::Value(po.y)}, {"ortho_size", j::Value(po.ortho)}})).ok);
-            const std::int64_t t0 = p::monotonic_ns();
-            JAGE_CHECK(app.frame(0.016f));
-            const double ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
-            sum_ms += ms;
-            max_ms = std::max(max_ms, ms);
-            ++steps;
+            std::uint32_t pose_max_res = 0;
+            for (int f = 0; f < 4; ++f) {
+                const std::int64_t t0 = p::monotonic_ns();
+                JAGE_CHECK(app.frame(0.016f));
+                JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+                const double ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
+                const ph::TileStats& st = ed::scene_view(s).edit_tile_stats();
+                sum_ms += ms;
+                max_ms = std::max(max_ms, ms);
+                if (po.full_layer) {
+                    overview_max_ms = std::max(overview_max_ms, ms);
+                    if (f == 0) overview_first_pending = st.pending;
+                }
+                max_loaded_per_frame = std::max(max_loaded_per_frame, st.loaded);
+                total_loaded += st.loaded;
+                pose_max_res = std::max(pose_max_res, st.resident);
+                ++steps;
+            }
+            min_pose_residents = std::min(min_pose_residents, pose_max_res);
         }
     }
     const jage::core::FrameLoadWaits waits = jage::core::frame_load_waits();
@@ -275,10 +292,14 @@ JAGE_TEST(scene_2d, large_tile_layer_1024x256_pans_and_zooms_with_no_load_wait) 
     const double mean_ms = steps > 0 ? sum_ms / static_cast<double>(steps) : 0.0;
     const double rss_after_mb = static_cast<double>(rss_after) / (1024.0 * 1024.0);
     const double rss_delta_mb = rss_after > rss_before ? static_cast<double>(rss_after - rss_before) / (1024.0 * 1024.0) : 0.0;
-    std::printf("    1024x256 edit tiles (%d pan/zoom frames): mean=%.2f ms max=%.2f ms rss=%.1f MiB (+%.1f MiB) load_waits=%llu (ground=%zu prefab_pic=%zu)\n",
-                steps, mean_ms, max_ms, rss_after_mb, rss_delta_mb, static_cast<unsigned long long>(waits.count), ground_count, prefab_pic_count);
+    std::printf("    1024x256 edit tiles DRAWN (%d rendered frames, 11 poses incl. full-layer): mean=%.2f ms max=%.2f ms overview_max=%.2f ms max_loaded/frame=%u total_loaded=%u overview_first_pending=%u min_pose_res=%u rss=%.1f MiB (+%.1f MiB) load_waits=%llu\n",
+                steps, mean_ms, max_ms, overview_max_ms, max_loaded_per_frame, total_loaded, overview_first_pending, min_pose_residents, rss_after_mb, rss_delta_mb, static_cast<unsigned long long>(waits.count));
     for (const std::string& cause : waits.causes) std::printf("    LoadWait cause: %s\n", cause.c_str());
     JAGE_CHECK(waits.count == 0);
+    JAGE_CHECK(total_loaded > 0);
+    JAGE_CHECK(max_loaded_per_frame <= 8);
+    JAGE_CHECK(overview_first_pending > 0);
+    JAGE_CHECK(min_pose_residents > 0);
     s.shutdown();
 }
 
@@ -681,5 +702,110 @@ JAGE_TEST(scene_2d, all_2d_component_handles_drag_by_events_cli_and_mcp_with_und
     cli_drag(pt_id, "light2d-range", 3.0f, 0.0f, 5.0f, 0.0f, "\"range\": 5");
     cli_drag(occ_id, "occluder2d-a", 1.0f, -0.5f, 2.0f, -1.5f, "\"a\":");
     cli_drag(cam_id, "camera2d-frame-right", 5.0f, 0.0f, 6.0f, 0.0f, "\"reference_width\": 192");
+    s.shutdown();
+}
+
+// Steady rendered frames leave tile SpriteRenderer column change versions untouched (0 unnecessary writes).
+JAGE_TEST(scene_2d, steady_rendered_frame_does_not_write_tile_sprite_columns) {
+    if (!jage::test::require_native_backend("2D steady tile sprite columns")) return;
+    const jage::test::TempDir dir("editor-2d-steady-cols", false);
+    const std::string root = dir.child("proj");
+    std::string error;
+    JAGE_CHECK(sc::Project::create(root, "SteadyCols", error));
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error));
+    app.set_size(800, 600);
+    app.set_dpi(1.0f);
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("steady")}, {"camera_and_light", j::Value(false)}})).ok);
+    JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    std::string sp_id;
+    JAGE_CHECK(make_sprite_asset(s, root, "sprites/tile.png", 16, 16, 90, 170, 110, 16.0, sp_id));
+    const ed::CommandResult tl = s.run("object.create", obj({{"kind", j::Value("tile-layer")}, {"name", j::Value("Ground")}}));
+    JAGE_CHECK(tl.ok);
+    const std::string tl_id = tl.value.find("created")->as_string();
+    const ed::CommandResult r1 = s.run("object.create", obj({{"kind", j::Value("empty")}, {"name", j::Value("R")}, {"parent", j::Value(tl_id)}}));
+    JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(r1.value.find("created")->as_string())}, {"type", j::Value("TileRule2D")}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(r1.value.find("created")->as_string())}, {"type", j::Value("TileRule2D")}, {"field", j::Value("symbol")}, {"value", j::Value("#")}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(r1.value.find("created")->as_string())}, {"type", j::Value("TileRule2D")}, {"field", j::Value("sprite")}, {"value", j::Value(sp_id)}})).ok);
+    const ed::CommandResult c1 = s.run("object.create", obj({{"kind", j::Value("empty")}, {"name", j::Value("C")}, {"parent", j::Value(tl_id)}}));
+    JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(c1.value.find("created")->as_string())}, {"type", j::Value("TileChunk2D")}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(c1.value.find("created")->as_string())}, {"type", j::Value("TileChunk2D")}, {"field", j::Value("cells")}, {"value", j::Value(chunk_cells_row_band('#', 0, 2))}})).ok);
+
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(8.0)}, {"y", j::Value(4.0)}, {"ortho_size", j::Value(8.0)}})).ok);
+    JAGE_CHECK(ed::scene_view(s).render_now(error));
+
+    jage::ecs::World* world = ed::edit_mirror(s).world();
+    JAGE_CHECK(world != nullptr);
+    auto sprite_versions = [&]() {
+        std::vector<std::uint32_t> vers;
+        jage::ecs::Query q(*world, jage::ecs::QueryDesc{{jage::ecs::type_id<r::SpriteRenderer>()}, {}, {}, {}, false});
+        for (const jage::ecs::ChunkView& ch : q.chunks()) vers.push_back(ch.change_version(jage::ecs::type_id<r::SpriteRenderer>()));
+        return vers;
+    };
+    const auto before = sprite_versions();
+    JAGE_CHECK(!before.empty());
+
+    // Advance world tick and render two steady frames (camera pan inside same block): SpriteRenderer column versions must not move.
+    world->advance_tick();
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(8.5)}, {"y", j::Value(4.0)}, {"ortho_size", j::Value(8.0)}})).ok);
+    JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+    world->advance_tick();
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(9.0)}, {"y", j::Value(4.0)}, {"ortho_size", j::Value(8.0)}})).ok);
+    JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+    const auto after = sprite_versions();
+    JAGE_CHECK(before == after);
+    s.shutdown();
+}
+
+// 2D overlay caches entity lists per document revision: second paint scans 0 entities in both 3D and 2D scenes.
+JAGE_TEST(scene_2d, scene_2d_overlay_caches_entities_and_walks_zero_in_3d_scene) {
+    const jage::test::TempDir dir("editor-2d-overlay-cache", false);
+    const std::string root = dir.child("proj");
+    std::string error;
+    JAGE_CHECK(sc::Project::create(root, "OverlayCache", error));
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root, error));
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("plain3d")}, {"camera_and_light", j::Value(false)}})).ok);
+    std::vector<sc::Command> batch;
+    for (int i = 0; i < 200; ++i) batch.push_back(sc::cmd_create("Cube_" + std::to_string(i), {}));
+    JAGE_CHECK(s.apply(sc::cmd_batch(std::move(batch))).ok);
+
+    // 3D mode (mode_2d == false): first collect populates empty cache, subsequent calls scan 0 entities and emit 0 2D primitives.
+    const jage::ui::Rect vrect{0.0f, 0.0f, 800.0f, 600.0f};
+    const auto count_2d_prims = [&]() {
+        const ed::GizmoBatches& gb = ed::collect_gizmos(s, vrect.width, vrect.height);
+        std::size_t n = 0;
+        for (const ed::GizmoBatch* b : gb.drawn) {
+            for (const ed::GizmoPrimitive& p : b->primitives) {
+                const std::string_view ty = b->instances[p.row].type;
+                if (ty == "Light2D" || ty == "Occluder2D" || ty == "Camera2D" || ty == "Collider" || ty == "CharacterMotor") ++n;
+            }
+        }
+        return n;
+    };
+    JAGE_CHECK(count_2d_prims() == 0);
+    JAGE_CHECK(ed::scene_2d_overlay_last_scanned_entities(s) == 200);
+    JAGE_CHECK(count_2d_prims() == 0);
+    JAGE_CHECK(ed::scene_2d_overlay_last_scanned_entities(s) == 0);
+    jage::ui::DrawList dl2;
+    ed::paint_scene_2d_overlay(s, dl2, vrect);
+    JAGE_CHECK(dl2.draw_count() == 0);
+
+    // 2D mode with 2D components: first collect scans once, second scans 0 and keeps identical draw output.
+    JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    JAGE_CHECK(s.run("object.create", obj({{"kind", j::Value("point-light-2d")}, {"name", j::Value("L")}})).ok);
+    JAGE_CHECK(s.run("object.create", obj({{"kind", j::Value("shadow-outline")}, {"name", j::Value("O")}})).ok);
+    JAGE_CHECK(s.run("object.create", obj({{"kind", j::Value("camera-2d")}, {"name", j::Value("C")}})).ok);
+    jage::ui::DrawList dl3, dl4;
+    std::vector<ed::PlacedLabel> l3, l4;
+    ed::paint_gizmo_batches(s, dl3, vrect, false, l3);
+    JAGE_CHECK(ed::scene_2d_overlay_last_scanned_entities(s) > 0 && dl3.draw_count() > 0);
+    ed::paint_gizmo_batches(s, dl4, vrect, false, l4);
+    JAGE_CHECK(ed::scene_2d_overlay_last_scanned_entities(s) == 0 && dl4.draw_count() == dl3.draw_count());
     s.shutdown();
 }

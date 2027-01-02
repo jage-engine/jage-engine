@@ -82,6 +82,7 @@ std::optional<FieldHandle> field_handle_at(Session& s, float width, float height
 void finish_field_drag(Session& s);
 void record_helpers(GizmoRecorder& record, bool& follows_camera);
 void record_scene_2d_overlays(GizmoRecorder& record);
+void reset_scene_2d_overlay_scan_count(Session& s) noexcept;
 void record_brushes(GizmoRecorder& record);
 void record_tile_preview(GizmoRecorder& record);
 void record_components(GizmoRecorder& record, bool wires, const Camera& camera);

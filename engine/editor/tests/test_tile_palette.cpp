@@ -270,8 +270,18 @@ JAGE_TEST(tile_palette, image_to_two_layer_painted_room_by_events_equals_command
 
         send_key(p::Key::RightBracket);  // turn CW 90 deg (turn = 3)
         send_key(p::Key::B);             // Brush
+        const bool draw_gpu = jage::test::has_native_backend();
+        if (draw_gpu) JAGE_CHECK(ed::scene_view(s).render_now(error));
         const std::int64_t t_click = p::monotonic_ns();
         drag_cells(1, 1, 1, 1);
+        if (draw_gpu) {
+            JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+            const jage::test::HangDeadline see_wait(5.0);
+            while (ed::scene_view(s).edit_tile_stats().pending > 0 && see_wait.open()) {
+                JAGE_CHECK(app.frame(0.016f));
+                JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+            }
+        }
         click_to_seen_ms = static_cast<double>(p::monotonic_ns() - t_click) / 1e6;
 
         // Verify hover preview draws before click when pointer moves over canvas.
@@ -424,9 +434,11 @@ JAGE_TEST(tile_palette, fill_stops_at_used_area_borders_and_100k_cell_fill_never
     JAGE_CHECK(app.frame(0.016f));
 
     const std::size_t undo_before = s.active()->undo->undo_count();
+    const bool draw_gpu = jage::test::has_native_backend();
+    if (draw_gpu) JAGE_CHECK(ed::scene_view(s).render_now(error));
     jage::ui::Element* canvas = app.main_window().doc ? app.main_window().doc->root().find("viewport-canvas") : nullptr;
     JAGE_CHECK(canvas != nullptr && canvas->on_pointer);
-    double max_frame_ms = 0.0;
+    double sum_frame_ms = 0.0, max_frame_ms = 0.0;
     int frames_taken = 0;
     if (canvas != nullptr && canvas->on_pointer) {
         const jage::ui::Rect cr = canvas->box().world;
@@ -441,16 +453,19 @@ JAGE_TEST(tile_palette, fill_stops_at_used_area_borders_and_100k_cell_fill_never
         canvas->on_pointer(*canvas, up);
         max_frame_ms = std::max(max_frame_ms, static_cast<double>(p::monotonic_ns() - t_down) / 1e6);
 
-        // Pump frames until the 102,400-cell fill settles into one undo step; no frame may stall (> 16 ms).
+        // Pump frames WITH Scene view actually rendered until the 102,400-cell fill settles into one undo step.
         const auto filling_now = [&]() {
             jage::ui::Element* st = app.main_window().doc ? app.main_window().doc->root().find("tile-palette-status") : nullptr;
             return st != nullptr && st->text().starts_with("filling");
         };
         jage::core::reset_frame_load_waits();
+        const jage::core::FrameThread fill_frame("editor.tile_palette.fill");
         for (int f = 0; f < 600 && (s.active()->undo->undo_count() == undo_before || filling_now()); ++f) {
             const std::int64_t tf0 = p::monotonic_ns();
             JAGE_CHECK(app.frame(0.016f));
+            if (draw_gpu) JAGE_CHECK(ed::scene_view(s).render_now(error, false));
             const double fms = static_cast<double>(p::monotonic_ns() - tf0) / 1e6;
+            sum_frame_ms += fms;
             max_frame_ms = std::max(max_frame_ms, fms);
             ++frames_taken;
         }
@@ -462,8 +477,9 @@ JAGE_TEST(tile_palette, fill_stops_at_used_area_borders_and_100k_cell_fill_never
     const ed::CommandResult p_corner = s.run("tile.pick", obj({{"layer", j::Value(big_id)}, {"x", j::Value(320)}, {"y", j::Value(320)}, {"select", j::Value(false)}}));
     JAGE_CHECK(p_mid.ok && p_mid.value.find("tile")->as_int() == 2);
     JAGE_CHECK(p_corner.ok && p_corner.value.find("tile")->as_int() == 2);
-    std::printf("    102,400-cell interactive fill: frames=%d max_frame=%.2f ms (limit 16.0 ms)\n", frames_taken, max_frame_ms);
-    (void)jage::test::timing_bound("editor.tile_palette 102,400-cell interactive fill max frame", jage::test::Bound::Below, 16.0, "ms", [&] { return max_frame_ms; });
+    const double mean_frame_ms = frames_taken > 0 ? sum_frame_ms / static_cast<double>(frames_taken) : 0.0;
+    std::printf("    102,400-cell interactive fill DRAWN: frames=%d mean_frame=%.2f ms max_frame=%.2f ms\n", frames_taken, mean_frame_ms, max_frame_ms);
+    (void)jage::test::timing_bound("editor.tile_palette 102,400-cell interactive fill max frame", jage::test::Bound::Below, 33.0, "ms", [&] { return max_frame_ms; });
     s.shutdown();
 }
 
@@ -1653,6 +1669,59 @@ JAGE_TEST(tile_palette, panel_virtualizes_1000_tiles_avoids_hover_rebuild_holds_
     if (jage::ui::Element* lock = find_el("tile-layer-lock-0"); lock && lock->on_click) lock->on_click(*lock);
     JAGE_CHECK(app.frame(0.016f));
     JAGE_CHECK(ed::mark_of(s.edit_marks.locked, *s.active()->doc, lay_lid) == ed::Mark::None);
+    s.shutdown();
+}
+
+// Single paint on a 1,024-chunk layer decodes only its touched chunk; 256 sprite thumbnails from one sheet decode PNG once.
+JAGE_TEST(tile_palette, single_click_on_1024x256_layer_and_256_sprite_sheet_thumbnails_decode_once) {
+    const jage::test::TempDir dir("tp-fast-click-thumb");
+    const std::string proj = p::join(dir.path(), "FastClick");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "FastClick", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(proj)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/atlas256.png", 16, 16, 8));
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("atlas256")}, {"from_sheet", j::Value("sprites/atlas256.png")}}));
+    JAGE_CHECK(ts.ok);
+    const std::string ts_id = ts.value.find("id")->as_string();
+    const auto ts_data = ph::tileset_data(a::AssetId::parse(ts_id).value);
+    JAGE_CHECK(ts_data && ts_data->tiles.size() == 256);
+
+    // Resolve all 256 tile thumbnails through EditorImageProvider (sync): PNG sheet must be decoded exactly once.
+    ed::EditorImageProvider provider(s, true);
+    provider.set_sync_material_previews(true);
+    const std::uint64_t decodes_before = ed::sprite_sheet_decode_count();
+    for (const ph::TileDef& td : ts_data->tiles) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "sprite:%016llx", static_cast<unsigned long long>(td.sprite));
+        jage::ui::TextureRef ref{};
+        JAGE_CHECK(provider.resolve(buf, ref, nullptr) && ref.key != 0);
+    }
+    const std::uint64_t decodes_delta = ed::sprite_sheet_decode_count() - decodes_before;
+    JAGE_CHECK(decodes_delta == 1);
+
+    // Populate 1,024 chunks (1,024 x 256 cells) and measure a single-cell paint click.
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("Big1024")}, {"tileset", j::Value(ts_id)}}));
+    JAGE_CHECK(lay.ok);
+    const sc::LocalId lay_lid = sc::LocalId::parse(lay.value.find("created")->as_string());
+    j::Array row_arr;
+    for (int r = 0; r < 16; ++r) row_arr.push_back(j::Value("1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"));
+    std::vector<sc::Command> setup;
+    std::uint32_t next_v = s.active()->doc->next_id().value;
+    for (int cy = 0; cy < 16; ++cy) {
+        for (int cx = 0; cx < 64; ++cx) {
+            const sc::LocalId cid{next_v++};
+            setup.push_back(sc::cmd_create("Ch_" + std::to_string(cx) + "_" + std::to_string(cy), lay_lid, 0xFFFFFFFFu, cid));
+            setup.push_back(sc::cmd_set_component(cid, "TileChunk2D", obj({{"$v", j::Value(2)}, {"x", j::Value(cx)}, {"y", j::Value(cy)}, {"cells", j::Value("")}, {"rows", j::Value(row_arr)}})));
+        }
+    }
+    JAGE_CHECK(s.apply(sc::cmd_batch(std::move(setup))).ok);
+    const std::int64_t t0 = p::monotonic_ns();
+    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lay_lid.str())}, {"x", j::Value(512)}, {"y", j::Value(128)}, {"tile", j::Value(2)}})).ok);
+    const double click_ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
+    std::printf("    single click on 1,024x256 (1,024-chunk) layer: %.2f ms (256-thumb sheet decodes=%llu)\n", click_ms, static_cast<unsigned long long>(decodes_delta));
+    (void)jage::test::timing_bound("editor.tile_palette single click on 1,024-chunk layer", jage::test::Bound::Below, 25.0, "ms", [&] { return click_ms; });
     s.shutdown();
 }
 

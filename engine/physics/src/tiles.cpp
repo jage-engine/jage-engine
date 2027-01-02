@@ -9,6 +9,8 @@
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -21,7 +23,9 @@
 #include "jage/core/saturate.hpp"
 #include "jage/core/probes.hpp"
 #include "jage/ecs/hierarchy.hpp"
+#include "jage/jobs/jobs.hpp"
 #include "jage/physics/plane.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/scene/ecs_bridge.hpp"
 #include "jage/scene/origin.hpp"
@@ -165,7 +169,9 @@ struct Layer {
     bool bare = false;                   // nobody draws its world: no sprites
     bool has_view_box = false;           // rows were planned for view_box (Edit Mode)
     std::array<int, 4> view_box{0, 0, -1, -1};  // min_x, min_y, max_x, max_y chunk coords
+    std::vector<Coord> want_view_coords; // visible non-empty pages sorted nearest to view center first
     std::shared_ptr<const TileSetData> tileset_doc;
+    std::shared_ptr<const Layer> snapshot;  // immutable copy shared by background view planning jobs
     Rules rules;
     std::vector<Page> pages;             // in coordinate order, each coordinate once
     std::map<std::uint64_t, Copy> copies;  // of the templates its rules name
@@ -549,32 +555,6 @@ void plan_block(const Layer& layer, Row& row, Plan& plan, bool visual_only = fal
     row.signature = hash;
 }
 
-// The rows inside the layer's view box (Edit Mode); existing pages only, sorted by construction.
-void plan_view_rows(std::uint64_t id, Layer& layer, std::map<Key, Plan>& plans, TileStats& stats) {
-    JAGE_PROFILE_ZONE("tiles.plan_view", "physics");
-    ++stats.planned;
-    const bool same_content = !std::exchange(layer.reread, false);
-    const auto [bx0, by0, bx1, by1] = layer.view_box;
-    std::vector<Row> rows;
-    if (bx0 <= bx1 && by0 <= by1) {
-        for (const Page& p : layer.pages) {
-            const Coord at = p.at;
-            if (at.first < bx0 || at.first > bx1 || at.second < by0 || at.second > by1) continue;
-            Row* old = layer.find(at);
-            if (old != nullptr && same_content) { rows.push_back(std::move(*old)); continue; }
-            if (p.empty()) continue;
-            const std::uint64_t inputs = block_inputs(layer, at);
-            if (old != nullptr && old->inputs == inputs) { rows.push_back(std::move(*old)); continue; }
-            Row& row = rows.emplace_back();
-            row.at = at;
-            row.inputs = inputs;
-            plan_block(layer, row, plans[{id, at.first, at.second}], true);
-            ++stats.blocks;
-        }
-    }
-    layer.rows = std::move(rows);
-}
-
 // The rows around the layer's blocks; one that was there and reads the same is taken over, only the others are planned.
 void plan_rows(std::uint64_t id, Layer& layer, std::map<Key, Plan>& plans, TileStats& stats) {
     JAGE_PROFILE_ZONE("tiles.plan", "physics");
@@ -759,6 +739,32 @@ struct TileStreamer::State {
     std::map<std::uint64_t, Layer> layers;
     std::vector<Focus> focuses;
     Stand stand;
+    struct ReadyViewPlan {
+        Key key;
+        std::uint64_t inputs = 0;
+        Row row;
+        Plan plan;
+    };
+    struct AsyncView {
+        std::mutex mutex;
+        std::atomic<bool> stop{false};
+        std::atomic<int> in_flight{0};
+        std::vector<ReadyViewPlan> ready;
+    };
+    std::shared_ptr<AsyncView> async_view = std::make_shared<AsyncView>();
+    std::map<Key, ReadyViewPlan> ready_plans;
+    std::set<Key> queued_plans;
+
+    ~State() {
+        if (async_view) async_view->stop.store(true, std::memory_order_release);
+    }
+
+    void reset_async_view() {
+        if (async_view) async_view->stop.store(true, std::memory_order_release);
+        async_view = std::make_shared<AsyncView>();
+        ready_plans.clear();
+        queued_plans.clear();
+    }
     Frame frame;
     std::uint64_t structure = 0, pass = 0;
     bool framed = false, fresh = true;  // fresh: the residents in the world are not known yet
@@ -848,15 +854,24 @@ struct TileStreamer::State {
         return std::erase_if(layers, [&](const auto& row) { return row.second.pass != pass; }) != 0 || changed;
     }
 
-    // Plans visible chunks around a world-space XY rect for Edit Mode without bodies, scripts or prefab instances.
-    bool plan_view(const TileViewRect& view, TileStats& stats, std::map<Key, Plan>& plans, TilePrefabSprite prefab_sprite) {
+    // Plans visible chunks around a world-space XY rect for Edit Mode incrementally (off-frame jobs + strict frame budget).
+    bool update_view_incremental(const TileViewRect& view, TileStats& stats, std::string& error, TilePrefabSprite prefab_sprite, bool reframed) {
+        constexpr std::uint32_t kMaxViewSpawnsPerFrame = 8;
+        constexpr std::uint32_t kMaxViewUnloadsPerFrame = 16;
+        constexpr std::int64_t kViewSpawnBudgetNs = 2'500'000;
+        constexpr std::int64_t kViewUnloadBudgetNs = 1'500'000;
+        constexpr std::size_t kPlanBatchSize = 16;
+        constexpr int kMaxPlanJobsInFlight = 4;
+
         const ecs::TypeId parent = ecs::type_id<ecs::Parent>();
         std::uint64_t sources = stamps(rules, {ecs::type_id<TileRule2D>(), parent});
         mix(sources, stamps(pages, {ecs::type_id<TileChunk2D>(), parent}));
         const TileDrawn drawn = g_drawn.load();
         const bool bare = drawn != nullptr && g_dresser.load() != nullptr && !drawn(world);
-        bool changed = false;
+        bool structure_changed = reframed || fresh;
+        fresh = false;
         ++pass;
+
         for (const ecs::ChunkView& chunk : layer_rows.chunks()) {
             const auto values = chunk.get_read<TileLayer2D>();
             for (std::uint32_t i = 0; i < chunk.count; ++i) {
@@ -911,22 +926,267 @@ struct TileStreamer::State {
                 const bool same_content = !inserted && layer.content == content && same_copies && same_prefabs && layer.has_view_box;
                 const bool same_blocks = layer.unstood == issue && (!issue.empty() || (layer.has_view_box && layer.view_box == want_box));
                 if (same_content && same_blocks && rows_alive(layer)) continue;
-                changed = true;
+
+                structure_changed = true;
                 layer.unstood = issue;
                 if (!same_content) {
                     layer.content = content;
                     layer.bare = bare;
+                    layer.value = value;
                     read_layer(world, e, value.tile_set, value.tileset, templates, layer, true, prefab_sprite);
+                    auto snap = std::make_shared<Layer>();
+                    snap->value = layer.value;
+                    snap->bare = layer.bare;
+                    snap->rule_hash = layer.rule_hash;
+                    snap->tileset_doc = layer.tileset_doc;
+                    snap->rules = layer.rules;
+                    snap->pages = layer.pages;
+                    snap->copies = layer.copies;
+                    snap->prefab_sprites = layer.prefab_sprites;
+                    layer.snapshot = std::move(snap);
+                    std::erase_if(ready_plans, [&](const auto& kv) { return std::get<0>(kv.first) == e.id(); });
+                    std::erase_if(queued_plans, [&](const Key& k) { return std::get<0>(k) == e.id(); });
                 }
                 if (!layer.unread.empty() || !layer.unstood.empty()) continue;
                 layer.value = value;
                 layer.has_view_box = true;
                 layer.view_box = want_box;
-                plan_view_rows(e.id(), layer, plans, stats);
+                ++stats.planned;
+
+                const auto [bx0, by0, bx1, by1] = want_box;
+                layer.want_view_coords.clear();
+                if (bx0 <= bx1 && by0 <= by1) {
+                    for (const Page& p : layer.pages) {
+                        if (p.empty()) continue;
+                        if (p.at.first < bx0 || p.at.first > bx1 || p.at.second < by0 || p.at.second > by1) continue;
+                        layer.want_view_coords.push_back(p.at);
+                    }
+                    const double cx = (static_cast<double>(bx0) + static_cast<double>(bx1)) * 0.5;
+                    const double cy = (static_cast<double>(by0) + static_cast<double>(by1)) * 0.5;
+                    std::sort(layer.want_view_coords.begin(), layer.want_view_coords.end(), [cx, cy](Coord a, Coord b) {
+                        const double dax = static_cast<double>(a.first) - cx, day = static_cast<double>(a.second) - cy;
+                        const double dbx = static_cast<double>(b.first) - cx, dby = static_cast<double>(b.second) - cy;
+                        const double da = dax * dax + day * day, db = dbx * dbx + dby * dby;
+                        if (da != db) return da < db;
+                        return a.second != b.second ? a.second < b.second : a.first < b.first;
+                    });
+                }
+                const bool reread = std::exchange(layer.reread, false);
+                std::erase_if(layer.rows, [&](const Row& r) {
+                    if (r.at.first < bx0 || r.at.first > bx1 || r.at.second < by0 || r.at.second > by1) return true;
+                    const Page* pg = layer.find_page(r.at);
+                    if (pg == nullptr || pg->empty()) return true;
+                    if (!reread && (r.bad.empty() ? world.has<TileResident2D>(r.root) : true)) return false;
+                    return r.inputs != block_inputs(layer, r.at) || (r.bad.empty() && !world.has<TileResident2D>(r.root));
+                });
             }
         }
-        return std::erase_if(layers, [&](const auto& row) { return row.second.pass != pass; }) != 0 || changed;
+        if (std::erase_if(layers, [&](const auto& row) { return row.second.pass != pass; }) != 0) structure_changed = true;
+
+        // Drain plans finished on background jobs since the last frame.
+        {
+            std::vector<ReadyViewPlan> arrived;
+            {
+                const std::lock_guard lock(async_view->mutex);
+                arrived.swap(async_view->ready);
+            }
+            for (ReadyViewPlan& rp : arrived) {
+                queued_plans.erase(rp.key);
+                const auto lit = layers.find(std::get<0>(rp.key));
+                if (lit == layers.end() || lit->second.stands()) continue;
+                const Layer& lay = lit->second;
+                const Coord at{std::get<1>(rp.key), std::get<2>(rp.key)};
+                const auto [bx0, by0, bx1, by1] = lay.view_box;
+                if (at.first < bx0 || at.first > bx1 || at.second < by0 || at.second > by1) continue;
+                if (block_inputs(lay, at) != rp.inputs) continue;
+                ready_plans[rp.key] = std::move(rp);
+            }
+        }
+
+        // Collect missing wanted blocks (nearest-first per layer) and prune stale ready_plans.
+        struct MissingItem {
+            std::uint64_t layer_id = 0;
+            Coord at{};
+            std::uint64_t inputs = 0;
+        };
+        std::vector<MissingItem> missing;
+        for (auto& [id, layer] : layers) {
+            if (layer.stands()) continue;
+            for (const Coord at : layer.want_view_coords) {
+                if (const Row* existing = layer.find(at); existing != nullptr && (!existing->bad.empty() || world.has<TileResident2D>(existing->root))) continue;
+                missing.push_back({id, at, block_inputs(layer, at)});
+            }
+        }
+
+        // Schedule off-frame planning jobs for unqueued missing blocks (or plan a bounded slice when no job pool runs).
+        if (jobs::started()) {
+            std::map<std::uint64_t, std::vector<MissingItem>> to_queue;
+            for (const MissingItem& m : missing) {
+                const Key key{m.layer_id, m.at.first, m.at.second};
+                if (ready_plans.contains(key) || queued_plans.contains(key)) continue;
+                to_queue[m.layer_id].push_back(m);
+            }
+            for (auto& [id, items] : to_queue) {
+                const auto lit = layers.find(id);
+                if (lit == layers.end() || !lit->second.snapshot) continue;
+                const std::shared_ptr<const Layer> snap = lit->second.snapshot;
+                std::size_t off = 0;
+                while (off < items.size() && async_view->in_flight.load(std::memory_order_acquire) < kMaxPlanJobsInFlight) {
+                    const std::size_t take = std::min(kPlanBatchSize, items.size() - off);
+                    std::vector<MissingItem> batch(items.begin() + static_cast<std::ptrdiff_t>(off),
+                                                   items.begin() + static_cast<std::ptrdiff_t>(off + take));
+                    for (const MissingItem& m : batch) queued_plans.insert({m.layer_id, m.at.first, m.at.second});
+                    off += take;
+                    std::shared_ptr<AsyncView> av = async_view;
+                    av->in_flight.fetch_add(1, std::memory_order_acq_rel);
+                    jobs::JobDesc job;
+                    job.name = "tile-plan";
+                    job.subsystem = "physics";
+                    job.top_level = true;
+                    job.background = true;
+                    job.fn = [av, snap, batch = std::move(batch)]() {
+                        std::vector<ReadyViewPlan> out;
+                        out.reserve(batch.size());
+                        for (const MissingItem& m : batch) {
+                            if (av->stop.load(std::memory_order_acquire)) break;
+                            ReadyViewPlan rp;
+                            rp.key = {m.layer_id, m.at.first, m.at.second};
+                            rp.inputs = m.inputs;
+                            rp.row.at = m.at;
+                            rp.row.inputs = m.inputs;
+                            plan_block(*snap, rp.row, rp.plan, true);
+                            out.push_back(std::move(rp));
+                        }
+                        if (!out.empty() && !av->stop.load(std::memory_order_acquire)) {
+                            const std::lock_guard lock(av->mutex);
+                            for (ReadyViewPlan& rp : out) av->ready.push_back(std::move(rp));
+                        }
+                        av->in_flight.fetch_sub(1, std::memory_order_acq_rel);
+                    };
+                    jobs::run(std::move(job));
+                }
+            }
+        } else if (!missing.empty()) {
+            const std::int64_t t_plan = platform::monotonic_ns();
+            std::uint32_t planned_now = 0;
+            for (const MissingItem& m : missing) {
+                const Key key{m.layer_id, m.at.first, m.at.second};
+                if (ready_plans.contains(key)) continue;
+                const auto lit = layers.find(m.layer_id);
+                if (lit == layers.end() || lit->second.stands()) continue;
+                ReadyViewPlan rp;
+                rp.key = key;
+                rp.inputs = m.inputs;
+                rp.row.at = m.at;
+                rp.row.inputs = m.inputs;
+                plan_block(lit->second, rp.row, rp.plan, true);
+                ready_plans[key] = std::move(rp);
+                if (++planned_now >= kMaxViewSpawnsPerFrame || (planned_now >= 2 && platform::monotonic_ns() - t_plan >= kViewSpawnBudgetNs)) break;
+            }
+        }
+
+        // Reconcile living residents and apply bounded unloads + spawns within the frame budget.
+        bool any_ready_missing = false;
+        for (const MissingItem& m : missing) {
+            if (ready_plans.contains({m.layer_id, m.at.first, m.at.second})) { any_ready_missing = true; break; }
+        }
+        std::uint32_t unloads_left = 0;
+        std::uint32_t spawns_done = 0;
+        if (structure_changed || any_ready_missing || has_pending_unloads_) {
+            for (auto& [id, layer] : layers) for (Row& row : layer.rows) row.kept = false;
+            std::vector<ecs::Entity> gone;
+            for (const ecs::ChunkView& chunk : residents.chunks()) {
+                const auto roots = chunk.get_read<TileResident2D>();
+                for (std::uint32_t i = 0; i < chunk.count; ++i) {
+                    const TileResident2D& r = roots[i];
+                    const auto it = layers.find(r.layer.id);
+                    Row* row = it != layers.end() ? it->second.find({r.x, r.y}) : nullptr;
+                    if (row != nullptr && !row->kept && !row->bad.empty()) row->signature = r.signature;
+                    if (row == nullptr || row->kept || row->signature != r.signature) {
+                        if (it == layers.end() || !it->second.stands()) gone.push_back(chunk.entities()[i]);
+                        continue;
+                    }
+                    row->kept = true;
+                    row->root = chunk.entities()[i];
+                }
+            }
+            if (reframed && frame.issue.empty()) {
+                for (auto& [id, layer] : layers) {
+                    for (Row& row : layer.rows) {
+                        if (!row.kept) continue;
+                        const Transform want = placed(frame, layer.value, row.at);
+                        const auto* have = world.get_read<Transform>(row.root);
+                        if (have != nullptr && std::memcmp(have, &want, sizeof want) != 0) *world.get<Transform>(row.root) = want;
+                    }
+                }
+            }
+
+            // Bounded unload pass so zooming back in from 1,024 blocks never stalls a frame.
+            const std::int64_t t_unload = platform::monotonic_ns();
+            std::uint32_t unloaded_now = 0;
+            for (const ecs::Entity e : gone) {
+                ecs::destroy_subtree(world, e);
+                ++unloaded_now;
+                if (unloaded_now >= kMaxViewUnloadsPerFrame || (unloaded_now >= 2 && platform::monotonic_ns() - t_unload >= kViewUnloadBudgetNs)) break;
+            }
+            unloads_left = static_cast<std::uint32_t>(gone.size() - unloaded_now);
+            has_pending_unloads_ = unloads_left > 0;
+            stats.unloaded = unloaded_now;
+
+            // Bounded spawn pass, nearest-first.
+            const std::int64_t t_spawn = platform::monotonic_ns();
+            std::set<std::uint64_t> touched_layers;
+            for (const MissingItem& m : missing) {
+                if (spawns_done >= kMaxViewSpawnsPerFrame) break;
+                if (spawns_done >= 1 && platform::monotonic_ns() - t_spawn >= kViewSpawnBudgetNs) break;
+                const Key key{m.layer_id, m.at.first, m.at.second};
+                const auto pit = ready_plans.find(key);
+                if (pit == ready_plans.end()) continue;
+                const auto lit = layers.find(m.layer_id);
+                if (lit == layers.end() || lit->second.stands()) { ready_plans.erase(pit); continue; }
+                Layer& layer = lit->second;
+                ReadyViewPlan rp = std::move(pit->second);
+                ready_plans.erase(pit);
+                if (rp.inputs != m.inputs) continue;
+                if (!rp.row.bad.empty()) {
+                    rp.row.root = {};
+                    layer.rows.push_back(std::move(rp.row));
+                    touched_layers.insert(m.layer_id);
+                    ++stats.blocks;
+                    continue;
+                }
+                rp.row.root = spawn(world, m.layer_id, layer, frame, rp.row, rp.plan, stats, true);
+                if (!rp.row.root.valid()) {
+                    error = "could not instantiate tile chunk";
+                    return false;
+                }
+                layer.rows.push_back(std::move(rp.row));
+                touched_layers.insert(m.layer_id);
+                ++stats.blocks;
+                ++spawns_done;
+            }
+            for (const std::uint64_t lid : touched_layers) {
+                if (const auto lit = layers.find(lid); lit != layers.end()) {
+                    std::sort(lit->second.rows.begin(), lit->second.rows.end(), [](const Row& a, const Row& b) { return a.at < b.at; });
+                }
+            }
+            stats.loaded = spawns_done;
+        }
+
+        // Count remaining visible blocks not yet resident plus any deferred unloads.
+        std::uint32_t still_missing = 0;
+        for (const auto& [id, layer] : layers) {
+            if (layer.stands()) continue;
+            for (const Coord at : layer.want_view_coords) {
+                const Row* r = const_cast<Layer&>(layer).find(at);
+                if (r == nullptr || (r->bad.empty() && !world.has<TileResident2D>(r->root))) ++still_missing;
+            }
+        }
+        stats.pending = still_missing + unloads_left;
+        return true;
     }
+
+    bool has_pending_unloads_ = false;
 
     // Makes the residents what the layers' rows say: keeps and places what is right, spawns what is missing, destroys the rest.
     bool settle(TileStats& stats, std::map<Key, Plan>& plans, std::string& error, bool visual_only = false) {
@@ -1027,15 +1287,13 @@ bool TileStreamer::update_view(const TileViewRect& view, TileStats& stats, std::
     if (s.structure != s.world.structure()) {
         s.structure = s.world.structure();
         s.layers.clear();
+        s.reset_async_view();
+        s.has_pending_unloads_ = false;
         s.fresh = true;
     }
     const bool reframed = s.follow_origin();
     s.templates.look();
-    std::map<Key, Plan> plans;
-    if (s.plan_view(view, stats, plans, prefab_sprite) || reframed || s.fresh) {
-        s.fresh = false;
-        if (!s.settle(stats, plans, error, true)) return false;
-    }
+    if (!s.update_view_incremental(view, stats, error, prefab_sprite, reframed)) return false;
     stats.templates = s.templates.read;
     stats.hash = seed;
     for (const auto& [id, layer] : s.layers) {
@@ -1056,6 +1314,8 @@ bool TileStreamer::update_view(const TileViewRect& view, TileStats& stats, std::
 void TileStreamer::clear_view(TileStats& stats) {
     State& s = *state_;
     stats = {};
+    s.reset_async_view();
+    s.has_pending_unloads_ = false;
     std::vector<ecs::Entity> gone;
     for (const ecs::ChunkView& chunk : s.residents.chunks()) {
         for (std::uint32_t i = 0; i < chunk.count; ++i) gone.push_back(chunk.entities()[i]);

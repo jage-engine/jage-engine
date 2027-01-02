@@ -738,6 +738,10 @@ private:
     physics::TileStats edit_tile_stats_{};
     std::string edit_tile_error_;
     std::uint64_t tileset_rev_drawn_ = 0;
+    bool edit_tile_dim_applied_ = false;
+    std::uint64_t edit_tile_dim_active_ = 0;
+    std::uint64_t edit_tile_dim_world_ = 0;
+    std::uint64_t edit_tile_dim_hash_ = 0;
 };
 
 [[nodiscard]] SceneView& scene_view(Session& s);  // the session's, made on first use

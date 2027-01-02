@@ -72,18 +72,27 @@ std::string hex_id(std::uint64_t id) {
 int floor_div16(int v) noexcept { return v >= 0 ? v / ph::kTileSide : -((-v + ph::kTileSide - 1) / ph::kTileSide); }
 int mod16(int v) noexcept { const int m = v % ph::kTileSide; return m < 0 ? m + ph::kTileSide : m; }
 
-std::uint64_t det_stable_id(const sc::Document& doc, std::uint64_t h) {
+std::unordered_set<std::uint64_t> collect_taken_stables(const sc::Document& doc) {
+    std::unordered_set<std::uint64_t> taken;
+    const std::vector<sc::LocalId> all = doc.all();
+    taken.reserve(all.size() + 16);
+    for (const sc::LocalId id : all) {
+        if (const sc::Entity* e = doc.find(id); e != nullptr && e->stable != 0) taken.insert(e->stable);
+    }
+    return taken;
+}
+
+std::uint64_t det_stable_id_fast(std::unordered_set<std::uint64_t>& taken, std::uint64_t h) {
     std::uint64_t candidate = h | sc::kFirstStableRef;
     if (candidate < sc::kFirstStableRef) candidate += sc::kFirstStableRef;
-    auto taken = [&](std::uint64_t st) {
-        for (const sc::LocalId id : doc.all()) {
-            const sc::Entity* e = doc.find(id);
-            if (e != nullptr && e->stable == st) return true;
-        }
-        return false;
-    };
-    while (taken(candidate)) candidate = core::hash_combine(candidate, 0x9e3779b97f4a7c15ull) | sc::kFirstStableRef;
+    while (taken.contains(candidate)) candidate = core::hash_combine(candidate, 0x9e3779b97f4a7c15ull) | sc::kFirstStableRef;
+    taken.insert(candidate);
     return candidate;
+}
+
+std::uint64_t det_stable_id(const sc::Document& doc, std::uint64_t h) {
+    auto taken = collect_taken_stables(doc);
+    return det_stable_id_fast(taken, h);
 }
 
 struct StampData {
@@ -334,8 +343,10 @@ bool prepare_legacy_layer(Session& s, sc::LocalId layer_id, LegacyLayerPlan& out
     return true;
 }
 
-// Loads all TileChunk2D children of `layer_id` from `doc` into a ChunkMap; refuses damaged or duplicate chunks.
-bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& out, std::string& error, const LegacyLayerPlan* legacy = nullptr) {
+// Loads TileChunk2D children of `layer_id` into `out` (optionally limited to `only_chunks`); refuses damaged or duplicate chunks.
+bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& out, std::string& error,
+                       const LegacyLayerPlan* legacy = nullptr,
+                       const std::set<std::pair<int, int>>* only_chunks = nullptr) {
     const sc::Entity* lay = doc.find(layer_id);
     if (lay == nullptr || !lay->components.contains("TileLayer2D")) { error = "entity is not a TileLayer2D"; return false; }
     for (const sc::LocalId cid : lay->children) {
@@ -346,6 +357,7 @@ bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& 
         const Value& cv = it->second;
         const int cx = cv.find("x") && cv.find("x")->is_number() ? static_cast<int>(cv.find("x")->as_int()) : 0;
         const int cy = cv.find("y") && cv.find("y")->is_number() ? static_cast<int>(cv.find("y")->as_int()) : 0;
+        if (only_chunks != nullptr && !only_chunks->contains({cx, cy})) continue;
         if (out.chunks.contains({cx, cy})) {
             error = "duplicate TileChunk2D at (" + std::to_string(cx) + ", " + std::to_string(cy) + ") on " + ce->name + " (" + cid.str() + ")";
             return false;
@@ -534,17 +546,20 @@ bool commit_chunk_map(Session& s, sc::LocalId layer_id, const ChunkMap& map, boo
             batch.push_back(sc::cmd_set_component(layer_id, "TileLayer2D", std::move(updated)));
         }
     }
+    std::unordered_set<std::uint64_t> taken_stables;
+    bool stables_collected = false;
     for (const auto& [coord, ent] : dirty) {
         const auto [cx, cy] = coord;
         const bool empty = chunk_is_empty(ent->cells);
         if (ent->is_new) {
             if (empty) continue;
+            if (!stables_collected) { taken_stables = collect_taken_stables(doc); stables_collected = true; }
             next_cid = next_cid.valid() ? doc.free_id(next_cid) : doc.next_id();
             const sc::LocalId cid = next_cid;
             const std::string cname = "Chunk_" + std::to_string(cx) + "_" + std::to_string(cy);
             sc::Command mk = sc::cmd_create(cname, layer_id, 0xFFFFFFFFu, cid);
             const std::uint64_t ch_key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cy);
-            mk.stable = det_stable_id(doc, core::hash_combine(lay->stable, ch_key));
+            mk.stable = det_stable_id_fast(taken_stables, core::hash_combine(lay->stable, ch_key));
             batch.push_back(std::move(mk));
             batch.push_back(sc::cmd_set_component(cid, "TileChunk2D", make_chunk_component(cx, cy, ent->cells)));
             ++stats.chunks_created;
@@ -1496,15 +1511,18 @@ void TilePalette::tick() {
     sc::LocalId next_cid{};
     std::size_t count = 0;
     const std::size_t slice_begin = pf.applied;
+    std::unordered_set<std::uint64_t> taken_stables;
+    bool stables_collected = false;
     while (pf.applied < pf.prepared.size() && count < kMaxPerSlice) {
         const auto [cx, cy] = pf.prepared[pf.applied].first;
         const auto [existing_ent, is_new] = pf.meta[pf.applied];
         if (is_new) {
+            if (!stables_collected) { taken_stables = collect_taken_stables(doc); stables_collected = true; }
             next_cid = next_cid.valid() ? doc.free_id(next_cid) : doc.next_id();
             const sc::LocalId cid = next_cid;
             sc::Command mk = sc::cmd_create("Chunk_" + std::to_string(cx) + "_" + std::to_string(cy), pf.layer_id, 0xFFFFFFFFu, cid);
             const std::uint64_t ch_key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cy);
-            mk.stable = det_stable_id(doc, core::hash_combine(pf.layer_stable, ch_key));
+            mk.stable = det_stable_id_fast(taken_stables, core::hash_combine(pf.layer_stable, ch_key));
             batch.push_back(std::move(mk));
             batch.push_back(sc::cmd_set_component(cid, "TileChunk2D", std::move(pf.prepared[pf.applied].second)));
             slice_entities.push_back(cid);
@@ -2400,8 +2418,18 @@ CommandResult cmd_tile_paint(Session& s, const CommandArgs& a) {
         return CommandResult::fail("x and y or cells array is required");
     }
 
+    std::set<std::pair<int, int>> touched_chunks;
+    for (const PaintOp& op : ops) {
+        if (op.use_stamp) {
+            const int cx0 = floor_div16(op.x), cx1 = floor_div16(op.x + static_cast<int>(stamp.w) - 1);
+            const int cy0 = floor_div16(op.y), cy1 = floor_div16(op.y + static_cast<int>(stamp.h) - 1);
+            for (int cy = cy0; cy <= cy1; ++cy) for (int cx = cx0; cx <= cx1; ++cx) touched_chunks.emplace(cx, cy);
+        } else {
+            touched_chunks.emplace(floor_div16(op.x), floor_div16(op.y));
+        }
+    }
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
     const bool multi = stamp.w > 1 || stamp.h > 1;
@@ -2451,8 +2479,12 @@ CommandResult cmd_tile_rect(Session& s, const CommandArgs& a) {
     std::uint64_t attach_ts = 0;
     const auto ts_doc = layer_tileset(s, layer_id, error, &legacy, check_ts, false, &attach_ts);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
+    std::set<std::pair<int, int>> touched_chunks;
+    for (int cy = floor_div16(y0); cy <= floor_div16(y1); ++cy)
+        for (int cx = floor_div16(x0); cx <= floor_div16(x1); ++cx)
+            touched_chunks.emplace(cx, cy);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
     const bool multi = stamp.w > 1 || stamp.h > 1;
@@ -2499,11 +2531,17 @@ CommandResult cmd_tile_line(Session& s, const CommandArgs& a) {
     std::uint64_t attach_ts = 0;
     const auto ts_doc = layer_tileset(s, layer_id, error, &legacy, check_ts, false, &attach_ts);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
-    ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
-
     std::vector<std::pair<int, int>> pts;
     bresenham_cells(x0, y0, x1, y1, pts);
+    std::set<std::pair<int, int>> touched_chunks;
+    for (const auto& [cx, cy] : pts) {
+        for (int bcy = floor_div16(cy); bcy <= floor_div16(cy + static_cast<int>(stamp.h) - 1); ++bcy)
+            for (int bcx = floor_div16(cx); bcx <= floor_div16(cx + static_cast<int>(stamp.w) - 1); ++bcx)
+                touched_chunks.emplace(bcx, bcy);
+    }
+    ChunkMap map;
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
+
     std::uint32_t changed = 0;
     const bool multi = stamp.w > 1 || stamp.h > 1;
     for (const auto& [cx, cy] : pts) {
@@ -2601,10 +2639,18 @@ CommandResult cmd_tile_erase(Session& s, const CommandArgs& a) {
         return CommandResult::fail("x/y, x0/y0/x1/y1 or cells array is required");
     }
 
+    std::set<std::pair<int, int>> touched_chunks;
+    if (is_rect) {
+        for (int cy = floor_div16(ry0); cy <= floor_div16(ry1); ++cy)
+            for (int cx = floor_div16(rx0); cx <= floor_div16(rx1); ++cx)
+                touched_chunks.emplace(cx, cy);
+    } else {
+        for (const auto& [cx, cy] : pts) touched_chunks.emplace(floor_div16(cx), floor_div16(cy));
+    }
     LegacyLayerPlan legacy;
     if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
     if (is_rect) {
@@ -2648,10 +2694,14 @@ CommandResult cmd_tile_pick(Session& s, const CommandArgs& a) {
     const std::int64_t h64 = static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1;
     if (w64 <= 0 || h64 <= 0 || w64 > 1024 || h64 > 1024 || w64 * h64 > kMaxCommandCells)
         return CommandResult::fail("pick region exceeds 1024 x 1024");
+    std::set<std::pair<int, int>> touched_chunks;
+    for (int cy = floor_div16(y0); cy <= floor_div16(y1); ++cy)
+        for (int cx = floor_div16(x0); cx <= floor_div16(x1); ++cx)
+            touched_chunks.emplace(cx, cy);
     LegacyLayerPlan legacy;
     if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
     const std::uint32_t w = static_cast<std::uint32_t>(w64);
     const std::uint32_t h = static_cast<std::uint32_t>(h64);
     std::vector<std::uint16_t> cells(static_cast<std::size_t>(w) * h, 0);
@@ -2697,10 +2747,17 @@ CommandResult cmd_tile_move(Session& s, const CommandArgs& a) {
     if (!check_cell_span(static_cast<std::int64_t>(x0) + dx, static_cast<std::int64_t>(y0) + dy, error) ||
         !check_cell_span(static_cast<std::int64_t>(x1) + dx, static_cast<std::int64_t>(y1) + dy, error))
         return CommandResult::fail(error);
+    std::set<std::pair<int, int>> touched_chunks;
+    for (int cy = floor_div16(y0); cy <= floor_div16(y1); ++cy)
+        for (int cx = floor_div16(x0); cx <= floor_div16(x1); ++cx)
+            touched_chunks.emplace(cx, cy);
+    for (int cy = floor_div16(y0 + dy); cy <= floor_div16(y1 + dy); ++cy)
+        for (int cx = floor_div16(x0 + dx); cx <= floor_div16(x1 + dx); ++cx)
+            touched_chunks.emplace(cx, cy);
     LegacyLayerPlan legacy;
     if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy, &touched_chunks)) return CommandResult::fail(error);
 
     const std::size_t w = static_cast<std::size_t>(static_cast<std::int64_t>(x1) - x0 + 1);
     const std::size_t h = static_cast<std::size_t>(static_cast<std::int64_t>(y1) - y0 + 1);

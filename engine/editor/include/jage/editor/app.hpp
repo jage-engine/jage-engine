@@ -68,9 +68,12 @@ private:
     struct SourceSlot { std::uint64_t revision = 0; ui::TextureRef ref; };
     std::map<std::string, SourceSlot, std::less<>> registered_;  // a registered image source's picture by source text
     std::map<std::uint64_t, MaterialSlot> material_refs_, annotation_refs_;
+    std::vector<std::uint64_t> annotation_order_;
     std::shared_ptr<PreviewAsync> preview_async_;
     bool sync_material_previews_ = false;
 };
+
+[[nodiscard]] std::uint64_t sprite_sheet_decode_count() noexcept;
 
 class EditorApp {
 public:

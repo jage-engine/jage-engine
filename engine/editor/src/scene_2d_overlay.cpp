@@ -37,6 +37,30 @@ struct GuidesState final : CommandState {
     std::vector<SnapGuide2D> guides;
 };
 
+struct OverlayEntityCache final : CommandState {
+    const scene::Document* doc = nullptr;
+    std::uint64_t doc_rev = ~std::uint64_t{0};
+    bool playing = false;
+    bool mode_2d = false;
+    std::vector<scene::LocalId> colliders;
+    std::vector<scene::LocalId> lights;
+    std::vector<scene::LocalId> occluders;
+    std::vector<scene::LocalId> cameras;
+    std::size_t last_scanned = 0;
+};
+
+OverlayEntityCache& overlay_entity_cache(Session& s) {
+    const std::string key = s.seat() != nullptr ? "editor.scene_2d_overlay_cache:" + s.seat()->name : std::string("editor.scene_2d_overlay_cache");
+    std::unique_ptr<CommandState>& slot = s.command_state(key);
+    if (slot == nullptr) slot = std::make_unique<OverlayEntityCache>();
+    return static_cast<OverlayEntityCache&>(*slot);
+}
+
+const OverlayEntityCache* find_overlay_entity_cache(const Session& s) noexcept {
+    const std::string key = s.seat() != nullptr ? "editor.scene_2d_overlay_cache:" + s.seat()->name : std::string("editor.scene_2d_overlay_cache");
+    return static_cast<const OverlayEntityCache*>(s.find_command_state(key));
+}
+
 GuidesState& guides_state(Session& s) {
     const std::string key = s.seat() != nullptr ? "editor.scene_2d_guides:" + s.seat()->name : std::string("editor.scene_2d_guides");
     std::unique_ptr<CommandState>& slot = s.command_state(key);
@@ -219,11 +243,12 @@ void add_dashed_line(GizmoRecorder& r, schema::Vec3 a, schema::Vec3 b, float wid
     const double step = std::max(1e-4, step_hint);
     const int dashes = std::clamp(core::saturate_cast<int>(std::round(len / step)), 2, 32);
     const double inv = 1.0 / static_cast<double>(dashes);
+    const double ax = static_cast<double>(a.x), ay = static_cast<double>(a.y), az = static_cast<double>(a.z);
     for (int i = 0; i < dashes; ++i) {
         const double t0 = static_cast<double>(i) * inv;
         const double t1 = std::min(1.0, t0 + inv * 0.6);
-        const schema::Vec3 p0{static_cast<float>(a.x + dx * t0), static_cast<float>(a.y + dy * t0), static_cast<float>(a.z + dz * t0)};
-        const schema::Vec3 p1{static_cast<float>(a.x + dx * t1), static_cast<float>(a.y + dy * t1), static_cast<float>(a.z + dz * t1)};
+        const schema::Vec3 p0{static_cast<float>(ax + dx * t0), static_cast<float>(ay + dy * t0), static_cast<float>(az + dz * t0)};
+        const schema::Vec3 p1{static_cast<float>(ax + dx * t1), static_cast<float>(ay + dy * t1), static_cast<float>(az + dz * t1)};
         r.add(GizmoKind::Line, p0, p1, {}, width, col);
     }
 }
@@ -1029,11 +1054,41 @@ void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view)
     }
 }
 
+void reset_scene_2d_overlay_scan_count(Session& s) noexcept {
+    if (const OverlayEntityCache* c = find_overlay_entity_cache(s)) const_cast<OverlayEntityCache*>(c)->last_scanned = 0;
+}
+
 void record_scene_2d_overlays(GizmoRecorder& r) {
     Session& s = r.s;
     const scene::Document& doc = r.doc;
     if (!s.overlays) return;
     if (!s.view_overlays.colliders_2d && !s.view_overlays.lights_2d && !s.view_overlays.occluders_2d && !s.view_overlays.camera_2d) return;
+
+    OverlayEntityCache& cache = overlay_entity_cache(s);
+    const std::uint64_t cur_rev = s.playing() ? s.version() : (s.active() != nullptr ? s.active()->revision : 0);
+    if (cache.doc == &doc && cache.doc_rev == cur_rev && cache.playing == s.playing() && cache.mode_2d == s.camera.mode_2d) {
+        cache.last_scanned = 0;
+    } else {
+        cache.doc = &doc;
+        cache.doc_rev = cur_rev;
+        cache.playing = s.playing();
+        cache.mode_2d = s.camera.mode_2d;
+        cache.colliders.clear();
+        cache.lights.clear();
+        cache.occluders.clear();
+        cache.cameras.clear();
+        const std::vector<scene::LocalId> all_ids = doc.all();
+        cache.last_scanned = all_ids.size();
+        for (const scene::LocalId id : all_ids) {
+            const scene::Entity* e = doc.find(id);
+            if (e == nullptr) continue;
+            const bool has_col = e->components.contains("Collider") || e->components.contains("CharacterMotor");
+            if (has_col && (s.camera.mode_2d || has_body_2d_context(doc, *e))) cache.colliders.push_back(id);
+            if (e->components.contains("Light2D")) cache.lights.push_back(id);
+            if (e->components.contains("Occluder2D")) cache.occluders.push_back(id);
+            if (e->components.contains("Camera2D")) cache.cameras.push_back(id);
+        }
+    }
 
     const auto emit_loop = [&](const std::vector<schema::Vec3>& pts, float lw, const ui::Color& col, bool closed) {
         if (pts.size() < 2) return;
@@ -1042,13 +1097,11 @@ void record_scene_2d_overlays(GizmoRecorder& r) {
     };
 
     // 1. XY collider outlines (Collider Box/Sphere/Capsule/Cylinder and CharacterMotor).
-    if (s.view_overlays.colliders_2d) {
-        for (const scene::LocalId id : doc.all()) {
+    if (s.view_overlays.colliders_2d && !cache.colliders.empty()) {
+        for (const scene::LocalId id : cache.colliders) {
             if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
-            const bool is_2d = s.camera.mode_2d || has_body_2d_context(doc, *e);
-            if (!is_2d) continue;
             const bool sel = r.selection.contains(id.value);
             const Aff2D wm = world_aff(doc, id);
             if (const auto ci = e->components.find("Collider"); ci != e->components.end()) {
@@ -1142,8 +1195,8 @@ void record_scene_2d_overlays(GizmoRecorder& r) {
     }
 
     // 2. 2D light overlays (Point range ring, Spot cone/arc/direction, Directional shadow reach rays).
-    if (s.view_overlays.lights_2d) {
-        for (const scene::LocalId id : doc.all()) {
+    if (s.view_overlays.lights_2d && !cache.lights.empty()) {
+        for (const scene::LocalId id : cache.lights) {
             if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
@@ -1213,8 +1266,8 @@ void record_scene_2d_overlays(GizmoRecorder& r) {
     }
 
     // 3. 2D shadow outlines (Occluder2D segments with side ticks).
-    if (s.view_overlays.occluders_2d) {
-        for (const scene::LocalId id : doc.all()) {
+    if (s.view_overlays.occluders_2d && !cache.occluders.empty()) {
+        for (const scene::LocalId id : cache.occluders) {
             if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
@@ -1252,8 +1305,8 @@ void record_scene_2d_overlays(GizmoRecorder& r) {
     }
 
     // 4. 2D camera overlays (frame, dead-zone margins and follow offset).
-    if (s.view_overlays.camera_2d) {
-        for (const scene::LocalId id : doc.all()) {
+    if (s.view_overlays.camera_2d && !cache.cameras.empty()) {
+        for (const scene::LocalId id : cache.cameras) {
             if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
@@ -1361,6 +1414,11 @@ void record_tile_preview(GizmoRecorder& r) {
             r.add(GizmoKind::Line, p_tip, p_barb, {}, 1.5f, acol);
         }
     }
+}
+
+std::size_t scene_2d_overlay_last_scanned_entities(const Session& s) noexcept {
+    const OverlayEntityCache* c = find_overlay_entity_cache(s);
+    return c != nullptr ? c->last_scanned : 0;
 }
 
 void paint_scene_2d_drop(Session& s, ui::DrawList& out, const ui::Rect& view, const std::array<float, 3>& at, const std::array<float, 2>& size) {

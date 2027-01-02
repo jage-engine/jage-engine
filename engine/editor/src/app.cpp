@@ -125,12 +125,58 @@ void read_annotation_picture(const std::string& path, std::uint32_t& width, std:
     }
 }
 
-void read_sprite_thumbnail(const std::string& path, const assets::SpriteRect& rect, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba) {
-    constexpr std::uint32_t kThumb = 48;
+struct DecodedSheetCache {
+    struct Entry {
+        std::string path;
+        std::uint64_t size = 0;
+        std::int64_t modified_ns = 0;
+        std::shared_ptr<const assets::Image> img;
+    };
+    std::mutex mutex;
+    std::vector<Entry> entries;
+    std::atomic<std::uint64_t> decodes{0};
+};
+
+DecodedSheetCache& sheet_cache() {
+    static DecodedSheetCache c;
+    return c;
+}
+
+std::shared_ptr<const assets::Image> decode_sheet_cached(const std::string& path, std::uint64_t size, std::int64_t modified_ns) {
+    DecodedSheetCache& cache = sheet_cache();
+    {
+        const std::lock_guard lock(cache.mutex);
+        for (std::size_t i = 0; i < cache.entries.size(); ++i) {
+            if (cache.entries[i].path == path && cache.entries[i].size == size && cache.entries[i].modified_ns == modified_ns) {
+                auto img = cache.entries[i].img;
+                if (i + 1 < cache.entries.size()) {
+                    auto moved = std::move(cache.entries[i]);
+                    cache.entries.erase(cache.entries.begin() + static_cast<std::ptrdiff_t>(i));
+                    cache.entries.push_back(std::move(moved));
+                }
+                return img;
+            }
+        }
+    }
     std::vector<std::uint8_t> bytes;
-    assets::Image img;
+    auto img = std::make_shared<assets::Image>();
     std::string error;
-    if (!platform::read_file(path, bytes) || !assets::decode_image_rgba8(bytes, img, error) || img.width == 0 || img.height == 0) return;
+    if (!platform::read_file(path, bytes) || !assets::decode_image_rgba8(bytes, *img, error) || img->width == 0 || img->height == 0) return nullptr;
+    cache.decodes.fetch_add(1, std::memory_order_relaxed);
+    const std::lock_guard lock(cache.mutex);
+    for (const auto& e : cache.entries) {
+        if (e.path == path && e.size == size && e.modified_ns == modified_ns) return e.img;
+    }
+    if (cache.entries.size() >= 8) cache.entries.erase(cache.entries.begin());
+    cache.entries.push_back({path, size, modified_ns, img});
+    return img;
+}
+
+void read_sprite_thumbnail(const std::string& path, std::uint64_t size, std::int64_t modified_ns, const assets::SpriteRect& rect, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba) {
+    constexpr std::uint32_t kThumb = 48;
+    const auto img_ptr = decode_sheet_cached(path, size, modified_ns);
+    if (!img_ptr) return;
+    const assets::Image& img = *img_ptr;
     const std::uint32_t rx = std::min(rect.x, img.width - 1);
     const std::uint32_t rw = rect.width > 0 ? std::min(rect.width, img.width - rx) : (img.width - rx);
     const std::uint32_t rh = rect.height > 0 ? std::min(rect.height, img.height) : img.height;
@@ -154,6 +200,8 @@ void read_sprite_thumbnail(const std::string& path, const assets::SpriteRect& re
 }  // namespace
 
 EditorImageProvider::EditorImageProvider(Session& session, bool wait) : session_(session), thumbs_(session, wait), preview_async_(std::make_shared<PreviewAsync>()) {}
+
+std::uint64_t sprite_sheet_decode_count() noexcept { return sheet_cache().decodes.load(std::memory_order_relaxed); }
 
 EditorImageProvider::~EditorImageProvider() { wait_material_previews(); }
 
@@ -382,9 +430,25 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
                                    std::to_string(info.def.rect.x) + " " + std::to_string(info.def.rect.y) + " " +
                                    std::to_string(info.def.rect.width) + " " + std::to_string(info.def.rect.height);
         picture.fingerprint = core::fnv1a64(fp_key) | 1u;
-        MaterialSlot& slot = annotation_refs_[picture.key];
+        auto [it, inserted] = annotation_refs_.try_emplace(picture.key);
+        if (inserted) {
+            annotation_order_.push_back(picture.key);
+            constexpr std::size_t kMaxAnnotationRefs = 2048;
+            while (annotation_order_.size() > kMaxAnnotationRefs) {
+                const std::uint64_t old_key = annotation_order_.front();
+                annotation_order_.erase(annotation_order_.begin());
+                if (old_key == picture.key) continue;
+                if (const auto oit = annotation_refs_.find(old_key); oit != annotation_refs_.end()) {
+                    if (oit->second.ref.key != 0) pending_.push_back(Pending{old_key, 0, 0, {}, false, true});
+                    annotation_refs_.erase(oit);
+                }
+            }
+        }
+        MaterialSlot& slot = it->second;
         const assets::SpriteRect rect = info.def.rect;
-        draw_beside(slot, std::move(picture), "sprite-thumb", [full, rect](PreviewPicture& p) { read_sprite_thumbnail(full, rect, p.width, p.height, p.rgba); });
+        const std::uint64_t fsize = file.size;
+        const std::int64_t fmtime = file.modified_ns;
+        draw_beside(slot, std::move(picture), "sprite-thumb", [full, fsize, fmtime, rect](PreviewPicture& p) { read_sprite_thumbnail(full, fsize, fmtime, rect, p.width, p.height, p.rgba); });
         out = slot.ref;
         return out.key != 0;
     }

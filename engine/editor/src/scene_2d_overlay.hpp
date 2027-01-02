@@ -88,6 +88,8 @@ struct Scene2DHandle {
 
 // Paints active 2D screen overlays (pixel grid, cell grid, Game Pixels frame, snap guides, rect size badge).
 void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view);
+// Number of document entities scanned during the last 2D overlay collection (0 when cached).
+[[nodiscard]] std::size_t scene_2d_overlay_last_scanned_entities(const Session& s) noexcept;
 
 // Paints the 2D drop footprint for images dragged into the flat Scene view.
 void paint_scene_2d_drop(Session& s, ui::DrawList& out, const ui::Rect& view, const std::array<float, 3>& at, const std::array<float, 2>& size);

@@ -1313,8 +1313,8 @@ class Session:
         "Place on the Earth: sets an entity's WorldPosition from latitude, longitude, height and heading: one undoable component.add, which the command log records (editor command geo.place)"
     def geo_tile(self, *, lat: float, lon: float, rows: float | None = None) -> dict[str, Any]:
         "Tile of a Point: the streaming tile of a point, its bounds, centre and the point in the tile's frame (jage geo tile) (editor command geo.tile)"
-    def gizmo_drag(self, *, x0: float, y0: float, x: float, y: float, handle: str | None = None, width: float | None = None, height: float | None = None, entity: str | None = None, snap: bool | None = None, symmetric: bool | None = None, live: bool | None = None) -> dict[str, Any]:
-        "Drag Gizmo Handle: drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a field handle sets its bound component property (editor command gizmo.drag)"
+    def gizmo_drag(self, *, x0: float, y0: float, x: float, y: float, handle: str | None = None, width: float | None = None, height: float | None = None, entity: str | None = None, snap: bool | None = None, symmetric: bool | None = None, live: bool | None = None, id: str | None = None) -> dict[str, Any]:
+        "Drag Gizmo Handle: drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; component handles edit AudioZone, AudioPortal, Light2D, Occluder2D and Camera2D fields, a field handle sets its bound component property (editor command gizmo.drag)"
     def gizmo_icons(self, *, enabled: bool | None = None) -> dict[str, Any]:
         "Scene Component Icons: toggles or sets the Scene view component icons for lights, cameras, audio sources, probes and decals (editor command gizmo.icons)"
     def gizmo_light_drag(self, *, handle: str | None = None, x0: float | None = None, y0: float | None = None, x: float, y: float, width: float | None = None, height: float | None = None, merge: bool | None = None) -> dict[str, Any]:
@@ -1323,8 +1323,8 @@ class Session:
         "Pick Light Gizmo Handle: returns the selected light gizmo handle under a Scene view point in points (editor command gizmo.light.pick)"
     def gizmo_list(self, *, entity: str | None = None, type: str | None = None, scene: str | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
         "List Scene Gizmos: lists the Scene view primitives, owners and pickability before rasterisation (editor command gizmo.list)"
-    def gizmo_pick(self, *, x: float, y: float, width: float | None = None, height: float | None = None, tolerance: float | None = None) -> dict[str, Any]:
-        "Pick Gizmo Handle: the handle under a viewport point with its origin and world size, or the entity of a pickable Scene gizmo (editor command gizmo.pick)"
+    def gizmo_pick(self, *, x: float, y: float, width: float | None = None, height: float | None = None, tolerance: float | None = None, id: str | None = None) -> dict[str, Any]:
+        "Pick Gizmo Handle: the handle under a viewport point with its origin and world size: a selected 2D light, shadow outline or 2D camera handle, the active tool's handles, an audio component handle, or the entity of a pickable Scene gizmo (editor command gizmo.pick)"
     def help_about(self) -> dict[str, Any]:
         "About JAGE Engine: shows the engine's name, version and build with a button that copies them, the lines jage version prints; text in the answer holds them (editor command help.about)"
     def help_commands(self) -> dict[str, Any]:
@@ -2295,8 +2295,8 @@ class Session:
         "Lock or Unlock Picking: makes entities and their children unpickable in the Scene view, or pickable again; an undo step that leaves the scene unchanged (editor command view.lock)"
     def view_orbit(self, *, yaw: float | None = None, pitch: float | None = None) -> dict[str, Any]:
         "Orbit Camera: turns the camera about the pivot `focus` metres in front of it (Alt and a left drag) (editor command view.orbit)"
-    def view_overlays(self, *, enabled: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
-        "Overlays: the scene view's grid and selection outline on or off; off, a frame shows only what the game's renderer draws (editor command view.overlays)"
+    def view_overlays(self, *, enabled: bool | None = None, toggle: bool | None = None, kind: str | None = None, on: bool | None = None) -> dict[str, Any]:
+        "Overlays: the scene view's overlays on or off, or one overlay kind (tiles, lights_2d, occluders_2d, camera_2d, colliders_2d); off, a frame shows only what the game's renderer draws (editor command view.overlays)"
     def view_pivot(self, *, mode: str | None = None, toggle: bool | None = None) -> dict[str, Any]:
         "Toggle Tool Handle Position: the gizmo at the primary's pivot or the selection's centre (editor command view.pivot)"
     def view_projection(self, *, mode: str | None = None, toggle: bool | None = None, orthographic: bool | None = None) -> dict[str, Any]:

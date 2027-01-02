@@ -355,6 +355,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     frame.handles.clear();
     frame.outline = nullptr;
     frame.live_hash = 0;
+    reset_scene_2d_overlay_scan_count(s);
     ++state.serial;
     OpenDocument* active = s.active();
     const auto* doc = s.playing() ? s.play_document() : active ? active->doc.get() : nullptr;
