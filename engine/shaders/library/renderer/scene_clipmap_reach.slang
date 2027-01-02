@@ -83,6 +83,6 @@ void csReach(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     gReachOut.Store(texel, pack_bytes(bits));
     // the texture's second half is what the forward passes read: the cell's voxels, the lower and the upper four a byte each at their bits in a layer of 4 x 4 voxels, and above
     // them 16 bits of the word, the 13 neighbours after the cell and its origin. A line between two origins is the same voxels from both ends, so the other 13 are theirs to tell.
-    const uint4 rows = (gsSolid >> uint4(0u, 2u, 4u, 6u)) & 3u;
+    const uint4 rows = (uint4(gsSolid) >> uint4(0u, 2u, 4u, 6u)) & 3u;
     gReachOut.Store(texel + uint3(0u, 0u, gFrame.dims.z * uint(c)), pack_bytes(rows.x | (rows.y << 4u) | (rows.z << 8u) | (rows.w << 12u) | (bits >> 13u) << 16u));
 }

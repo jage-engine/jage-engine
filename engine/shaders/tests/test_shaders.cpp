@@ -3051,6 +3051,24 @@ JAGE_TEST(vulkan, the_fsr_depth_minimum_names_device_scope_only_with_its_define)
     JAGE_CHECK(without.empty() && with.size() == 1);
 }
 
+// Bug: scene_clipmap_reach.slang shifted a scalar by a vector, which GLSL has no operator for, so the text did not compile
+JAGE_TEST(vulkan, a_glsl_text_shifts_no_scalar_by_a_vector) {
+    std::size_t seen = 0;
+    for (const sh::CompileRequest& req : sh::library_requests(sh::Target::Glsl, {})) {
+        if (p::file_name(req.source_path) != "scene_clipmap_reach.slang") continue;
+        const sh::CompileResult r = compile_file(req);
+        if (!r.ok) std::printf("    %s\n", r.diagnostics.c_str());
+        JAGE_CHECK(r.ok);
+        const std::string_view text(reinterpret_cast<const char*>(r.code.data()), r.code.size());
+        for (std::size_t at = text.find(">> uvec4("); at != std::string_view::npos; at = text.find(">> uvec4(", at + 1)) {
+            ++seen;
+            const std::string_view line = text.substr(text.rfind('\n', at) + 1, at - text.rfind('\n', at) - 1);
+            if (line.find("uvec4(") == std::string_view::npos) std::printf("    a scalar is shifted: %.*s\n", static_cast<int>(line.size()), line.data());
+            JAGE_CHECK(line.find("uvec4(") != std::string_view::npos);
+        }
+    }
+    JAGE_CHECK(seen > 0);
+}
 // A vertex stage declares its position invariant in Vulkan's SPIR-V, the GLSL ES text and the Metal text.
 JAGE_TEST(vulkan, a_vertex_stage_declares_its_position_invariant) {
     auto lit_vertex = [](sh::Target target, std::string_view profile) {
