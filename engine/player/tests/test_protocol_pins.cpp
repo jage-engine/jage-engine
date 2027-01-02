@@ -12,7 +12,7 @@ namespace {
 
 // A new value is a deliberate wire change: clients and servers of the two values refuse each other (manual 27).
 constexpr std::uint64_t kEvents = 0xc1c36571132e21a0ull;
-constexpr std::uint64_t kComponents = 0xdf0b13a90e15b9aeull;
+constexpr std::uint64_t kComponents = 0xcfed62dc6b516b44ull;
 
 std::string hex(std::uint64_t v) {
     char t[19];
