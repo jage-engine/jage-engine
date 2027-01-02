@@ -229,7 +229,7 @@ elseif(EMSCRIPTEN)
     jage_fp_class(jage_platform_large_blocks_tests STRICT)
     add_test(NAME platform.large_blocks COMMAND jage_platform_large_blocks_tests large_blocks)
 endif()
-# an external platform that replaces the OS sources: its check links jage::platform
+# an external platform that replaces the OS sources: configured with no download allowed, its check links jage::platform
 # over the fixture's sources alone; no Windows, whose files an external platform replaces with its own
 if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT JAGE_IOS)
     add_test(NAME platform.os_sources COMMAND ${CMAKE_COMMAND}

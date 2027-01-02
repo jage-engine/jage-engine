@@ -1,8 +1,8 @@
-# ctest platform.os_sources: configures the engine as an external platform that replaces the OS sources, and builds
-# and runs its check against jage::platform.
+# ctest platform.os_sources: configures the engine as an external platform that replaces the OS sources, with no download
+# allowed, and builds and runs its check against jage::platform.
 include("${SOURCE_DIR}/cmake/JageTestJobs.cmake")
 set(_args -S "${SOURCE_DIR}" -B "${BINARY_DIR}" -G "${GENERATOR}" "-DCMAKE_BUILD_TYPE=${BUILD_TYPE}" "-DCMAKE_CXX_COMPILER=${CXX}" "-DCMAKE_C_COMPILER=${C}"
-    "-DJAGE_PLATFORM_DIR=${FIXTURE_DIR}" "-DJAGE_DEPS_DIR=${DEPS_DIR}"
+    "-DJAGE_PLATFORM_DIR=${FIXTURE_DIR}" "-DJAGE_DEPS_DIR=${DEPS_DIR}" -DFETCHCONTENT_FULLY_DISCONNECTED=ON
     -DJAGE_SHADER_COMPILER=OFF -DJAGE_BUILD_TESTS=OFF -DJAGE_PROFILE=game -DJAGE_WERROR=ON "-DJAGE_EXCEPTIONS=${EXCEPTIONS}" "-DJAGE_VERSION=${VERSION}")
 if(OSX_DEPLOYMENT_TARGET)
     list(APPEND _args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${OSX_DEPLOYMENT_TARGET}")
@@ -10,6 +10,13 @@ endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" ${_args} OUTPUT_VARIABLE _out ERROR_VARIABLE _out RESULT_VARIABLE _code)
 if(NOT _code EQUAL 0)
     message(FATAL_ERROR "the configure failed:\n${_out}")
+endif()
+if(_out MATCHES "-- (Fetching [^\n]*)")
+    message(FATAL_ERROR "a fully disconnected configure downloads: ${CMAKE_MATCH_1}")
+endif()
+file(STRINGS "${BINARY_DIR}/deps-manifest.txt" _arcore REGEX "arcore")
+if(_arcore)
+    message(FATAL_ERROR "a build without the ARCore backend and its tests asks for its SDK: ${_arcore}")
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --target jage_os_sources_check OUTPUT_VARIABLE _out ERROR_VARIABLE _out RESULT_VARIABLE _code)
 if(NOT _code EQUAL 0)

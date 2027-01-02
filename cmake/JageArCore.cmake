@@ -3,6 +3,10 @@
 # platform (the host tests the backend over it), the rest on Android only.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/JageDownload.cmake")
+# the backend is Android's own, and the tests of its conversions read the header on every host; no other build needs the SDK
+if(NOT ANDROID AND NOT JAGE_BUILD_TESTS)
+    return()
+endif()
 set(JAGE_ARCORE_VERSION "1.57.0")
 set(JAGE_ARCORE_HEADER_SHA "0dfc2ae3f70acaca7b1fa28e9303a2ce8f1212836809f21306e9226a4d383b50")
 set(JAGE_ARCORE_LICENSE_SHA "b67f54fb536b298fee009ff59d26e344e4e720640e9e5666c1f9da5ed7c261cd")

@@ -55,7 +55,7 @@ function(jage_tree_tag out)
     set(${out} "${_tag}" PARENT_SCOPE)
 endfunction()
 
-# jage_download(<urls> <file> <SHA256|SHA512> <hash> <status-var>): <urls> is a list, each try takes the next one (a mirror after the primary); <status-var> gets file(DOWNLOAD)'s STATUS form, 0 on success.
+# jage_download(<urls> <file> <SHA256|SHA512> <hash> <status-var>): <urls> is a list, each try takes the next one (a mirror after the primary); <status-var> gets file(DOWNLOAD)'s STATUS form, 0 on success. With FETCHCONTENT_FULLY_DISCONNECTED no try is made.
 function(jage_download urls file algo hash status_var)
     if(NOT JAGE_DOWNLOAD_ATTEMPTS MATCHES "^[1-9][0-9]*$" OR NOT JAGE_DOWNLOAD_WAIT MATCHES "^[0-9]+$")
         message(FATAL_ERROR "JAGE_DOWNLOAD_ATTEMPTS must be a whole number from 1 and JAGE_DOWNLOAD_WAIT whole seconds from 0, not ${JAGE_DOWNLOAD_ATTEMPTS} and ${JAGE_DOWNLOAD_WAIT}")
@@ -68,6 +68,10 @@ function(jage_download urls file algo hash status_var)
             return()
         endif()
         file(REMOVE "${file}")
+    endif()
+    if(FETCHCONTENT_FULLY_DISCONNECTED)
+        set(${status_var} "1;\"FETCHCONTENT_FULLY_DISCONNECTED is on and ${file} is not there with the hash ${_want}\"" PARENT_SCOPE)
+        return()
     endif()
     jage_tree_tag(_tag)
     set(_part "${file}.${_tag}.part")  # one partial file per build tree, so two configures on one JAGE_DEPS_DIR never remove each other's
