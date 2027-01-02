@@ -302,7 +302,7 @@ int cmd_textureset(std::span<const std::string_view> args) {
     const std::string verb(args[0]);
     std::vector<std::string> given{"textureset." + verb}, plain;
     Array take;
-    const auto pair = [&](const char* key, const Value& v) { given.push_back(std::string(key) + "=" + core::json::write(v)); };
+    const auto pair = [&](const char* key, const Value& value) { given.push_back(std::string(key) + "=" + core::json::write(value)); };
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string_view x = args[i];
         if (x == "--overwrite" || x == "--rename") { pair(x == "--rename" ? "rename" : "overwrite", Value(true)); continue; }
@@ -347,8 +347,8 @@ std::map<std::string, NormalGreen> known_greens(const Session& s) {
     const Value* sets = s.project() != nullptr ? s.project()->settings().find(kProjectKey) : nullptr;
     const Value* green = sets != nullptr ? sets->find("green") : nullptr;
     if (green == nullptr || green->type() != Type::Object) return out;
-    for (const auto& [tool, v] : green->as_object())
-        if (v.type() == Type::String && (v.as_string() == "up" || v.as_string() == "down")) out[tool == kNoTool ? std::string() : tool] = v.as_string() == "up" ? NormalGreen::Up : NormalGreen::Down;
+    for (const auto& [tool, way] : green->as_object())
+        if (way.type() == Type::String && (way.as_string() == "up" || way.as_string() == "down")) out[tool == kNoTool ? std::string() : tool] = way.as_string() == "up" ? NormalGreen::Up : NormalGreen::Down;
     return out;
 }
 bool keep_green(Session& s, const std::string& tool, NormalGreen green, std::string& error) {

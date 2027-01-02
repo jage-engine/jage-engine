@@ -245,6 +245,8 @@ ACCEPTED = {
        for command in ("edit", "editor", "editor-restart", "mcp", "new", "project") for option in ("--goto", "--line", "--column")},
     **{(command, option): "a colour of the editor's style sheet that the Roads window reads, not an option of jage " + command
        for command in ("edit", "editor", "editor-restart", "mcp", "new", "project") for option in ("--fg-dim", "--line-strong")},
+    **{("canvas-bench", option): "a literal of the editor's windows and its MCP server, reached through the name begin_frame that the graphics device shares with the Game view"
+       for option in ("--goto", "--line", "--column", "--fg-dim", "--line-strong", "--json", "--session")},
 }
 
 
