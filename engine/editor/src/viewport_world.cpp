@@ -143,7 +143,7 @@ struct DisplayParams {
     float inverse_view_projection[16];  // camera-relative: ndc to a direction from the eye
     float camera[4];                    // position, grid fade distance
     float forward[4];                   // view direction, 1 when the id pass drew the mask and its depth
-    float outline[4];                   // colour, width in pixels
+    float outline[4];                   // colour, width in pixels, 0 for none
     float grid[4];                      // minor alpha, major alpha, 1 to draw, pixels per point
     float size[4];                      // width, height, 1 / width, 1 / height
     float cells[4];                     // fine and coarse cells in metres, plane (0=XZ, 1=XY, 2=YZ), ortho_size (0 in perspective)
@@ -3259,12 +3259,12 @@ bool SceneView::draw_in_frame(std::string& error) {
         std::memcpy(params.inverse_view_projection, vp.inverse().m, sizeof params.inverse_view_projection);
         params.camera[0] = eye[0]; params.camera[1] = eye[1]; params.camera[2] = eye[2];
         params.camera[3] = std::max(60.0f, std::fabs(s_.camera.y) * 30.0f);
-        params.forward[0] = fw[0]; params.forward[1] = fw[1]; params.forward[2] = fw[2]; params.forward[3] = mask_.valid() && gizmos && (gizmos->outline || picked_) ? 1.0f : 0.0f;
+        params.forward[0] = fw[0]; params.forward[1] = fw[1]; params.forward[2] = fw[2]; params.forward[3] = mask_.valid() && gizmos ? 1.0f : 0.0f;  // the grid asks for the depth also while nothing is chosen
         params.ground[0] = ground_scale_[0]; params.ground[1] = ground_scale_[1]; params.ground[2] = ground_.valid() && overlays_shown() ? 1.0f : 0.0f;
         const UserPreferences& prefs = user_preferences(s_);
         params.outline[0] = prefs.selection_outline[0]; params.outline[1] = prefs.selection_outline[1]; params.outline[2] = prefs.selection_outline[2];
         const float outline = gizmos && gizmos->outline ? gizmos->outline->width : 2;
-        params.outline[3] = std::max(1.0f, std::round(outline * scale_));
+        params.outline[3] = gizmos && (gizmos->outline || picked_) ? std::max(1.0f, std::round(outline * scale_)) : 0.0f;
         params.grid[0] = 0.22f; params.grid[1] = 0.45f; params.grid[2] = (overlays_shown() && !s_.camera.mode_2d) ? 1.0f : 0.0f; params.grid[3] = scale_;  // lines a point wide at any scale
         params.grid_color[0] = prefs.grid[0]; params.grid_color[1] = prefs.grid[1]; params.grid_color[2] = prefs.grid[2]; params.grid_color[3] = 1.0f;
         // with snapping on the grid is the move step's, its coarse lines ten of them; a metre without
