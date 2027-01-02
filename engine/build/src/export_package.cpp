@@ -538,9 +538,8 @@ bool feed_archive(const std::string& feed, const FeedEntry& entry, std::string& 
 
 bool extract_package(const ZipTree& tree, std::string_view archive, const ExportManifest& m, std::string_view strip, const std::vector<std::string>& components, const std::string& partial,
                      const std::string& dest, std::string& error, const std::vector<std::string>& carried) {
-    (void)platform::remove_directory(partial);
+    if (!platform::create_new_private_directory(partial)) { error = "cannot write " + partial; return false; }
     const auto fail = [&](std::string why) { error = std::move(why); (void)platform::remove_directory(partial); return false; };
-    if (!platform::create_directories(partial)) return fail("cannot write " + partial);
     for (const ExportFile& f : m.files) {
         if (!f.component.empty() && !components.empty() && std::find(components.begin(), components.end(), f.component) == components.end()) continue;
         std::vector<std::uint8_t> bytes;

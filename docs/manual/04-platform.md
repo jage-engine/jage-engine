@@ -407,6 +407,8 @@ One name has one file and the next one replaces it, the census's go with its rec
 
 Tests: `platform.process_children` `a_child_that_stands_leaves_the_stacks_of_its_threads_before_it_is_ended` (a child whose main thread and worker stand in functions of their own: both functions and the worker's name are in the text, on Windows the dump beside it; on Linux a foreign program's threads without functions; no path, no file) and `build.shader_census` `a_child_that_never_answers_ends_at_its_stall_limit_naming_the_run_and_its_record` (the census's and the check's record and message).
 
+For a new private work folder use `create_new_private_directory`. It refuses an occupied name. `ScopedTempDir::private_in` gives such a folder a temporary name below a specified parent and returns an empty path on failure. A watched run can take an exact environment, like a tied run.
+
 ## Tied runs
 
 `run_tied(program_class, program, args, out)` is `run_process` for a tool this process answers for: a `cli.*` tool of `jage mcp` and an attached editor (chapter 14, "What an MCP caller reaches"), and the compilers and packers of a build ("Children end with their parent"). The child has no time limit, and it ends once this process is gone, however that one ended, a hard kill included. What the child left running after it ended by itself stays.

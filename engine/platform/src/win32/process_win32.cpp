@@ -417,13 +417,13 @@ bool run_process(ProgramClass program_class, std::string_view program, std::span
 }
 
 bool run_watched(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const ProcessWatch& watch, ProcessResult& out,
-                 std::string_view working_directory, std::span<const std::pair<std::string, std::string>> environment) {
+                 std::string_view working_directory, std::span<const std::pair<std::string, std::string>> environment, bool exact) {
     if (!detail::program_stated(program_class, program)) return false;
     out = ProcessResult{};
     if (!write_text(watch.progress_file, "")) return false;
     std::vector<std::pair<std::string, std::string>> env(environment.begin(), environment.end());
     env.emplace_back("JAGE_PROGRESS_FILE", watch.progress_file);
-    return run_child(program_class, program, args, out, working_directory, env, false, &watch);
+    return run_child(program_class, program, args, out, working_directory, env, exact, &watch);
 }
 
 bool run_tied(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory,

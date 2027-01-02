@@ -243,6 +243,22 @@ void sweep_dead_temp_dirs(std::string_view prefix) noexcept {
     }
 }
 
+bool create_new_private_directory(std::string_view path) {
+    const auto parent = parent_path(path);
+    bool taken = false;
+    return !path.empty() && (parent.empty() || create_directories(parent)) &&
+           detail::create_private_directory(path, taken) && create_private_directories(path);
+}
+
+ScopedTempDir ScopedTempDir::private_in(std::string_view folder, std::string_view tag) {
+    ScopedTempDir dir;
+    if (folder.empty()) return dir;
+    const auto seq = g_temp_seq.fetch_add(1, std::memory_order_relaxed);
+    const auto path = join(folder, sanitize_tag(tag) + "-" + std::to_string(current_process_id()) + "-" + std::to_string(seq));
+    if (create_new_private_directory(path)) dir.path_ = path;
+    return dir;
+}
+
 ScopedTempDir::ScopedTempDir(std::string_view tag, bool create_now, std::string_view prefix, bool emit_kept)
     : emit_kept_(emit_kept) {
     const std::string root = temp_directory();

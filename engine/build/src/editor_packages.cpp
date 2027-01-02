@@ -110,7 +110,7 @@ bool pack_editor_package(const EditorPackageChange& c, std::string& file, std::s
     Bytes bytes;
     if (!platform::read_file_bounded(c.assembly, kMaxAssembly, bytes)) { error = "cannot read " + c.assembly + " (limit 64 MiB)"; return false; }
     if (!check_code(bytes, error)) return false;
-    const platform::ScopedTempDir snapshot("editor-package");
+    const auto snapshot = platform::ScopedTempDir::private_in(platform::process_temp_directory(), "editor-package");
     const auto dll = snapshot.child(kAssembly);
     if (snapshot.path().empty() || !platform::write_file(dll, bytes)) { error = "cannot stage tools.dll"; return false; }
     ExportPackResult out;

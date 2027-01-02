@@ -62,6 +62,8 @@ Each read gives a fresh copy. Write each declared output once. A missing input, 
 
 Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix epoch), `context.Random` for an engine random stream seeded with 1 and explicit encodings and byte order for portable output. The worker checks direct calls in the step and its compiled helpers for common sources of variation, including the host clock and file system. This check cannot predict calls made through reflection or every library. Run code only from authors you trust.
 
+The build stages code and data in fresh private folders under `cache/build`. The bake worker receives system and build settings only. The shader census plays the game with the variables `jage play` gives it, without signing keys or tokens.
+
 Each invocation runs in a fresh child of the editor profile. It starts no extension and needs no scene. The build hashes the command, assemblies, file names and input bytes and saves all outputs together in `cache/build/bake`. A damaged entry is rebuilt. `--clean` skips cache reads.
 
 `--verify-bake` always runs twice, the second time in reverse order, and reports the step and file on a byte difference. Only after every step succeeds does the build publish cache entries and include the files in the layout. Cancellation ends the worker with its parent. Test `cli.bake_steps` checks the same bytes on every host and keeps the previous layout through failures and cancellation.

@@ -1,5 +1,6 @@
 // source: own, manual 28 "Bake steps in C#"
 #include "bake_steps.hpp"
+#include "worker_environment.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -61,7 +62,8 @@ struct Step {
     std::string name, command, cache, assembly, key;
     std::vector<std::string> inputs, outputs;
     std::vector<Bytes> results;
-    platform::ScopedTempDir work{"bake-step"};
+    explicit Step(std::string_view root) : work(platform::ScopedTempDir::private_in(root, "inputs")) {}
+    platform::ScopedTempDir work;
     bool hit = false;
 };
 
@@ -74,7 +76,7 @@ bool worker(const platform::ScopedTempDir& dir, const std::string& assembly, con
     constexpr std::string_view args[] = {"build", "--trust-extensions"};
     const std::pair<std::string, std::string> env[] = {{"JAGE_BAKE_WORKER", "1"}};
     platform::ProcessResult result;
-    if (platform::run_tied(platform::ProgramClass::Engine, platform::executable_path(), args, result, dir.path(), env) &&
+    if (platform::run_tied(platform::ProgramClass::Engine, platform::executable_path(), args, result, dir.path(), worker_environment(env), true) &&
         result.exit_code == 0 && result.signal == 0) return true;
     if (!platform::read_text(dir.child("failure.txt"), error))
         error = "the editor process stopped during bake (" + std::to_string(result.exit_code) + ") " + result.stderr_text + result.stdout_text;
@@ -164,7 +166,7 @@ bool cached(const scene::Project& project, Step& step) {
 }
 
 bool run(const std::string& assembly, Step& step, bool compare, std::string& error) {
-    const platform::ScopedTempDir dir("bake-result");
+    const auto dir = platform::ScopedTempDir::private_in(platform::parent_path(step.work.path()), "result");
     if (!worker(dir, assembly, Value(Array{Value(step.command)}), step.work.path(), error)) return false;
     for (std::size_t i = 0; i < step.outputs.size(); ++i) {
         Bytes bytes;
@@ -211,8 +213,13 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
         }
     }
     core::Work work("Prepare bake steps");
+    std::string folder;
+    if (!project.cache_file("build", folder, error)) return false;
+    const auto stage = platform::ScopedTempDir::private_in(folder, "bake-run");
+    if (stage.path().empty()) { error = "cannot create the bake folder in cache/build"; return false; }
     struct Unit {
-        platform::ScopedTempDir dir{"bake-code"};
+        explicit Unit(std::string_view root) : dir(platform::ScopedTempDir::private_in(root, "code")) {}
+        platform::ScopedTempDir dir;
         std::string assembly, key;
         Array calls;
         std::vector<std::size_t> indices;
@@ -220,13 +227,15 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
     std::map<std::string, Unit> units;
     std::vector<Step> steps;
     for (const auto& item : commands->as_array()) {
-        auto& step = steps.emplace_back();
+        auto& step = steps.emplace_back(stage.path());
+        if (step.work.path().empty()) { error = "cannot stage bake inputs"; return false; }
         step.name = item.as_string();
         const auto colon = step.name.find(':');
         const auto pin = colon == step.name.npos ? std::string() : step.name.substr(0, colon);
         step.command = colon == step.name.npos ? step.name : step.name.substr(colon + 1);
         if (colon == 0 || step.command.empty()) { error = "expected name/version:command in bake_steps"; return false; }
-        auto& unit = units[pin];
+        auto& unit = units.try_emplace(pin, stage.path()).first->second;
+        if (unit.dir.path().empty()) { error = "cannot stage bake code"; return false; }
         unit.calls.emplace_back(step.command);
         unit.indices.push_back(steps.size() - 1);
     }

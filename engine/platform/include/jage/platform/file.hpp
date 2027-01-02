@@ -125,6 +125,8 @@ struct FileIdentity {
 // The directory and its parents, the directory itself its owner's only (POSIX 0700, Windows owned by the user with an access list of the user alone),
 // narrowed when it was wider; false for a link at the name, on Apple for an access list entry, on Windows for an owner the process may not own with.
 [[nodiscard]] bool create_private_directories(std::string_view path);
+// As above, but the last component must be new.
+[[nodiscard]] bool create_new_private_directory(std::string_view path);
 
 // Makes a rename into the directory durable (POSIX fsync of the directory, true where the volume flushes none; Windows commits it with the rename).
 [[nodiscard]] bool sync_directory(std::string_view path);
@@ -529,6 +531,7 @@ void sweep_dead_temp_dirs(std::string_view prefix = kTempPrefix) noexcept;
 // sweeps dead owners' "<prefix>", "clr-debug-pipe-" and "dotnet-diagnostic-" entries.
 class ScopedTempDir {
 public:
+    [[nodiscard]] static ScopedTempDir private_in(std::string_view folder, std::string_view tag);
     explicit ScopedTempDir(std::string_view tag, bool create_now = true, std::string_view prefix = kTempPrefix, bool emit_kept = true);
     ScopedTempDir(ScopedTempDir&& other) noexcept;
     ScopedTempDir& operator=(ScopedTempDir&& other) noexcept;
@@ -542,6 +545,7 @@ public:
     [[nodiscard]] bool remove_now();
     [[nodiscard]] bool kept() const noexcept { return kept_; }
 private:
+    ScopedTempDir() = default;
     void cleanup() noexcept;
     std::string path_;
     bool emit_kept_ = true;

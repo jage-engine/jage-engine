@@ -98,7 +98,7 @@ enum class ProgramClass : std::uint8_t {
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> git_reading_environment();
 // The same run under a watch: the total time is never limited, only the time without a step (manual 04, "Watched runs").
 [[nodiscard]] bool run_watched(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const ProcessWatch& watch, ProcessResult& out,
-                               std::string_view working_directory = {}, std::span<const std::pair<std::string, std::string>> environment = {});
+                               std::string_view working_directory = {}, std::span<const std::pair<std::string, std::string>> environment = {}, bool exact = false);
 // As run_process for a tool this process answers for: it and what it started end once this process is gone, killed too (manual 04, "Tied runs").
 [[nodiscard]] bool run_tied(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory = {},
                             std::span<const std::pair<std::string, std::string>> environment = {}, bool exact = false);

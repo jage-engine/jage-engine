@@ -94,6 +94,9 @@ JAGE_TEST(confine, a_call_sets_the_backup_flag_only_in_its_folders) {
 JAGE_TEST(confine, a_private_folder_is_made_where_a_call_may_write) {
     Folders f;
     const p::ConfinementScope held(f.given());
+    const auto fresh = f.in.child("work/code");
+    JAGE_CHECK(p::create_new_private_directory(fresh) && p::is_owner_only(fresh));
+    JAGE_CHECK(!p::create_new_private_directory(fresh) && p::is_directory(fresh));
     JAGE_CHECK(p::create_private_directories(f.in.path()) && p::create_private_directories(f.in.child("a/b")) && p::is_directory(f.in.child("a/b")));
     JAGE_CHECK(!p::create_private_directories(f.out.child("a")) && !p::create_private_directories(f.read.path()) && !p::read_text(f.secret, f.text));
     const p::EngineRootAccess own(p::EngineRoot::FeedMemory, f.out.child("home"));

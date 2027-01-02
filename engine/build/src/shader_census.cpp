@@ -584,7 +584,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
     const std::string proven = engine_made_pipelines();
     const std::string jage = platform::executable_path();
     const std::string dir = census_directory(project);
-    if (!platform::create_directories(dir) || !platform::create_directories(cache)) { error = "cannot create " + dir + " and " + std::string(cache); return false; }
+    if (!platform::create_new_private_directory(dir) || !platform::create_directories(cache)) { error = "cannot create " + dir + " and " + std::string(cache); return false; }
     // Every child reads the exact capabilities that went into the cache key.
     const std::string table = table_text.empty() ? std::string() : platform::join(dir, "device.json");
     if (!table.empty() && !platform::write_text(table, table_text)) { error = "cannot write " + table; return false; }
