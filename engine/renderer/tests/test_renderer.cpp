@@ -44,6 +44,7 @@
 #include "jage/build/metal_library.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/core/platform_descriptor.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/ecs/hierarchy.hpp"
@@ -8380,26 +8381,31 @@ JAGE_TEST(lit, specialised_variants_and_the_lighting_forms) {
     s.debug_view = 0;
     s.max_lights_per_cluster = 64;
     s.sh_evaluation = rn::ShEvaluation::PerPixel;
-    jage::shaders::set_default_profile({});
-    rn::Renderer desktop(*dev);
-    jage::ecs::World dworld;
-    rn::TestScene dts;
-    const bool desktop_inited = init_renderer(desktop, error);
-    JAGE_CHECK(desktop_inited);
-    if (!desktop_inited) return;
-    JAGE_CHECK(rn::build_test_scene(desktop, dworld, dts, error));
-    jage::shaders::set_default_profile("low");
-    for (const std::uint32_t radius : {0u, 2u}) {
-        s.shadow_filter = radius;
-        JAGE_CHECK(renderer.render_to_image(world, s, pixels, error));
-        JAGE_CHECK((renderer.buckets().front().variant & (rn::kLitPcf0 | rn::kLitPcf1)) == (radius == 0 ? rn::kLitPcf0 : 0u));
+    // a platform from outside the tree whose shaders are the low profile's has no desktop variants to draw with
+    if (dev->capabilities().backend == jage::rhi::Backend::External && jage::core::platform_descriptor::kShaderProfile == "low") {
+        std::printf("    the filter read from the record is not compared: this platform has the low profile's shaders alone\n");
+    } else {
         jage::shaders::set_default_profile({});
-        std::vector<std::uint8_t> per_tap;
-        JAGE_CHECK(desktop.render_to_image(dworld, s, per_tap, error));
+        rn::Renderer desktop(*dev);
+        jage::ecs::World dworld;
+        rn::TestScene dts;
+        const bool desktop_inited = init_renderer(desktop, error);
+        JAGE_CHECK(desktop_inited);
+        if (!desktop_inited) return;
+        JAGE_CHECK(rn::build_test_scene(desktop, dworld, dts, error));
         jage::shaders::set_default_profile("low");
-        const std::size_t kernel_diff = jage::rhi::compare_reference(pixels, per_tap, 4);
-        if (kernel_diff != 0) std::printf("    shadow filter %u: %zu bytes differ between the fixed and the record's filter\n", radius, kernel_diff);
-        JAGE_CHECK(kernel_diff == 0);
+        for (const std::uint32_t radius : {0u, 2u}) {
+            s.shadow_filter = radius;
+            JAGE_CHECK(renderer.render_to_image(world, s, pixels, error));
+            JAGE_CHECK((renderer.buckets().front().variant & (rn::kLitPcf0 | rn::kLitPcf1)) == (radius == 0 ? rn::kLitPcf0 : 0u));
+            jage::shaders::set_default_profile({});
+            std::vector<std::uint8_t> per_tap;
+            JAGE_CHECK(desktop.render_to_image(dworld, s, per_tap, error));
+            jage::shaders::set_default_profile("low");
+            const std::size_t kernel_diff = jage::rhi::compare_reference(pixels, per_tap, 4);
+            if (kernel_diff != 0) std::printf("    shadow filter %u: %zu bytes differ between the fixed and the record's filter\n", radius, kernel_diff);
+            JAGE_CHECK(kernel_diff == 0);
+        }
     }
     s.shadow_filter = 1;
     // cross-fading instances draw in their own bucket with the dither clip; the others without it
