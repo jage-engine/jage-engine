@@ -1329,4 +1329,331 @@ JAGE_TEST(tile_palette, cut_paste_pick_100x20_stamp_hole_hidden_layer_and_fill_l
     s.shutdown();
 }
 
+// Palette tracks active layer tileset across layers/Inspector/scenes, refuses mismatched strokes, attaches on bare layer, and reloads disk edits.
+JAGE_TEST(tile_palette, palette_tracks_layer_tileset_blocks_mismatch_and_reloads_disk_edits) {
+    const jage::test::TempDir dir("tp-sync-ts");
+    const std::string proj = p::join(dir.path(), "SyncTs");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "SyncTs", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(proj)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/set_a.png", 2, 1));
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/set_b.png", 2, 1));
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/set_c.png", 2, 1));
+
+    const ed::CommandResult tsa = s.run("tile.set.new", obj({{"name", j::Value("set_a")}, {"from_sheet", j::Value("sprites/set_a.png")}}));
+    const ed::CommandResult tsb = s.run("tile.set.new", obj({{"name", j::Value("set_b")}, {"from_sheet", j::Value("sprites/set_b.png")}}));
+    JAGE_CHECK(tsa.ok && tsb.ok);
+    const std::string id_a = tsa.value.find("id")->as_string();
+    const std::string id_b = tsb.value.find("id")->as_string();
+    const std::uint64_t num_a = a::AssetId::parse(id_a).value;
+    const std::uint64_t num_b = a::AssetId::parse(id_b).value;
+
+    // Unknown tileset text on tile.layer.new refuses; non-number tile refuses.
+    JAGE_CHECK(!s.run("tile.layer.new", obj({{"name", j::Value("Bad")}, {"tileset", j::Value("no/such.tileset.json")}})).ok);
+
+    const ed::CommandResult la = s.run("tile.layer.new", obj({{"name", j::Value("LayerA")}, {"tileset", j::Value(id_a)}}));
+    const ed::CommandResult lb = s.run("tile.layer.new", obj({{"name", j::Value("LayerB")}, {"tileset", j::Value(id_b)}}));
+    const ed::CommandResult bare = s.run("tile.layer.new", obj({{"name", j::Value("LayerBare")}, {"tileset", j::Value("")}}));
+    JAGE_CHECK(la.ok && lb.ok && bare.ok);
+    const sc::LocalId lid_a = sc::LocalId::parse(la.value.find("created")->as_string());
+    const sc::LocalId lid_b = sc::LocalId::parse(lb.value.find("created")->as_string());
+    const sc::LocalId lid_bare = sc::LocalId::parse(bare.value.find("created")->as_string());
+
+    // Non-number tile argument or cell tile refuses instead of falling through to palette stamp.
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid_a.str())}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"tile", j::Value("grass")}})).ok);
+    j::Array bad_cells;
+    bad_cells.push_back(j::Array{j::Value(0), j::Value(0), j::Value("grass")});
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid_a.str())}, {"cells", j::Value(bad_cells)}})).ok);
+
+    ed::TilePalette& tp = ed::tile_palette(s);
+    tp.set_active_layer(lid_a);
+    JAGE_CHECK(tp.tileset_id == num_a);
+    tp.set_active_layer(lid_b);
+    JAGE_CHECK(tp.tileset_id == num_b);
+    tp.set_active_layer(lid_a);
+    JAGE_CHECK(tp.tileset_id == num_a);
+
+    // Changing LayerA's tile_set via Inspector property.set updates palette on sync_active_layer.
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(lid_a.str())}, {"type", j::Value("TileLayer2D")}, {"field", j::Value("tile_set")}, {"value", j::Value(id_b)}})).ok);
+    tp.sync_active_layer();
+    JAGE_CHECK(tp.tileset_id == num_b);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(lid_a.str())}, {"type", j::Value("TileLayer2D")}, {"field", j::Value("tile_set")}, {"value", j::Value(id_a)}})).ok);
+    tp.sync_active_layer();
+    JAGE_CHECK(tp.tileset_id == num_a);
+
+    // Dropping a new sheet switches palette to set_c while LayerA still uses set_a: painting into LayerA must refuse.
+    JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(2.0)}, {"y", j::Value(2.0)}, {"ortho_size", j::Value(6.0)}})).ok);
+    JAGE_CHECK(tp.drop_sheet("assets/sprites/set_c.png", err));
+    const std::uint64_t num_c = tp.tileset_id;
+    JAGE_CHECK(num_c != 0 && num_c != num_a);
+    tp.select_single_tile(1, 0);
+    tp.set_tool(ed::TileTool::Brush, true);
+    {
+        jage::ui::PointerEventRef dn{}; dn.kind = "down"; dn.button = 1; dn.x = 400.0f; dn.y = 300.0f;
+        jage::ui::PointerEventRef up{}; up.kind = "up"; up.button = 1; up.x = 400.0f; up.y = 300.0f;
+        JAGE_CHECK(tp.pointer(dn, 400.0f, 300.0f, 800.0f, 600.0f));
+        JAGE_CHECK(tp.pointer(up, 400.0f, 300.0f, 800.0f, 600.0f));
+    }
+    JAGE_CHECK(s.active()->doc->find(lid_a)->children.empty());
+    JAGE_CHECK(tp.status.find("different tile set") != std::string::npos);
+
+    // First interactive stroke on a layer without a tile_set attaches set_c and paints in one undo step.
+    tp.set_active_layer(lid_bare);
+    JAGE_CHECK(tp.tileset_id == num_c);
+    {
+        jage::ui::PointerEventRef dn{}; dn.kind = "down"; dn.button = 1; dn.x = 400.0f; dn.y = 300.0f;
+        jage::ui::PointerEventRef up{}; up.kind = "up"; up.button = 1; up.x = 400.0f; up.y = 300.0f;
+        JAGE_CHECK(tp.pointer(dn, 400.0f, 300.0f, 800.0f, 600.0f));
+        JAGE_CHECK(tp.pointer(up, 400.0f, 300.0f, 800.0f, 600.0f));
+    }
+    JAGE_CHECK(tp.active_layer_tileset_id() == num_c && !s.active()->doc->find(lid_bare)->children.empty());
+    JAGE_CHECK(s.undo().ok);
+    JAGE_CHECK(tp.active_layer_tileset_id() == 0 && s.active()->doc->find(lid_bare)->children.empty());
+
+    // Switching scene tab switches active layer and palette tileset to the other scene's layer.
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("second")}, {"camera_and_light", j::Value(false)}})).ok);
+    const ed::CommandResult l2 = s.run("tile.layer.new", obj({{"name", j::Value("S2Layer")}, {"tileset", j::Value(id_b)}}));
+    JAGE_CHECK(l2.ok);
+    JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    tp.sync_active_layer();
+    JAGE_CHECK(tp.active_layer == lid_a && tp.tileset_id == num_a);
+    JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("second")}})).ok);
+    tp.sync_active_layer();
+    JAGE_CHECK(tp.active_layer == sc::LocalId::parse(l2.value.find("created")->as_string()) && tp.tileset_id == num_b);
+
+    // External edit to set_b.tileset.json on disk reloads through the asset watcher without reopening.
+    const std::string tsb_full = p::join(proj, "assets/tilesets/set_b.tileset.json");
+    std::string raw;
+    JAGE_CHECK(p::read_text(tsb_full, raw));
+    ph::TileSetData mod;
+    JAGE_CHECK(ph::parse_tileset(raw, mod, err));
+    ph::TileDef extra;
+    extra.id = 50;
+    extra.name = "disk_reloaded";
+    extra.solid = true;
+    extra.shape.kind = ph::TileShapeKind::Full;
+    extra.shape.preset = "full";
+    extra.order = 50;
+    mod.tiles.push_back(extra);
+    const std::uint64_t rev_before = ph::tileset_revision();
+    JAGE_CHECK(p::write_text(tsb_full, ph::write_tileset_json(mod)));
+    JAGE_CHECK(s.run("asset.scan").ok);
+    tp.tick();
+    JAGE_CHECK(ph::tileset_revision() > rev_before);
+    const auto reloaded = ph::tileset_data(num_b);
+    JAGE_CHECK(reloaded && reloaded->find(50) != nullptr);
+    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(l2.value.find("created")->as_string())}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"tile", j::Value(50)}})).ok);
+    s.shutdown();
+}
+
+// Every tile command enforces runtime cell bounds and 64-bit area limits without overflow or stalling.
+JAGE_TEST(tile_palette, cell_coordinates_enforce_runtime_bounds_and_prevent_overflow) {
+    const jage::test::TempDir dir("tp-bounds");
+    const std::string proj = p::join(dir.path(), "Bounds");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "Bounds", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(proj)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/base.png", 2, 1));
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("s")}, {"from_sheet", j::Value("sprites/base.png")}}));
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("L")}, {"tileset", j::Value(ts.value.find("id")->as_string())}}));
+    const std::string lid = lay.value.find("created")->as_string();
+
+    // Far/overflowing coordinates must fail immediately across all 7 coordinate-taking commands.
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(20'000'000)}, {"y", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(4294967296.0)}, {"y", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(1.5)}, {"y", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.rect", obj({{"layer", j::Value(lid)}, {"x0", j::Value(-2'000'000'000)}, {"y0", j::Value(0)}, {"x1", j::Value(2'000'000'000)}, {"y1", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.rect", obj({{"layer", j::Value(lid)}, {"x0", j::Value(-2'000'000)}, {"y0", j::Value(0)}, {"x1", j::Value(2'000'000)}, {"y1", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.line", obj({{"layer", j::Value(lid)}, {"x0", j::Value(0)}, {"y0", j::Value(0)}, {"x1", j::Value(2'000'000)}, {"y1", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.line", obj({{"layer", j::Value(lid)}, {"x0", j::Value(-20'000'000)}, {"y0", j::Value(0)}, {"x1", j::Value(-19'999'990)}, {"y1", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.fill", obj({{"layer", j::Value(lid)}, {"x", j::Value(20'000'000)}, {"y", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    JAGE_CHECK(!s.run("tile.erase", obj({{"layer", j::Value(lid)}, {"x0", j::Value(-2'000'000'000)}, {"y0", j::Value(0)}, {"x1", j::Value(2'000'000'000)}, {"y1", j::Value(0)}})).ok);
+    JAGE_CHECK(!s.run("tile.erase", obj({{"layer", j::Value(lid)}, {"x", j::Value(20'000'000)}, {"y", j::Value(0)}})).ok);
+    JAGE_CHECK(!s.run("tile.pick", obj({{"layer", j::Value(lid)}, {"x", j::Value(20'000'000)}, {"y", j::Value(0)}})).ok);
+    JAGE_CHECK(!s.run("tile.move", obj({{"layer", j::Value(lid)}, {"x0", j::Value(16'000'000)}, {"y0", j::Value(0)}, {"x1", j::Value(16'000'005)}, {"y1", j::Value(0)}, {"dx", j::Value(100)}, {"dy", j::Value(0)}})).ok);
+    JAGE_CHECK(s.active()->doc->find(sc::LocalId::parse(lid))->children.empty());
+    s.shutdown();
+}
+
+// tile.set.new validates through parse_tileset (no crash on malformed shapes, no id truncation, rejects unknown sprites and >8191 sheet).
+JAGE_TEST(tile_palette, tile_set_new_uses_shared_parser_and_rejects_malformed_shapes_and_oversized_sheets) {
+    const jage::test::TempDir dir("tp-set-parse");
+    const std::string proj = p::join(dir.path(), "SetParse");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "SetParse", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(proj)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+
+    // Malformed polygon points [1, 2, 3] must fail with exact parser message, never crash.
+    j::Array bad_poly;
+    bad_poly.push_back(obj({{"id", j::Value(1)}, {"shape", obj({{"points", j::Value(j::Array{j::Value(1), j::Value(2), j::Value(3)})}})}}));
+    const ed::CommandResult r_poly = s.run("tile.set.new", obj({{"name", j::Value("bad_poly")}, {"tiles", j::Value(bad_poly)}}));
+    JAGE_CHECK(!r_poly.ok && r_poly.error.find("shape polygon point needs [x, y]") != std::string::npos);
+
+    // Empty shape object must fail.
+    j::Array bad_empty;
+    bad_empty.push_back(obj({{"id", j::Value(1)}, {"shape", obj({})}}));
+    JAGE_CHECK(!s.run("tile.set.new", obj({{"name", j::Value("bad_empty")}, {"tiles", j::Value(bad_empty)}})).ok);
+
+    // Out-of-range id 65537 must not wrap to 1.
+    j::Array bad_id;
+    bad_id.push_back(obj({{"id", j::Value(65537)}}));
+    JAGE_CHECK(!s.run("tile.set.new", obj({{"name", j::Value("bad_id")}, {"tiles", j::Value(bad_id)}})).ok);
+
+    // Unknown sprite must fail instead of silently clearing to 0.
+    j::Array bad_sp;
+    bad_sp.push_back(obj({{"id", j::Value(1)}, {"sprite", j::Value("no/such/sprite.png")}}));
+    JAGE_CHECK(!s.run("tile.set.new", obj({{"name", j::Value("bad_sp")}, {"tiles", j::Value(bad_sp)}})).ok);
+
+    // Oversized sheet (> 8,191 sprites) must refuse with clear error.
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/huge.png", 100, 82, 1));  // 8,200 sprites
+    const ed::CommandResult r_huge = s.run("tile.set.new", obj({{"name", j::Value("huge")}, {"from_sheet", j::Value("sprites/huge.png")}}));
+    JAGE_CHECK(!r_huge.ok && r_huge.error.find("8,191") != std::string::npos);
+    s.shutdown();
+}
+
+// Tile Palette virtualizes 1,000 tiles (scroll, click #1000, paint), avoids hover rebuilds, survives set swap during drag, previews moved cells, and toggles eye/lock.
+JAGE_TEST(tile_palette, panel_virtualizes_1000_tiles_avoids_hover_rebuild_holds_safe_set_and_previews_move) {
+    const jage::test::TempDir dir("tp-panel-1k");
+    const std::string proj = p::join(dir.path(), "Panel1K");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "Panel1K", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(err) && app.open_project(proj, err));
+    app.set_size(1280, 720);
+    app.set_dpi(1.0f);
+    JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+
+    j::Array tiles_1k;
+    tiles_1k.reserve(1000);
+    for (int i = 1; i <= 1000; ++i) {
+        tiles_1k.push_back(obj({{"id", j::Value(i)}, {"name", j::Value("t" + std::to_string(i))}, {"solid", j::Value(true)}}));
+    }
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("k1000")}, {"columns", j::Value(8)}, {"tiles", j::Value(tiles_1k)}}));
+    JAGE_CHECK(ts.ok);
+    const std::string ts_id = ts.value.find("id")->as_string();
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("Main")}, {"tileset", j::Value(ts_id)}}));
+    JAGE_CHECK(lay.ok);
+    const std::string lid = lay.value.find("created")->as_string();
+
+    JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(5.0)}, {"y", j::Value(5.0)}, {"ortho_size", j::Value(8.0)}})).ok);
+    JAGE_CHECK(s.run("window.show", obj({{"panel", j::Value("tile_palette")}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+
+    auto find_el = [&](std::string_view name) -> jage::ui::Element* {
+        return app.main_window().doc ? app.main_window().doc->root().find(name) : nullptr;
+    };
+
+    // Virtualized ListView holds all 125 rows (1,000 tiles) without instantiating all rows or capping at 256.
+    jage::ui::Element* sheet = find_el("tile-palette-sheet");
+    JAGE_CHECK(sheet != nullptr && sheet->item_count() == 125 && sheet->child_count() < 60);
+    JAGE_CHECK(find_el("tile-cell-1000") == nullptr);
+    if (sheet != nullptr) {
+        sheet->scroll_to_index(124);
+        JAGE_CHECK(app.main_window().doc->update());
+    }
+    jage::ui::Element* t1000 = find_el("tile-cell-1000");
+    JAGE_CHECK(t1000 != nullptr && t1000->on_click);
+    if (t1000 != nullptr && t1000->on_click) t1000->on_click(*t1000);
+    JAGE_CHECK(app.frame(0.016f));
+
+    ed::TilePalette& tp = ed::tile_palette(s);
+    JAGE_CHECK(!tp.stamp_cells.empty() && ph::tile_cell_id(tp.stamp_cells[0]) == 1000);
+    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(0)}, {"y", j::Value(0)}})).ok);
+    const ed::CommandResult pk = s.run("tile.pick", obj({{"layer", j::Value(lid)}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"select", j::Value(false)}}));
+    JAGE_CHECK(pk.ok && pk.value.find("tile")->as_int() == 1000);
+
+    // Hovering across 50 cells updates the footer text without rebuilding the tile sheet element.
+    tp.set_tool(ed::TileTool::Brush, true);
+    JAGE_CHECK(app.frame(0.016f));
+    const jage::ui::Element* sheet_before = find_el("tile-palette-sheet");
+    JAGE_CHECK(sheet_before != nullptr);
+    for (int i = 0; i < 50; ++i) {
+        jage::ui::PointerEventRef mv{};
+        mv.kind = "move";
+        mv.x = 100.0f + static_cast<float>(i) * 12.0f;
+        mv.y = 300.0f;
+        JAGE_CHECK(tp.pointer(mv, mv.x, mv.y, 800.0f, 600.0f));
+        JAGE_CHECK(app.frame(0.016f));
+    }
+    JAGE_CHECK(find_el("tile-palette-sheet") == sheet_before);
+
+    // Replacing the tileset mid-sheet-drag keeps a live shared_ptr and never crashes.
+    jage::ui::Element* c1 = find_el("tile-cell-1");
+    jage::ui::Element* c2 = find_el("tile-cell-2");
+    if (c1 == nullptr) {
+        if (jage::ui::Element* sh = find_el("tile-palette-sheet")) { sh->scroll_to_index(0); (void)app.main_window().doc->update(); }
+        c1 = find_el("tile-cell-1");
+        c2 = find_el("tile-cell-2");
+    }
+    JAGE_CHECK(c1 != nullptr && c2 != nullptr && c1->on_pointer && c2->on_pointer);
+    if (c1 != nullptr && c2 != nullptr) {
+        const std::uint64_t tsid_num = a::AssetId::parse(ts_id).value;
+        const auto orig_ts = ph::tileset_data(tsid_num);
+        jage::ui::PointerEventRef dn{}; dn.kind = "down"; dn.button = 1;
+        c1->on_pointer(*c1, dn);
+        auto fresh = std::make_shared<ph::TileSetData>();
+        fresh->name = "replaced";
+        fresh->columns = 8;
+        ph::TileDef td; td.id = 1; td.name = "a"; td.solid = true; fresh->tiles.push_back(td);
+        ph::bind_tileset(tsid_num, fresh);
+        jage::ui::PointerEventRef mv{}; mv.kind = "move"; mv.button = 1;
+        jage::ui::PointerEventRef up{}; up.kind = "up"; up.button = 1;
+        c2->on_pointer(*c2, mv);
+        c2->on_pointer(*c2, up);
+        JAGE_CHECK(tp.stamp_w == 2 && tp.stamp_h == 1);
+        ph::bind_tileset(tsid_num, orig_ts);
+    }
+
+    // Move preview emits the actual source tile ids & turns (not hardcoded tile 1).
+    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(2)}, {"y", j::Value(2)}, {"tile", j::Value(7)}, {"turn", j::Value(3)}})).ok);
+    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(4)}, {"y", j::Value(2)}, {"tile", j::Value(9)}, {"turn", j::Value(0)}})).ok);
+    tp.set_tool(ed::TileTool::Move, true);
+    tp.has_selection = true;
+    tp.sel_x0 = 2; tp.sel_y0 = 2; tp.sel_x1 = 4; tp.sel_y1 = 2;
+    {
+        jage::ui::PointerEventRef dn{}; dn.kind = "down"; dn.button = 1; dn.x = 400.0f; dn.y = 300.0f;
+        jage::ui::PointerEventRef mv{}; mv.kind = "move"; mv.button = 1; mv.x = 500.0f; mv.y = 250.0f;
+        JAGE_CHECK(tp.pointer(dn, 400.0f, 300.0f, 800.0f, 600.0f));
+        JAGE_CHECK(tp.pointer(mv, 500.0f, 250.0f, 800.0f, 600.0f));
+        std::vector<ed::TilePalette::PreviewCell> prev;
+        tp.collect_preview(prev);
+        bool saw_7 = false, saw_9 = false;
+        for (const auto& pc : prev) {
+            if (ph::tile_cell_id(pc.packed) == 7 && ph::tile_cell_turn(pc.packed) == 3) saw_7 = true;
+            if (ph::tile_cell_id(pc.packed) == 9 && ph::tile_cell_turn(pc.packed) == 0) saw_9 = true;
+        }
+        JAGE_CHECK(saw_7 && saw_9);
+        jage::ui::PointerEventRef esc{}; esc.kind = "cancel";
+        (void)tp.pointer(esc, 0.0f, 0.0f, 800.0f, 600.0f);
+    }
+
+    // Panel Eye and Lock buttons toggle both on and back off cleanly.
+    JAGE_CHECK(app.frame(0.016f));
+    const sc::LocalId lay_lid = sc::LocalId::parse(lid);
+    if (jage::ui::Element* eye = find_el("tile-layer-eye-0"); eye && eye->on_click) eye->on_click(*eye);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(ed::mark_of(s.edit_marks.hidden, *s.active()->doc, lay_lid) != ed::Mark::None);
+    if (jage::ui::Element* eye = find_el("tile-layer-eye-0"); eye && eye->on_click) eye->on_click(*eye);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(ed::mark_of(s.edit_marks.hidden, *s.active()->doc, lay_lid) == ed::Mark::None);
+
+    if (jage::ui::Element* lock = find_el("tile-layer-lock-0"); lock && lock->on_click) lock->on_click(*lock);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(ed::mark_of(s.edit_marks.locked, *s.active()->doc, lay_lid) != ed::Mark::None);
+    if (jage::ui::Element* lock = find_el("tile-layer-lock-0"); lock && lock->on_click) lock->on_click(*lock);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(ed::mark_of(s.edit_marks.locked, *s.active()->doc, lay_lid) == ed::Mark::None);
+    s.shutdown();
+}
+
 }  // namespace

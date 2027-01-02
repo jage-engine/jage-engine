@@ -47,7 +47,12 @@ public:
     [[nodiscard]] bool dragging() const noexcept { return drag_active_; }
     [[nodiscard]] bool fill_pending() const noexcept;
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
+    [[nodiscard]] std::uint64_t hover_revision() const noexcept { return hover_revision_; }
     void touch() noexcept { ++revision_; }
+    void touch_hover() noexcept { ++hover_revision_; }
+    [[nodiscard]] std::uint64_t active_layer_tileset_id() const;
+    void reset_project_state();
+    void queue_tileset_reload(std::uint64_t id, std::string rel_path, bool removed);
 
     void set_tool(TileTool next, bool activate_scene_tool = true);
     void set_active_layer(scene::LocalId id);
@@ -77,6 +82,7 @@ public:
 
 private:
     struct PendingFill;
+    struct PendingReload;
 
     bool screen_to_cell(float x, float y, float width, float height, int& cx, int& cy) const;
     void begin_async_fill(scene::LocalId layer_id, int sx, int sy);
@@ -87,13 +93,21 @@ private:
     void copy_selection(bool cut);
     void paste_clipboard();
     void delete_selection();
+    void pump_tileset_reloads();
+    [[nodiscard]] bool check_palette_matches_active_layer(std::string& error) const;
 
     Session& s_;
     std::uint64_t revision_ = 1;
+    std::uint64_t hover_revision_ = 1;
+    std::string seen_scene_name_;
+    scene::LocalId seen_layer_{};
+    std::uint64_t seen_layer_ts_ = 0;
     bool drag_active_ = false;
     int drag_x0_ = 0, drag_y0_ = 0, drag_x1_ = 0, drag_y1_ = 0;
     std::vector<std::pair<int, int>> stroke_cells_;
+    std::vector<PreviewCell> move_preview_cells_;
     std::unique_ptr<PendingFill> pending_fill_;
+    std::unique_ptr<PendingReload> pending_reload_;
 };
 
 [[nodiscard]] TilePalette& tile_palette(Session& s);

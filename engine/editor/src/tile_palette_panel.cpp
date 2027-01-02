@@ -65,8 +65,13 @@ public:
     void tick(Session& s, Element& root, float) override {
         TilePalette& tp = tile_palette(s);
         const std::uint64_t doc_rev = s.active() ? s.active()->revision : 0;
-        if (tp.revision() != seen_rev_ || doc_rev != seen_doc_rev_ || s.edit_marks.revision != seen_marks_rev_ || s.tool != seen_tool_) {
+        const std::string cur_scene = s.active() ? s.active()->name : std::string();
+        if (tp.revision() != seen_rev_ || doc_rev != seen_doc_rev_ || cur_scene != seen_scene_ ||
+            s.edit_marks.revision != seen_marks_rev_ || s.tool != seen_tool_ || ph::tileset_revision() != seen_ts_rev_) {
             dirty = true;
+        } else if (tp.hover_revision() != seen_hover_rev_) {
+            seen_hover_rev_ = tp.hover_revision();
+            if (Element* st = root.find("tile-palette-status")) st->set_text(footer_text(tp));
         }
         if (std::exchange(focus_rename_, false) && root.document() != nullptr) {
             if (Element* field = root.find("tile-layer-rename")) {
@@ -80,9 +85,12 @@ public:
         TilePalette& tp = tile_palette(s);
         tp.sync_active_layer();
         seen_rev_ = tp.revision();
+        seen_hover_rev_ = tp.hover_revision();
         seen_doc_rev_ = s.active() ? s.active()->revision : 0;
+        seen_scene_ = s.active() ? s.active()->name : std::string();
         seen_marks_rev_ = s.edit_marks.revision;
         seen_tool_ = s.tool;
+        seen_ts_rev_ = ph::tileset_revision();
 
         // 1. Tool icon strip: Select (S), Move (M), Brush (B), Rectangle (U), Line (L), Fill (G), Eraser (D), Picker (I).
         Element& tools_bar = add_child(root, "VisualElement", "tile-palette-tools", "jage-toolbar");
@@ -188,14 +196,14 @@ public:
                                                 locked ? "Unlock layer" : "Lock layer",
                                                 locked ? "jage-ghost jage-eye jage-eye--off" : "jage-ghost jage-eye jage-eye--idle");
                 own_click(lock, [&s, lid, locked](Element&) {
-                    (void)s.run(locked ? "view.unlock" : "view.lock", Value(Object{{"id", Value(lid.str())}}));
+                    (void)s.run("view.lock", Value(Object{{"id", Value(lid.str())}, {"on", Value(!locked)}}));
                     tile_palette(s).touch();
                 });
                 Element& eye = add_icon_button(row, "tile-layer-eye-" + std::to_string(i), hidden ? Icon::EyeOff : Icon::Eye,
                                                hidden ? "Show layer" : "Hide layer",
                                                hidden ? "jage-ghost jage-eye jage-eye--off" : "jage-ghost jage-eye jage-eye--idle");
                 own_click(eye, [&s, lid, hidden](Element&) {
-                    (void)s.run(hidden ? "view.show" : "view.hide", Value(Object{{"id", Value(lid.str())}}));
+                    (void)s.run("view.hide", Value(Object{{"id", Value(lid.str())}, {"on", Value(!hidden)}}));
                     tile_palette(s).touch();
                 });
 
@@ -215,15 +223,14 @@ public:
             }
         }
 
-        // 4. Tileset drop target & tile sheet grid (with multi-tile stamp drag selection).
-        Element& drop_box = add_child(root, "ScrollView", "tile-palette-drop", "jage-grow");
-        wire_drop_target(s, drop_box);
-
+        // 4. Tileset drop target & virtualized tile sheet grid (no 256-tile cap; holds shared_ptr to TileSetData).
         const auto ts = tp.current_tileset();
         if (!ts || ts->tiles.empty()) {
+            Element& drop_box = add_child(root, "ScrollView", "tile-palette-drop", "jage-grow");
+            wire_drop_target(s, drop_box);
             add_child(drop_box, "Label", "tile-palette-empty", "jage-hint", "Drop a sliced sprite sheet from Project here to create a .tileset.json.");
         } else {
-            Element& ts_hdr = add_child(drop_box, "VisualElement", "", "jage-toolbar");
+            Element& ts_hdr = add_child(root, "VisualElement", "", "jage-toolbar");
             add_child(ts_hdr, "Label", "tile-palette-name", "jage-title jage-grow", ts->name + " (" + std::to_string(ts->tiles.size()) + ")");
             Element& save_st = add_child(ts_hdr, "Button", "tile-stamp-save", "jage-seg", "Save Stamp");
             save_st.set_attribute("tooltip", "Keep the current tile or multi-tile stamp in this tileset");
@@ -231,42 +238,66 @@ public:
                 std::string err;
                 (void)tile_palette(s).save_current_stamp("", err);
             };
+            const std::uint64_t layer_ts = tp.active_layer_tileset_id();
+            if (layer_ts != 0 && tp.tileset_id != 0 && layer_ts != tp.tileset_id) {
+                add_child(root, "Label", "tile-palette-mismatch", "jage-hint", "Active layer uses a different tile set. Choose another layer or click + Layer.");
+            }
 
-            std::vector<const ph::TileDef*> ordered;
-            ordered.reserve(ts->tiles.size());
-            for (const ph::TileDef& td : ts->tiles) ordered.push_back(&td);
-            std::sort(ordered.begin(), ordered.end(), [](const ph::TileDef* a, const ph::TileDef* b) {
-                return a->order != b->order ? a->order < b->order : a->id < b->id;
+            struct SheetModel {
+                std::shared_ptr<const ph::TileSetData> ts;
+                std::vector<std::size_t> order;
+                std::uint32_t cols = 8;
+            };
+            auto sheet = std::make_shared<SheetModel>();
+            sheet->ts = ts;
+            sheet->cols = std::max(1u, ts->columns);
+            sheet->order.resize(ts->tiles.size());
+            for (std::size_t i = 0; i < ts->tiles.size(); ++i) sheet->order[i] = i;
+            std::sort(sheet->order.begin(), sheet->order.end(), [&](std::size_t ia, std::size_t ib) {
+                const ph::TileDef& a = ts->tiles[ia];
+                const ph::TileDef& b = ts->tiles[ib];
+                return a.order != b.order ? a.order < b.order : a.id < b.id;
             });
 
-            const std::uint32_t cols = std::max(1u, ts->columns);
-            const std::size_t max_shown = std::min<std::size_t>(ordered.size(), 256);
-            Element& grid = add_child(drop_box, "VisualElement", "tile-palette-sheet", "");
+            Element& drop_box = add_child(root, "ScrollView", "tile-palette-drop", "jage-grow");
+            wire_drop_target(s, drop_box);
+            Element& grid = add_child(drop_box, "ListView", "tile-palette-sheet", "jage-rows");
+            grid.set_focusable(false);
             wire_drop_target(s, grid);
 
             const std::uint16_t cur_primary = !tp.stamp_cells.empty() ? ph::tile_cell_id(tp.stamp_cells.front()) : 0;
-            for (std::size_t row_start = 0; row_start < max_shown; row_start += cols) {
-                Element& row_el = add_child(grid, "VisualElement", "", "jage-toolbar");
-                const std::size_t row_end = std::min(max_shown, row_start + cols);
+            const std::uint32_t cur_sw = tp.stamp_w;
+            const std::uint32_t cur_sh = tp.stamp_h;
+            const std::size_t row_count = (sheet->order.size() + sheet->cols - 1) / sheet->cols;
+            constexpr float kTileRowHeight = 40.0f;
+
+            grid.on_bind_row = [this, &s, sheet, cur_primary, cur_sw, cur_sh](Element& row_el, std::size_t row_idx) {
+                row_el.clear_children();
+                row_el.set_text("");
+                row_el.set_name("tile-sheet-row-" + std::to_string(row_idx));
+                row_el.set_attribute("class", "jage-toolbar");
+                const std::uint32_t cols = sheet->cols;
+                const std::size_t row_start = row_idx * cols;
+                const std::size_t row_end = std::min(sheet->order.size(), row_start + cols);
                 for (std::size_t idx = row_start; idx < row_end; ++idx) {
-                    const ph::TileDef* td = ordered[idx];
-                    const bool chosen = td->id == cur_primary && tp.stamp_w == 1 && tp.stamp_h == 1;
-                    Element& cell_btn = add_child(row_el, "Button", "tile-cell-" + std::to_string(td->id), chosen ? "jage-seg jage-seg--on" : "jage-seg", "");
-                    cell_btn.set_attribute("tooltip", td->name + " (#" + std::to_string(td->id) + ")");
-                    if (td->sprite != 0) {
+                    const ph::TileDef& td = sheet->ts->tiles[sheet->order[idx]];
+                    const bool chosen = td.id == cur_primary && cur_sw == 1 && cur_sh == 1;
+                    Element& cell_btn = add_child(row_el, "Button", "tile-cell-" + std::to_string(td.id), chosen ? "jage-seg jage-seg--on" : "jage-seg", "");
+                    cell_btn.set_attribute("tooltip", td.name + " (#" + std::to_string(td.id) + ")");
+                    if (td.sprite != 0) {
                         Element& img = add_child(cell_btn, "Image", "", "jage-terrain-thumb");
-                        img.set_attribute("src", "sprite:" + hex_id(td->sprite));
+                        img.set_attribute("src", "sprite:" + hex_id(td.sprite));
                     } else {
-                        cell_btn.set_text(std::to_string(td->id));
+                        cell_btn.set_text(std::to_string(td.id));
                     }
                     const int col_i = static_cast<int>(idx % cols);
                     const int row_i = static_cast<int>(idx / cols);
-                    cell_btn.on_click = [&s, tid = td->id](Element&) {
+                    cell_btn.on_click = [&s, tid = td.id](Element&) {
                         TilePalette& p = tile_palette(s);
                         p.select_single_tile(tid, 0);
                         p.set_tool(p.tool == TileTool::Eraser || p.tool == TileTool::Picker ? TileTool::Brush : p.tool, true);
                     };
-                    cell_btn.on_pointer = [this, &s, col_i, row_i, cols, ordered](Element&, const ui::PointerEventRef& ev) {
+                    cell_btn.on_pointer = [this, &s, col_i, row_i, sheet](Element&, const ui::PointerEventRef& ev) {
                         if (ev.kind == "down" && ev.button == 1) {
                             sheet_drag_ = true;
                             sheet_c0_ = sheet_c1_ = col_i;
@@ -284,10 +315,11 @@ public:
                                 std::vector<std::uint16_t> cells(static_cast<std::size_t>(sw) * sh, 0);
                                 for (int ry = r0; ry <= r1; ++ry) {
                                     for (int cx = c0; cx <= c1; ++cx) {
-                                        const std::size_t k = static_cast<std::size_t>(ry) * cols + static_cast<std::size_t>(cx);
-                                        if (k < ordered.size()) {
+                                        const std::size_t k = static_cast<std::size_t>(ry) * sheet->cols + static_cast<std::size_t>(cx);
+                                        if (k < sheet->order.size()) {
                                             const std::uint32_t sy = static_cast<std::uint32_t>(r1 - ry);
-                                            cells[static_cast<std::size_t>(sy) * sw + static_cast<std::uint32_t>(cx - c0)] = ph::pack_tile_cell(ordered[k]->id, 0);
+                                            const std::uint16_t tid = sheet->ts->tiles[sheet->order[k]].id;
+                                            cells[static_cast<std::size_t>(sy) * sw + static_cast<std::uint32_t>(cx - c0)] = ph::pack_tile_cell(tid, 0);
                                         }
                                     }
                                 }
@@ -298,11 +330,12 @@ public:
                         }
                     };
                 }
-            }
+            };
+            (void)grid.configure_list(row_count, kTileRowHeight);
 
             // 5. Saved own stamps strip.
             if (!ts->stamps.empty()) {
-                Element& st_bar = add_child(drop_box, "VisualElement", "tile-stamps-list", "jage-toolbar");
+                Element& st_bar = add_child(root, "VisualElement", "tile-stamps-list", "jage-toolbar");
                 add_child(st_bar, "Label", "", "jage-dim", "Stamps:");
                 for (std::size_t i = 0; i < ts->stamps.size(); ++i) {
                     const ph::TileStamp& st = ts->stamps[i];
@@ -318,15 +351,16 @@ public:
 
         // 6. Status footer.
         Element& footer = add_child(root, "VisualElement", "tile-palette-footer", "jage-toolbar");
-        std::string note = tp.status;
-        if (note.empty()) {
-            note = std::string(tile_tool_name(tp.tool));
-            if (tp.has_hover) note += " (" + std::to_string(tp.hover_x) + ", " + std::to_string(tp.hover_y) + ")";
-        }
-        add_child(footer, "Label", "tile-palette-status", "jage-dim jage-grow", note);
+        add_child(footer, "Label", "tile-palette-status", "jage-dim jage-grow", footer_text(tp));
     }
 
 private:
+    static std::string footer_text(const TilePalette& tp) {
+        if (!tp.status.empty()) return tp.status;
+        std::string note = std::string(tile_tool_name(tp.tool));
+        if (tp.has_hover) note += " (" + std::to_string(tp.hover_x) + ", " + std::to_string(tp.hover_y) + ")";
+        return note;
+    }
     static void wire_drop_target(Session& s, Element& el) {
         el.on_drag_over = [&s](Element&, ui::DragEvent& ev) {
             if (ev.data.type != "assets" || ev.data.items.empty() || s.assets() == nullptr) return;
@@ -346,8 +380,11 @@ private:
     }
 
     std::uint64_t seen_rev_ = 0;
+    std::uint64_t seen_hover_rev_ = 0;
     std::uint64_t seen_doc_rev_ = 0;
+    std::string seen_scene_;
     std::uint64_t seen_marks_rev_ = 0;
+    std::uint64_t seen_ts_rev_ = 0;
     std::string seen_tool_;
     bool sheet_drag_ = false;
     int sheet_c0_ = 0, sheet_r0_ = 0, sheet_c1_ = 0, sheet_r1_ = 0;

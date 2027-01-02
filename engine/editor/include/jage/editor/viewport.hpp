@@ -737,6 +737,7 @@ private:
     bool mode_held_ = false;
     physics::TileStats edit_tile_stats_{};
     std::string edit_tile_error_;
+    std::uint64_t tileset_rev_drawn_ = 0;
 };
 
 [[nodiscard]] SceneView& scene_view(Session& s);  // the session's, made on first use

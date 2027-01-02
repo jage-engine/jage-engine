@@ -1080,6 +1080,7 @@ bool SceneView::stale() const {
     if (!looks_.empty()) for (const Look& l : looks_) if (l.picture->ended && platform::monotonic_ns() >= l.until_ns) return true;
     if (showing_stream() && brings_new_) return true;
     if (const SceneTools* tools = find_scene_tools(const_cast<Session&>(s_)); tools != nullptr && tools->waiting()) return true;
+    if (tileset_rev_drawn_ != physics::tileset_revision()) return true;
     if ((showing_stream() && (stream_->terrain_material_changed() || stream_->edits_waiting())) || systems_wait()) return true;
     if (!has_rendered_ || redraw_ || s_.reads_changed_effects() || s_.particle_asset_change_serial() != particle_changes_seen_ || release_due() || shader_wait_.waiting() || mode_held_ || light_comes_ || (drag_drawn_ && !s_.pointer_drag_active()) || drawn_wanted_ || ids_partial_ || converging_ > 0 || greybox_pending_ || loading_ > 0 || documents_due() || levels_ > 0 || impostor_work().loading > 0 || !stencil_known_ || !sprite_dirty_.empty() || sprite_job_ != nullptr || !(key() == rendered_)) return true;
     if (!overlays_shown() || (!live_gizmos_ && gizmo_version_ == s_.version() && !audition_running(s_) && !volatile_gizmos(s_))) return false;
@@ -2926,6 +2927,7 @@ bool SceneView::draw_in_frame(std::string& error) {
             scripting::bindings::set_ui_glyph_clock(s_.in_window());
         }
     }
+    tileset_rev_drawn_ = physics::tileset_revision();
     bind_greybox_materials(s_, *renderer_, *world, settings_.get(), true, greybox_tried_);
     const renderer::ViewEffects effects = shown_effects(s_.view_look.on, graph_preview(s_).enabled);
     if (!s_.playing()) clock_.prepare(*world, effects.particles);
