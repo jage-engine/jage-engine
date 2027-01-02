@@ -146,8 +146,195 @@ struct ChunkMap {
     }
 };
 
-// Loads all TileChunk2D children of `layer_id` from `doc` into a ChunkMap.
-bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& out, std::string& error) {
+// Deterministic sorted assets.manifest.json text matching assets::Manifest::save byte for byte.
+std::string write_sorted_manifest_json(const assets::Manifest& copy) {
+    std::vector<const assets::ManifestEntry*> sorted;
+    sorted.reserve(copy.entries().size());
+    for (const assets::ManifestEntry& e : copy.entries()) sorted.push_back(&e);
+    std::sort(sorted.begin(), sorted.end(), [](const assets::ManifestEntry* a, const assets::ManifestEntry* b) {
+        return a->path < b->path || (a->path == b->path && a->id.value < b->id.value);
+    });
+    Array entries;
+    entries.reserve(sorted.size());
+    for (const assets::ManifestEntry* e : sorted) entries.push_back(assets::Manifest::to_json(*e));
+    Object root{
+        {"version", Value(1)},
+        {"default_licence", Value(std::string(copy.default_licence().empty() ? std::string_view("proprietary") : copy.default_licence()))},
+        {"entries", Value(std::move(entries))},
+    };
+    return core::json::write(Value(std::move(root))) + "\n";
+}
+
+std::string sanitize_stem(std::string_view raw) {
+    std::string out;
+    for (const char c : raw) {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') out.push_back(c);
+        else if (c >= 'A' && c <= 'Z') out.push_back(static_cast<char>(c - 'A' + 'a'));
+        else if (c == ' ') out.push_back('-');
+    }
+    while (!out.empty() && (out.front() == '-' || out.front() == '_')) out.erase(out.begin());
+    while (!out.empty() && (out.back() == '-' || out.back() == '_')) out.pop_back();
+    return out.empty() ? std::string("tileset") : out;
+}
+
+std::string free_tileset_rel(Session& s, std::string_view stem_raw) {
+    const std::string stem = sanitize_stem(stem_raw);
+    for (int n = 1; n <= 9999; ++n) {
+        const std::string cand = "assets/tilesets/" + stem + (n == 1 ? std::string() : ("-" + std::to_string(n))) + std::string(kTileSetEnding);
+        std::string full, err;
+        if (project_path(s, "path", cand, full, err) && !platform::exists(full)) return cand;
+    }
+    return "assets/tilesets/" + stem + std::string(kTileSetEnding);
+}
+
+struct LegacyLayerPlan {
+    bool has_legacy_chunks = false;
+    bool needs_tileset_write = false;
+    bool needs_layer_attach = false;
+    std::map<char, std::uint16_t> sym_to_packed;
+    std::string tileset_rel;
+    std::uint64_t tileset_id = 0;
+    std::shared_ptr<const ph::TileSetData> before_ts;
+    std::shared_ptr<ph::TileSetData> after_ts;
+};
+
+std::uint64_t resolve_tileset_id(Session& s, const std::string& arg);
+
+bool prepare_legacy_layer(Session& s, sc::LocalId layer_id, LegacyLayerPlan& out, std::string& error) {
+    out = {};
+    if (!s.active() || !s.active()->doc) { error = "no active scene"; return false; }
+    const sc::Document& doc = *s.active()->doc;
+    const sc::Entity* lay = doc.find(layer_id);
+    if (lay == nullptr) { error = "tile layer not found"; return false; }
+    const auto tlit = lay->components.find("TileLayer2D");
+    if (tlit == lay->components.end()) { error = "entity is not a TileLayer2D"; return false; }
+
+    std::set<char> used_symbols;
+    for (const sc::LocalId cid : lay->children) {
+        const sc::Entity* ce = doc.find(cid);
+        if (ce == nullptr) continue;
+        const auto cit = ce->components.find("TileChunk2D");
+        if (cit == ce->components.end()) continue;
+        const Value& cv = cit->second;
+        const Value* rows_v = cv.find("rows");
+        const bool has_rows = rows_v != nullptr && rows_v->type() == Type::Array && !rows_v->as_array().empty();
+        if (has_rows) continue;
+        const Value* cells_v = cv.find("cells");
+        if (cells_v != nullptr && cells_v->type() == Type::String && cells_v->as_string().size() == 256) {
+            out.has_legacy_chunks = true;
+            for (const char ch : cells_v->as_string()) if (ch != '.') used_symbols.insert(ch);
+        }
+    }
+    if (!out.has_legacy_chunks) return true;
+
+    struct RuleRec { std::uint64_t sprite = 0; bool solid = false; std::uint8_t turn = 0; int mask = 999; };
+    std::map<char, RuleRec> rules;
+    sc::LocalId rule_owner = layer_id;
+    if (const Value* leg = tlit->second.find("tileset"); leg != nullptr && leg->type() == Type::String && !leg->as_string().empty()) {
+        if (const sc::LocalId rid = sc::LocalId::parse(leg->as_string()); rid.valid() && doc.find(rid) != nullptr) rule_owner = rid;
+    }
+    if (const sc::Entity* owner = doc.find(rule_owner)) {
+        for (const sc::LocalId rid : owner->children) {
+            const sc::Entity* re = doc.find(rid);
+            if (re == nullptr) continue;
+            const auto rit = re->components.find("TileRule2D");
+            if (rit == re->components.end()) continue;
+            const Value& rv = rit->second;
+            const Value* sv = rv.find("symbol");
+            if (sv == nullptr || sv->type() != Type::String || sv->as_string().size() != 1) continue;
+            const char sym = sv->as_string()[0];
+            if (sym == '.') continue;
+            const int mask = rv.find("mask") && rv.find("mask")->is_number() ? static_cast<int>(rv.find("mask")->as_int()) : 256;
+            auto it = rules.find(sym);
+            const bool better = it == rules.end() || (mask == 256 && it->second.mask != 256) || (it->second.mask != 256 && mask < it->second.mask);
+            if (!better) continue;
+            RuleRec rec;
+            rec.mask = mask;
+            if (const Value* sp = rv.find("sprite"); sp != nullptr && sp->type() == Type::String && sp->as_string().size() == 16) {
+                if (const assets::AssetId aid = assets::AssetId::parse(sp->as_string()); aid.valid()) rec.sprite = aid.value;
+            }
+            rec.solid = rv.find("solid") && rv.find("solid")->type() == Type::Bool && rv.find("solid")->as_bool();
+            rec.turn = rv.find("turn") && rv.find("turn")->is_number() ? static_cast<std::uint8_t>(rv.find("turn")->as_int() & 7) : 0;
+            rules[sym] = rec;
+        }
+    }
+
+    // Load existing tile_set on the layer if present.
+    ph::TileSetData next;
+    next.name = lay->name.empty() ? std::string("layer") : lay->name;
+    next.columns = 8;
+    if (const Value* ts_v = tlit->second.find("tile_set"); ts_v != nullptr && ts_v->type() == Type::String && !ts_v->as_string().empty()) {
+        out.tileset_id = resolve_tileset_id(s, ts_v->as_string());
+        if (out.tileset_id != 0) {
+            out.before_ts = ph::tileset_data(out.tileset_id);
+            if (s.assets() != nullptr) {
+                if (const auto rec = s.assets()->find(assets::AssetId{out.tileset_id})) out.tileset_rel = "assets/" + rec->path;
+            }
+            if (out.before_ts) next = *out.before_ts;
+        }
+    } else {
+        out.needs_layer_attach = true;
+        out.needs_tileset_write = true;
+        out.tileset_rel = free_tileset_rel(s, lay->name);
+    }
+
+    std::uint16_t max_id = 0;
+    for (const ph::TileDef& td : next.tiles) max_id = std::max(max_id, td.id);
+    std::set<std::uint16_t> claimed_ids;
+
+    // Ensure every defined rule and every symbol used in legacy chunks maps to a distinct tile id.
+    std::set<char> all_syms = used_symbols;
+    for (const auto& [sym, _] : rules) all_syms.insert(sym);
+    for (const char sym : all_syms) {
+        const auto rit = rules.find(sym);
+        const std::string sym_name(1, sym);
+        std::uint16_t matched_id = 0;
+        for (const ph::TileDef& td : next.tiles) {
+            if (claimed_ids.contains(td.id)) continue;
+            if (td.name == sym_name) { matched_id = td.id; break; }
+            if (rit != rules.end() && rit->second.sprite != 0 && td.sprite == rit->second.sprite && td.solid == rit->second.solid) {
+                matched_id = td.id;
+                break;
+            }
+        }
+        if (matched_id == 0) {
+            if (rit == rules.end()) {
+                error = "legacy tile chunk uses symbol '" + sym_name + "' with no TileRule2D or matching tile";
+                return false;
+            }
+            if (max_id >= ph::kMaxTileId) { error = "tile set exceeds maximum 8,191 tiles"; return false; }
+            matched_id = static_cast<std::uint16_t>(max_id + 1);
+            max_id = matched_id;
+            ph::TileDef td;
+            td.id = matched_id;
+            td.name = sym_name;
+            td.sprite = rit->second.sprite;
+            td.solid = rit->second.solid;
+            td.shape.kind = td.solid ? ph::TileShapeKind::Full : ph::TileShapeKind::None;
+            td.shape.preset = td.solid ? "full" : "none";
+            td.order = static_cast<std::int32_t>(next.tiles.size());
+            next.tiles.push_back(std::move(td));
+            out.needs_tileset_write = true;
+        }
+        claimed_ids.insert(matched_id);
+        const std::uint8_t turn = rit != rules.end() ? rit->second.turn : 0;
+        out.sym_to_packed[sym] = ph::pack_tile_cell(matched_id, turn);
+    }
+
+    if (out.needs_tileset_write) {
+        std::sort(next.tiles.begin(), next.tiles.end(), [](const ph::TileDef& a, const ph::TileDef& b) { return a.id < b.id; });
+        const std::string written = ph::write_tileset_json(next);
+        out.after_ts = std::make_shared<ph::TileSetData>();
+        if (!ph::parse_tileset(written, *out.after_ts, error)) return false;
+        if (const sc::Project* proj = s.project()) ph::resolve_tileset_prefabs(*proj, *out.after_ts);
+    } else if (out.before_ts) {
+        out.after_ts = std::make_shared<ph::TileSetData>(*out.before_ts);
+    }
+    return true;
+}
+
+// Loads all TileChunk2D children of `layer_id` from `doc` into a ChunkMap; refuses damaged or duplicate chunks.
+bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& out, std::string& error, const LegacyLayerPlan* legacy = nullptr) {
     const sc::Entity* lay = doc.find(layer_id);
     if (lay == nullptr || !lay->components.contains("TileLayer2D")) { error = "entity is not a TileLayer2D"; return false; }
     for (const sc::LocalId cid : lay->children) {
@@ -158,20 +345,65 @@ bool read_layer_chunks(const sc::Document& doc, sc::LocalId layer_id, ChunkMap& 
         const Value& cv = it->second;
         const int cx = cv.find("x") && cv.find("x")->is_number() ? static_cast<int>(cv.find("x")->as_int()) : 0;
         const int cy = cv.find("y") && cv.find("y")->is_number() ? static_cast<int>(cv.find("y")->as_int()) : 0;
+        if (out.chunks.contains({cx, cy})) {
+            error = "duplicate TileChunk2D at (" + std::to_string(cx) + ", " + std::to_string(cy) + ") on " + ce->name + " (" + cid.str() + ")";
+            return false;
+        }
         ChunkMap::Entry& ent = out.chunks[{cx, cy}];
         ent.entity = cid;
         ent.cells.fill(0);
-        if (const Value* rows_v = cv.find("rows"); rows_v != nullptr && rows_v->type() == Type::Array && rows_v->as_array().size() == static_cast<std::size_t>(ph::kTileSide)) {
+        const Value* rows_v = cv.find("rows");
+        const Value* cells_v = cv.find("cells");
+        const bool has_rows_arr = rows_v != nullptr && rows_v->type() == Type::Array && !rows_v->as_array().empty();
+        const bool has_cells_str = cells_v != nullptr && cells_v->type() == Type::String && !cells_v->as_string().empty();
+        if (rows_v != nullptr && rows_v->type() != Type::Array) {
+            error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): rows must be an array";
+            return false;
+        }
+        if (cells_v != nullptr && cells_v->type() != Type::String) {
+            error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): cells must be a string";
+            return false;
+        }
+        if (has_rows_arr) {
+            if (rows_v->as_array().size() != static_cast<std::size_t>(ph::kTileSide)) {
+                error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): needs 16 tile rows, found " + std::to_string(rows_v->as_array().size());
+                return false;
+            }
             for (int y = 0; y < ph::kTileSide; ++y) {
                 const Value& rv = rows_v->as_array()[static_cast<std::size_t>(y)];
-                if (rv.type() != Type::String) { error = "invalid tile row"; return false; }
-                if (!ph::decode_tile_row(rv.as_string(), std::span<std::uint16_t, ph::kTileSide>(ent.cells.data() + static_cast<std::size_t>(y * ph::kTileSide), ph::kTileSide), error))
+                if (rv.type() != Type::String) {
+                    error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): row " + std::to_string(y) + " is not a string";
                     return false;
+                }
+                std::string derr;
+                if (!ph::decode_tile_row(rv.as_string(), std::span<std::uint16_t, ph::kTileSide>(ent.cells.data() + static_cast<std::size_t>(y * ph::kTileSide), ph::kTileSide), derr)) {
+                    error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + ") row " + std::to_string(y) + ": " + derr;
+                    return false;
+                }
             }
-        } else if (const Value* cells_v = cv.find("cells"); cells_v != nullptr && cells_v->type() == Type::String && cells_v->as_string().size() == 256) {
-            // Preserve legacy non-empty markers as id=1 only if someone later paints into this block.
+        } else if (has_cells_str) {
             const std::string& cs = cells_v->as_string();
-            for (std::size_t i = 0; i < 256; ++i) ent.cells[i] = cs[i] == '.' ? 0 : ph::pack_tile_cell(1, 0);
+            if (cs.size() != 256) {
+                error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): legacy cells needs 256 characters, found " + std::to_string(cs.size());
+                return false;
+            }
+            for (std::size_t i = 0; i < 256; ++i) {
+                const char ch = cs[i];
+                if (ch == '.') { ent.cells[i] = 0; continue; }
+                if (legacy == nullptr) {
+                    error = "legacy TileChunk2D " + ce->name + " (" + cid.str() + ") needs symbol mapping";
+                    return false;
+                }
+                const auto sit = legacy->sym_to_packed.find(ch);
+                if (sit == legacy->sym_to_packed.end()) {
+                    error = "legacy TileChunk2D " + ce->name + " (" + cid.str() + "): unmapped symbol '" + std::string(1, ch) + "'";
+                    return false;
+                }
+                ent.cells[i] = sit->second;
+            }
+        } else {
+            error = "damaged TileChunk2D " + ce->name + " (" + cid.str() + "): has neither 16 rows nor 256 cells";
+            return false;
         }
     }
     return true;
@@ -203,8 +435,28 @@ struct CommitStats {
     std::uint32_t chunks_touched = 0;
 };
 
-// Applies every dirty chunk in `map` onto `layer_id` in one batched undo step, creating/pruning chunks deterministically.
-bool commit_chunk_map(Session& s, sc::LocalId layer_id, const ChunkMap& map, bool prune_empty, CommitStats& stats, std::string& error) {
+// Participant that keeps physics::bind_tileset in sync with FileTransaction forward and undo.
+struct TileSetBinding {
+    std::uint64_t id = 0;
+    std::shared_ptr<const ph::TileSetData> before, after;
+};
+class TileSetParticipant final : public FileParticipant {
+public:
+    explicit TileSetParticipant(std::shared_ptr<TileSetBinding> b) : b_(std::move(b)) {}
+    std::optional<FileProblem> refuse(bool) const override { return std::nullopt; }
+    bool turn(bool forward, OnChange, std::string&) override {
+        if (b_->id == 0) return true;
+        if (const auto& d = forward ? b_->after : b_->before) ph::bind_tileset(b_->id, d);
+        else ph::unbind_tileset(b_->id);
+        return true;
+    }
+private:
+    std::shared_ptr<TileSetBinding> b_;
+};
+
+// Applies every dirty chunk in `map` onto `layer_id` in one batched undo step, including any legacy tileset migration.
+bool commit_chunk_map(Session& s, sc::LocalId layer_id, const ChunkMap& map, bool prune_empty, CommitStats& stats, std::string& error,
+                      LegacyLayerPlan* legacy = nullptr) {
     if (!s.active() || !s.active()->doc) { error = "no active scene"; return false; }
     const sc::Document& doc = *s.active()->doc;
     const sc::Entity* lay = doc.find(layer_id);
@@ -220,9 +472,66 @@ bool commit_chunk_map(Session& s, sc::LocalId layer_id, const ChunkMap& map, boo
     });
     if (dirty.empty()) return true;
 
+    const std::size_t mark = s.undo_mark();
+    std::uint64_t attached_ts_id = 0;
+    if (legacy != nullptr && legacy->needs_tileset_write && legacy->after_ts && s.has_project() && s.assets() != nullptr) {
+        std::string full;
+        if (!project_path(s, "tileset", legacy->tileset_rel, full, error)) return false;
+        const std::string written = ph::write_tileset_json(*legacy->after_ts);
+        std::optional<core::ContentHash> read_as;
+        if (std::string prev_txt; platform::exists(full) && platform::read_text(full, prev_txt)) read_as = core::content_hash(prev_txt);
+        const std::string under_assets = legacy->tileset_rel.substr(7);
+        const auto man_snap = s.assets()->manifest_snapshot();
+        assets::AssetId chosen_id{legacy->tileset_id};
+        bool add_manifest = false;
+        if (!chosen_id.valid() && man_snap) {
+            if (const assets::ManifestEntry* me = man_snap->find_path(under_assets); me != nullptr) chosen_id = me->id;
+            else {
+                chosen_id = assets::AssetId::sub(assets::AssetId{kTileSetIdNamespace}, under_assets);
+                if (man_snap->find(chosen_id) != nullptr) chosen_id = assets::AssetId::random();
+                add_manifest = true;
+            }
+        }
+        auto binding = std::make_shared<TileSetBinding>();
+        binding->id = chosen_id.value;
+        binding->before = legacy->before_ts;
+        binding->after = legacy->after_ts;
+        FilePlan plan("Migrate Legacy Tile Set " + legacy->tileset_rel);
+        plan.write(legacy->tileset_rel, written, read_as);
+        if (add_manifest && man_snap) {
+            const std::string man_path = platform::join(s.project_folder(), "assets.manifest.json");
+            std::string man_txt;
+            assets::Manifest copy;
+            if (platform::read_text(man_path, man_txt) && copy.load(man_path)) {
+                assets::ManifestEntry ne;
+                ne.id = chosen_id;
+                ne.path = under_assets;
+                ne.licence = std::string(copy.default_licence().empty() ? std::string_view("proprietary") : copy.default_licence());
+                copy.add(std::move(ne));
+                plan.write("assets.manifest.json", write_sorted_manifest_json(copy), core::content_hash(man_txt));
+            }
+        }
+        plan.with(scanned_state(s, plan));
+        plan.with(std::make_shared<TileSetParticipant>(binding));
+        FileResult fr;
+        if (const sc::Result fres = s.apply_files(plan, fr); !fres.ok) { error = fres.reason; return false; }
+        if (binding->id != 0) ph::bind_tileset(binding->id, legacy->after_ts);
+        attached_ts_id = binding->id;
+        legacy->tileset_id = attached_ts_id;
+        if (legacy->needs_layer_attach) tile_palette(s).set_tileset(legacy->tileset_rel, attached_ts_id);
+        s.touch("assets");
+    }
+
     sc::LocalId next_cid{};
     std::vector<sc::Command> batch;
-    batch.reserve(dirty.size() * 2);
+    batch.reserve(dirty.size() * 2 + 1);
+    if (legacy != nullptr && legacy->needs_layer_attach && attached_ts_id != 0) {
+        if (const auto tlit = lay->components.find("TileLayer2D"); tlit != lay->components.end()) {
+            Value updated = tlit->second;
+            updated.set("tile_set", Value(hex_id(attached_ts_id)));
+            batch.push_back(sc::cmd_set_component(layer_id, "TileLayer2D", std::move(updated)));
+        }
+    }
     for (const auto& [coord, ent] : dirty) {
         const auto [cx, cy] = coord;
         const bool empty = chunk_is_empty(ent->cells);
@@ -250,6 +559,7 @@ bool commit_chunk_map(Session& s, sc::LocalId layer_id, const ChunkMap& map, boo
     if (batch.empty()) return true;
     const sc::Result r = s.apply(sc::cmd_batch(std::move(batch)));
     if (!r.ok) { error = r.reason; return false; }
+    if (legacy != nullptr && legacy->needs_tileset_write) s.join_undo(mark);
     return true;
 }
 
@@ -296,6 +606,10 @@ bool check_layer_unlocked(Session& s, sc::LocalId layer_id, std::string& error) 
         error = "tile layer is locked";
         return false;
     }
+    if (mark_of(s.edit_marks.hidden, *s.active()->doc, layer_id) != Mark::None) {
+        error = "tile layer is hidden";
+        return false;
+    }
     return true;
 }
 
@@ -306,27 +620,35 @@ bool parse_stamp_arg(const CommandArgs& a, const TilePalette& tp, StampData& out
             error = "stamp needs width, height and cells";
             return false;
         }
-        const int w = static_cast<int>(wv->as_int()), h = static_cast<int>(hv->as_int());
-        if (w < 1 || w > 64 || h < 1 || h > 64 || cv->as_array().size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
+        const std::int64_t w64 = wv->as_int(), h64 = hv->as_int();
+        if (w64 < 1 || h64 < 1 || w64 > 1024 || h64 > 1024 || w64 * h64 > 1'000'000 ||
+            cv->as_array().size() != static_cast<std::size_t>(w64) * static_cast<std::size_t>(h64)) {
             error = "stamp size mismatch";
             return false;
         }
-        out.w = static_cast<std::uint32_t>(w);
-        out.h = static_cast<std::uint32_t>(h);
+        out.w = static_cast<std::uint32_t>(w64);
+        out.h = static_cast<std::uint32_t>(h64);
         out.cells.assign(cv->as_array().size(), 0);
         for (std::size_t i = 0; i < cv->as_array().size(); ++i) {
             const Value& ce = cv->as_array()[i];
             if (ce.type() == Type::Array && !ce.as_array().empty() && ce.as_array()[0].is_number()) {
-                const std::uint16_t tid = static_cast<std::uint16_t>(std::clamp<std::int64_t>(ce.as_array()[0].as_int(), 0, ph::kMaxTileId));
+                const std::int64_t raw_id = ce.as_array()[0].as_int();
+                if (raw_id < 0 || raw_id > ph::kMaxTileId) { error = "stamp tile id must be 0..8191"; return false; }
                 const std::uint8_t turn = ce.as_array().size() >= 2 && ce.as_array()[1].is_number() ? static_cast<std::uint8_t>(ce.as_array()[1].as_int() & 7) : 0;
-                out.cells[i] = ph::pack_tile_cell(tid, turn);
+                out.cells[i] = ph::pack_tile_cell(static_cast<std::uint16_t>(raw_id), turn);
             } else if (ce.is_number()) {
-                out.cells[i] = ph::pack_tile_cell(static_cast<std::uint16_t>(std::clamp<std::int64_t>(ce.as_int(), 0, ph::kMaxTileId)), 0);
+                const std::int64_t raw_id = ce.as_int();
+                if (raw_id < 0 || raw_id > ph::kMaxTileId) { error = "stamp tile id must be 0..8191"; return false; }
+                out.cells[i] = ph::pack_tile_cell(static_cast<std::uint16_t>(raw_id), 0);
+            } else {
+                error = "stamp cell must be [id, turn] or id";
+                return false;
             }
         }
         return true;
     }
-    if (const Value* tv = a.get("tile"); tv != nullptr && tv->is_number()) {
+    if (const Value* tv = a.get("tile"); tv != nullptr) {
+        if (!tv->is_number()) { error = "tile must be a number 0..8191"; return false; }
         const std::int64_t tid = tv->as_int();
         if (tid < 0 || tid > ph::kMaxTileId) { error = "tile id must be 0..8191"; return false; }
         const std::uint8_t turn = static_cast<std::uint8_t>(static_cast<int>(a.num("turn", 0.0)) & 7);
@@ -341,10 +663,9 @@ bool parse_stamp_arg(const CommandArgs& a, const TilePalette& tp, StampData& out
     return true;
 }
 
-std::uint64_t resolve_tileset_id(Session& s, const std::string& arg);
-
-// Loads the TileSetData attached to a TileLayer2D entity, or returns null with a reason.
-std::shared_ptr<const ph::TileSetData> layer_tileset(Session& s, sc::LocalId layer_id, std::string& error) {
+// Loads the TileSetData attached to a TileLayer2D entity, or falls back to a prepared legacy tileset.
+std::shared_ptr<const ph::TileSetData> layer_tileset(Session& s, sc::LocalId layer_id, std::string& error, const LegacyLayerPlan* legacy = nullptr) {
+    if (legacy != nullptr && legacy->has_legacy_chunks && legacy->after_ts) return legacy->after_ts;
     if (!s.active() || !s.active()->doc) { error = "no active scene"; return nullptr; }
     const sc::Entity* e = s.active()->doc->find(layer_id);
     if (e == nullptr) { error = "tile layer not found"; return nullptr; }
@@ -394,29 +715,11 @@ std::uint64_t resolve_tileset_id(Session& s, const std::string& arg) {
     return 0;
 }
 
-// Participant that keeps physics::bind_tileset in sync with FileTransaction forward and undo.
-struct TileSetBinding {
-    std::uint64_t id = 0;
-    std::shared_ptr<const ph::TileSetData> before, after;
-};
-class TileSetParticipant final : public FileParticipant {
-public:
-    explicit TileSetParticipant(std::shared_ptr<TileSetBinding> b) : b_(std::move(b)) {}
-    std::optional<FileProblem> refuse(bool) const override { return std::nullopt; }
-    bool turn(bool forward, OnChange, std::string&) override {
-        if (b_->id == 0) return true;
-        if (const auto& d = forward ? b_->after : b_->before) ph::bind_tileset(b_->id, d);
-        else ph::unbind_tileset(b_->id);
-        return true;
-    }
-private:
-    std::shared_ptr<TileSetBinding> b_;
-};
-
 // Bounded 4-connected BFS flood fill over a layer's used bounding box.
 struct FillResult {
     std::uint32_t changed = 0;
     bool clamped = false;
+    bool refused = false;
     int bounds[4] = {0, 0, 0, 0};
     std::string message;
 };
@@ -439,9 +742,10 @@ FillResult run_bounded_fill(ChunkMap& map, int sx, int sy, const StampData& stam
     const std::int64_t gw64 = static_cast<std::int64_t>(max_x) - static_cast<std::int64_t>(min_x) + 1;
     const std::int64_t gh64 = static_cast<std::int64_t>(max_y) - static_cast<std::int64_t>(min_y) + 1;
     constexpr std::int64_t kMaxCells = 2'000'000;
-    if (gw64 <= 0 || gh64 <= 0 || gw64 * gh64 > kMaxCells) {
+    if (gw64 <= 0 || gh64 <= 0 || gw64 > kMaxCells || gh64 > kMaxCells || gw64 * gh64 > kMaxCells) {
         out.clamped = true;
-        out.message = "fill stopped: used area exceeds 2,000,000 cells";
+        out.refused = true;
+        out.message = "fill refused: used area exceeds 2,000,000 cells";
         return out;
     }
     const std::size_t gw = static_cast<std::size_t>(gw64);
@@ -490,10 +794,12 @@ FillResult run_bounded_fill(ChunkMap& map, int sx, int sy, const StampData& stam
         if (gy + 1 < gh) try_push(cur + gw);
     }
 
+    const bool multi = stamp.w > 1 || stamp.h > 1;
     for (const std::uint32_t idx : queue) {
         const int wx = min_x + static_cast<int>(idx % gw);
         const int wy = min_y + static_cast<int>(idx / gw);
         const std::uint16_t val = stamp.at(wx - sx, wy - sy);
+        if (multi && ph::tile_cell_id(val) == 0) continue;
         if (map.set(wx, wy, val)) ++out.changed;
     }
     if (out.clamped) {
@@ -506,18 +812,25 @@ FillResult run_bounded_fill(ChunkMap& map, int sx, int sy, const StampData& stam
 
 struct TilePalette::PendingFill {
     sc::LocalId layer_id{};
+    std::string scene_name;
     int sx = 0, sy = 0;
     StampData stamp;
     ChunkMap map;
+    std::map<std::pair<int, int>, ph::TileBlockCells> before_map;
+    LegacyLayerPlan legacy;
     FillResult result;
     std::vector<std::pair<std::pair<int, int>, Value>> prepared;  // pre-built chunk JSON values sorted by (cy, cx)
     std::vector<std::pair<sc::LocalId, bool>> meta;               // (existing_entity, is_new)
+    std::vector<ph::TileBlockCells> before_cells;
+    std::vector<ph::TileBlockCells> after_cells;
+    std::vector<sc::LocalId> applied_entities;
     std::atomic<bool> compute_done{false};
     std::size_t applied = 0;
+    std::size_t slices_applied = 0;
     std::size_t undo_mark = 0;
     bool undo_started = false;
     std::uint64_t layer_stable = 0;
-    std::uint64_t doc_revision_at_start = 0;
+    std::uint64_t expected_doc_rev = 0;
 };
 
 TilePalette::TilePalette(Session& s) : s_(s) {
@@ -700,32 +1013,28 @@ void TilePalette::mirror_stamp_y() {
 }
 
 bool TilePalette::save_current_stamp(std::string_view name, std::string& error) {
-    auto cur = current_tileset();
-    if (!cur || tileset_path.empty()) { error = "no active tileset"; return false; }
-    ph::TileSetData updated = *cur;
-    ph::TileStamp st;
-    st.name = name.empty() ? ("Stamp " + std::to_string(updated.stamps.size() + 1)) : std::string(name);
-    st.width = stamp_w;
-    st.height = stamp_h;
-    st.cells = stamp_cells;
-    updated.stamps.push_back(std::move(st));
-    const std::string text = ph::write_tileset_json(updated);
-    std::string full;
-    if (!project_path(s_, "tileset", tileset_path, full, error)) return false;
-    auto parsed = std::make_shared<ph::TileSetData>();
-    if (!ph::parse_tileset(text, *parsed, error)) return false;
-    std::optional<core::ContentHash> read_as;
-    if (std::string existing; platform::read_text(full, existing)) read_as = core::content_hash(existing);
-    auto binding = std::make_shared<TileSetBinding>();
-    binding->id = tileset_id;
-    binding->before = cur;
-    binding->after = parsed;
-    FilePlan plan("Save Tile Stamp " + updated.stamps.back().name);
-    plan.write(tileset_path, text, read_as);
-    plan.with(std::make_shared<TileSetParticipant>(binding));
-    FileResult fr;
-    if (const sc::Result res = s_.apply_files(plan, fr); !res.ok) { error = res.reason; return false; }
-    status = "saved stamp " + updated.stamps.back().name;
+    Object args;
+    if (!tileset_path.empty()) args.emplace_back("tileset", Value(tileset_path));
+    else if (tileset_id != 0) args.emplace_back("tileset", Value(hex_id(tileset_id)));
+    if (!name.empty()) args.emplace_back("name", Value(std::string(name)));
+    Array scells;
+    scells.reserve(stamp_cells.size());
+    for (const std::uint16_t c : stamp_cells)
+        scells.emplace_back(Array{Value(static_cast<std::int64_t>(ph::tile_cell_id(c))), Value(static_cast<std::int64_t>(ph::tile_cell_turn(c)))});
+    args.emplace_back("stamp", Value(Object{
+        {"width", Value(static_cast<std::int64_t>(std::max(1u, stamp_w)))},
+        {"height", Value(static_cast<std::int64_t>(std::max(1u, stamp_h)))},
+        {"cells", Value(std::move(scells))},
+    }));
+    const CommandResult r = s_.run("tile.stamp.save", Value(std::move(args)));
+    if (!r.ok) {
+        error = r.error;
+        status = r.error;
+        touch();
+        return false;
+    }
+    const std::string saved_name = r.value.find("name") ? r.value.find("name")->as_string() : std::string(name);
+    status = "saved stamp " + saved_name;
     touch();
     return true;
 }
@@ -737,8 +1046,9 @@ bool TilePalette::drop_sheet(std::string_view asset_path, std::string& error) {
     if (const std::size_t slash = stem.rfind('/'); slash != std::string::npos) stem = stem.substr(slash + 1);
     if (const std::size_t dot = stem.find('.'); dot != std::string::npos) stem = stem.substr(0, dot);
     if (stem.empty()) stem = "tileset";
+    const std::string out_rel = free_tileset_rel(s_, stem);
     const CommandResult r = s_.run("tile.set.new", Value(Object{
-        {"name", Value(stem)},
+        {"path", Value(out_rel)},
         {"from_sheet", Value(rel)},
     }));
     if (!r.ok) { error = r.error; status = r.error; touch(); return false; }
@@ -793,27 +1103,31 @@ void TilePalette::begin_async_fill(sc::LocalId layer_id, int sx, int sy) {
     if (!check_layer_unlocked(s_, layer_id, err)) { status = err; touch(); return; }
     auto pf = std::make_unique<PendingFill>();
     pf->layer_id = layer_id;
+    pf->scene_name = s_.active()->name;
     pf->sx = sx;
     pf->sy = sy;
     pf->stamp.w = std::max(1u, stamp_w);
     pf->stamp.h = std::max(1u, stamp_h);
     pf->stamp.cells = stamp_cells.empty() ? std::vector<std::uint16_t>{ph::pack_tile_cell(1, 0)} : stamp_cells;
-    const auto ts_doc = layer_tileset(s_, layer_id, err);
+    if (!prepare_legacy_layer(s_, layer_id, pf->legacy, err)) { status = err; touch(); return; }
+    const auto ts_doc = layer_tileset(s_, layer_id, err, &pf->legacy);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, pf->stamp, err)) { status = err; touch(); return; }
-    if (!read_layer_chunks(*s_.active()->doc, layer_id, pf->map, err)) { status = err; touch(); return; }
+    if (!read_layer_chunks(*s_.active()->doc, layer_id, pf->map, err, &pf->legacy)) { status = err; touch(); return; }
     const sc::Entity* lay = s_.active()->doc->find(layer_id);
     if (lay == nullptr) return;
     pf->layer_stable = lay->stable;
-    pf->doc_revision_at_start = s_.active()->revision;
+    pf->expected_doc_rev = s_.active()->revision;
+    for (const auto& [coord, ent] : pf->map.chunks) pf->before_map[coord] = ent.cells;
 
     // Small layers fill synchronously (< 1 ms); large areas (> 4,096 cells) compute on a job and commit in bounded per-frame slices.
     int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
     const bool has_bounds = pf->map.used_bounds(bx0, by0, bx1, by1);
     const std::int64_t area = has_bounds ? (static_cast<std::int64_t>(bx1) - bx0 + 1) * (static_cast<std::int64_t>(by1) - by0 + 1) : 0;
-    if (area <= 4096) {
+    if (area <= 4096 || pf->legacy.needs_tileset_write) {
         const FillResult res = run_bounded_fill(pf->map, sx, sy, pf->stamp);
+        if (res.refused) { status = res.message; touch(); return; }
         CommitStats cs;
-        if (!commit_chunk_map(s_, layer_id, pf->map, false, cs, err)) { status = err; touch(); return; }
+        if (res.changed > 0 && !commit_chunk_map(s_, layer_id, pf->map, false, cs, err, &pf->legacy)) { status = err; touch(); return; }
         status = !res.message.empty() ? res.message : ("filled " + std::to_string(res.changed) + " cells");
         touch();
         return;
@@ -823,6 +1137,10 @@ void TilePalette::begin_async_fill(sc::LocalId layer_id, int sx, int sy) {
     pending_fill_ = std::move(pf);
     const auto work = [raw] {
         raw->result = run_bounded_fill(raw->map, raw->sx, raw->sy, raw->stamp);
+        if (raw->result.refused) {
+            raw->compute_done.store(true, std::memory_order_release);
+            return;
+        }
         std::vector<std::pair<std::pair<int, int>, const ChunkMap::Entry*>> dirty;
         for (const auto& [coord, ent] : raw->map.chunks) if (ent.dirty) dirty.emplace_back(coord, &ent);
         std::sort(dirty.begin(), dirty.end(), [](const auto& a, const auto& b) {
@@ -830,8 +1148,14 @@ void TilePalette::begin_async_fill(sc::LocalId layer_id, int sx, int sy) {
         });
         raw->prepared.reserve(dirty.size());
         raw->meta.reserve(dirty.size());
+        raw->before_cells.reserve(dirty.size());
+        raw->after_cells.reserve(dirty.size());
         for (const auto& [coord, ent] : dirty) {
             if (ent->is_new && chunk_is_empty(ent->cells)) continue;
+            ph::TileBlockCells prev{};
+            if (const auto bit = raw->before_map.find(coord); bit != raw->before_map.end()) prev = bit->second;
+            raw->before_cells.push_back(prev);
+            raw->after_cells.push_back(ent->cells);
             raw->prepared.emplace_back(coord, make_chunk_component(coord.first, coord.second, ent->cells));
             raw->meta.emplace_back(ent->entity, ent->is_new);
         }
@@ -856,8 +1180,69 @@ void TilePalette::tick() {
     if (!pending_fill_) return;
     if (!pending_fill_->compute_done.load(std::memory_order_acquire)) return;
     PendingFill& pf = *pending_fill_;
-    if (!s_.active() || !s_.active()->doc || s_.active()->doc->find(pf.layer_id) == nullptr) {
+
+    auto revert_partial_in_active = [&] {
+        if (pf.slices_applied == 0 || !s_.active() || !s_.active()->doc) return;
+        const sc::Document& cur_doc = *s_.active()->doc;
+        if (cur_doc.find(pf.layer_id) == nullptr) return;
+        std::vector<sc::Command> rev;
+        for (std::size_t k = 0; k < pf.applied && k < pf.applied_entities.size(); ++k) {
+            const sc::LocalId cid = pf.applied_entities[k];
+            const sc::Entity* ce = cur_doc.find(cid);
+            if (ce == nullptr) continue;
+            const auto cit = ce->components.find("TileChunk2D");
+            if (cit == ce->components.end()) continue;
+            const Value* rows_v = cit->second.find("rows");
+            if (rows_v == nullptr || rows_v->type() != Type::Array || rows_v->as_array().size() != static_cast<std::size_t>(ph::kTileSide)) continue;
+            ph::TileBlockCells live{};
+            bool ok_dec = true;
+            std::string derr;
+            for (int y = 0; y < ph::kTileSide; ++y) {
+                const Value& rv = rows_v->as_array()[static_cast<std::size_t>(y)];
+                if (rv.type() != Type::String || !ph::decode_tile_row(rv.as_string(), std::span<std::uint16_t, ph::kTileSide>(live.data() + static_cast<std::size_t>(y * ph::kTileSide), ph::kTileSide), derr)) {
+                    ok_dec = false;
+                    break;
+                }
+            }
+            if (!ok_dec) continue;
+            bool changed = false;
+            for (std::size_t i = 0; i < live.size(); ++i) {
+                if (live[i] == pf.after_cells[k][i] && pf.after_cells[k][i] != pf.before_cells[k][i]) {
+                    live[i] = pf.before_cells[k][i];
+                    changed = true;
+                }
+            }
+            if (!changed) continue;
+            if (pf.meta[k].second && chunk_is_empty(live)) rev.push_back(sc::cmd_destroy(cid));
+            else rev.push_back(sc::cmd_set_component(cid, "TileChunk2D", make_chunk_component(pf.prepared[k].first.first, pf.prepared[k].first.second, live)));
+        }
+        if (!rev.empty()) (void)s_.apply(sc::cmd_batch(std::move(rev)));
+    };
+
+    if (!s_.active() || !s_.active()->doc || s_.active()->name != pf.scene_name) {
+        if (pf.slices_applied > 0) {
+            if (OpenDocument* orig = s_.document(pf.scene_name); orig != nullptr && orig->doc && orig->undo && orig->revision == pf.expected_doc_rev && orig->undo->undo_count() > 0) {
+                (void)orig->undo->undo();
+                orig->undo->clear_redo();
+                ++orig->revision;
+            }
+        }
+        status = "fill cancelled: active scene changed";
         pending_fill_.reset();
+        touch();
+        return;
+    }
+    if (s_.active()->revision != pf.expected_doc_rev || s_.active()->doc->find(pf.layer_id) == nullptr) {
+        revert_partial_in_active();
+        status = "fill cancelled: scene changed during fill";
+        pending_fill_.reset();
+        touch();
+        return;
+    }
+    if (pf.result.refused) {
+        status = pf.result.message;
+        pending_fill_.reset();
+        touch();
         return;
     }
     if (pf.prepared.empty()) {
@@ -868,7 +1253,7 @@ void TilePalette::tick() {
     }
     JAGE_PROFILE_ZONE("tiles.fill.apply", "editor");
     if (!pf.undo_started) {
-        pf.undo_mark = s_.active()->undo->undo_count();
+        pf.undo_mark = s_.undo_mark();
         pf.undo_started = true;
     }
     const sc::Document& doc = *s_.active()->doc;
@@ -876,8 +1261,10 @@ void TilePalette::tick() {
     constexpr std::int64_t kBudgetNs = 3'500'000;  // <= 3.5 ms per frame so frames never stall
     constexpr std::size_t kMaxPerSlice = 24;
     std::vector<sc::Command> batch;
+    std::vector<sc::LocalId> slice_entities;
     sc::LocalId next_cid{};
     std::size_t count = 0;
+    const std::size_t slice_begin = pf.applied;
     while (pf.applied < pf.prepared.size() && count < kMaxPerSlice) {
         const auto [cx, cy] = pf.prepared[pf.applied].first;
         const auto [existing_ent, is_new] = pf.meta[pf.applied];
@@ -889,16 +1276,32 @@ void TilePalette::tick() {
             mk.stable = det_stable_id(doc, core::hash_combine(pf.layer_stable, ch_key));
             batch.push_back(std::move(mk));
             batch.push_back(sc::cmd_set_component(cid, "TileChunk2D", std::move(pf.prepared[pf.applied].second)));
+            slice_entities.push_back(cid);
         } else if (existing_ent.valid()) {
             batch.push_back(sc::cmd_set_component(existing_ent, "TileChunk2D", std::move(pf.prepared[pf.applied].second)));
+            slice_entities.push_back(existing_ent);
+        } else {
+            slice_entities.push_back({});
         }
         ++pf.applied;
         ++count;
         if (count >= 4 && platform::monotonic_ns() - t_start >= kBudgetNs) break;
     }
     if (!batch.empty()) {
-        (void)s_.apply(sc::cmd_batch(std::move(batch)));
+        const sc::Result r = s_.apply(sc::cmd_batch(std::move(batch)));
+        if (!r.ok) {
+            pf.applied = slice_begin;
+            if (pf.slices_applied > 0) (void)s_.undo();
+            status = "fill failed: " + r.reason;
+            s_.log(core::Severity::Warning, "tiles", status);
+            pending_fill_.reset();
+            touch();
+            return;
+        }
+        for (const sc::LocalId id : slice_entities) pf.applied_entities.push_back(id);
         s_.join_undo(pf.undo_mark);
+        pf.expected_doc_rev = s_.active()->revision;
+        ++pf.slices_applied;
     }
     if (pf.applied >= pf.prepared.size()) {
         status = !pf.result.message.empty() ? pf.result.message : ("filled " + std::to_string(pf.result.changed) + " cells");
@@ -992,11 +1395,20 @@ void TilePalette::copy_selection(bool cut) {
     if (!has_selection || !active_layer.valid() || !s_.active() || !s_.active()->doc) return;
     const int x0 = std::min(sel_x0, sel_x1), x1 = std::max(sel_x0, sel_x1);
     const int y0 = std::min(sel_y0, sel_y1), y1 = std::max(sel_y0, sel_y1);
-    const std::uint32_t w = static_cast<std::uint32_t>(std::min(64, x1 - x0 + 1));
-    const std::uint32_t h = static_cast<std::uint32_t>(std::min(64, y1 - y0 + 1));
-    ChunkMap map;
+    const std::int64_t w64 = static_cast<std::int64_t>(x1) - static_cast<std::int64_t>(x0) + 1;
+    const std::int64_t h64 = static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1;
+    if (w64 <= 0 || h64 <= 0 || w64 > 1024 || h64 > 1024 || w64 * h64 > 1'000'000) {
+        status = "selection too large to copy (max 1024 x 1024)";
+        touch();
+        return;
+    }
+    LegacyLayerPlan legacy;
     std::string err;
-    if (!read_layer_chunks(*s_.active()->doc, active_layer, map, err)) return;
+    if (!prepare_legacy_layer(s_, active_layer, legacy, err)) { status = err; touch(); return; }
+    ChunkMap map;
+    if (!read_layer_chunks(*s_.active()->doc, active_layer, map, err, &legacy)) { status = err; touch(); return; }
+    const std::uint32_t w = static_cast<std::uint32_t>(w64);
+    const std::uint32_t h = static_cast<std::uint32_t>(h64);
     clip_w = w; clip_h = h;
     clip_cells.assign(static_cast<std::size_t>(w) * h, 0);
     for (std::uint32_t dy = 0; dy < h; ++dy)
@@ -1234,7 +1646,7 @@ CommandResult cmd_tile_set_new(Session& s, const CommandArgs& a) {
     std::string full, error;
     if (!project_path(s, "path", rel, full, error)) return CommandResult::fail(error);
     const bool existed = platform::exists(full);
-    if (existed && !a.flag("overwrite") && a.get("tiles") == nullptr && a.str("from_sheet").empty())
+    if (existed && !a.flag("overwrite"))
         return CommandResult::fail("tileset already exists (pass overwrite=true): " + rel);
 
     ph::TileSetData data;
@@ -1386,15 +1798,7 @@ CommandResult cmd_tile_set_new(Session& s, const CommandArgs& a) {
             ne.path = under_assets;
             ne.licence = std::string(copy.default_licence().empty() ? std::string_view("proprietary") : copy.default_licence());
             copy.add(std::move(ne));
-            // Write manifest JSON through FilePlan so Undo restores it atomically.
-            Array entries;
-            for (const assets::ManifestEntry& e : copy.entries()) entries.push_back(assets::Manifest::to_json(e));
-            Object root{
-                {"version", Value(1)},
-                {"default_licence", Value(std::string(copy.default_licence().empty() ? std::string_view("proprietary") : copy.default_licence()))},
-                {"entries", Value(std::move(entries))},
-            };
-            plan.write("assets.manifest.json", core::json::write(Value(std::move(root))), core::content_hash(man_txt));
+            plan.write("assets.manifest.json", write_sorted_manifest_json(copy), core::content_hash(man_txt));
         }
     }
     plan.with(scanned_state(s, plan));
@@ -1470,6 +1874,76 @@ CommandResult cmd_tile_layer_new(Session& s, const CommandArgs& a) {
     }));
 }
 
+CommandResult cmd_tile_stamp_save(Session& s, const CommandArgs& a) {
+    if (!s.has_project() || s.assets() == nullptr) return CommandResult::fail("no project open");
+    TilePalette& tp = tile_palette(s);
+    std::string rel = a.str("tileset");
+    std::uint64_t tid = 0;
+    if (!rel.empty()) {
+        tid = resolve_tileset_id(s, rel);
+        if (!rel.starts_with("assets/") && tid != 0) {
+            if (const auto rec = s.assets()->find(assets::AssetId{tid})) rel = "assets/" + rec->path;
+        }
+    } else if (!tp.tileset_path.empty()) {
+        rel = tp.tileset_path;
+        tid = tp.tileset_id != 0 ? tp.tileset_id : resolve_tileset_id(s, rel);
+    } else if (tp.tileset_id != 0) {
+        tid = tp.tileset_id;
+        if (const auto rec = s.assets()->find(assets::AssetId{tid})) rel = "assets/" + rec->path;
+    }
+    if (rel.empty() || !rel.ends_with(kTileSetEnding)) return CommandResult::fail("no active tileset");
+    std::string full, error;
+    if (!project_path(s, "tileset", rel, full, error)) return CommandResult::fail(error);
+    std::string disk_txt;
+    if (!platform::read_text(full, disk_txt)) return CommandResult::fail("cannot read tileset " + rel);
+    const core::ContentHash read_as = core::content_hash(disk_txt);
+
+    ph::TileSetData updated;
+    if (!ph::parse_tileset(disk_txt, updated, error)) return CommandResult::fail(rel + ": " + error);
+    auto before_parsed = std::make_shared<ph::TileSetData>(updated);
+    if (const sc::Project* proj = s.project()) ph::resolve_tileset_prefabs(*proj, *before_parsed);
+
+    StampData stamp;
+    if (!parse_stamp_arg(a, tp, stamp, error)) return CommandResult::fail(error);
+    if (stamp.w > 64 || stamp.h > 64) return CommandResult::fail("saved stamp width and height must be 1..64");
+    if (!validate_stamp_in_set(updated, stamp, error)) return CommandResult::fail(error);
+
+    ph::TileStamp st;
+    st.name = a.str("name");
+    if (st.name.empty()) st.name = "Stamp " + std::to_string(updated.stamps.size() + 1);
+    st.width = stamp.w;
+    st.height = stamp.h;
+    st.cells = stamp.cells;
+    const std::string saved_name = st.name;
+    updated.stamps.push_back(std::move(st));
+
+    const std::string written = ph::write_tileset_json(updated);
+    auto after_parsed = std::make_shared<ph::TileSetData>();
+    if (!ph::parse_tileset(written, *after_parsed, error)) return CommandResult::fail(error);
+    if (const sc::Project* proj = s.project()) ph::resolve_tileset_prefabs(*proj, *after_parsed);
+
+    if (tid == 0) tid = resolve_tileset_id(s, rel);
+    auto binding = std::make_shared<TileSetBinding>();
+    binding->id = tid;
+    binding->before = before_parsed;
+    binding->after = after_parsed;
+    FilePlan plan("Save Tile Stamp " + saved_name);
+    plan.write(rel, written, read_as);
+    plan.with(std::make_shared<TileSetParticipant>(binding));
+    return files_first(s, "tile.stamp.save", a, std::move(plan), [binding, rel, saved_name, after_parsed](Session& to, const sc::Result& step) {
+        if (!step.ok) return CommandResult::fail(step.reason);
+        if (binding->id != 0) ph::bind_tileset(binding->id, after_parsed);
+        tile_palette(to).touch();
+        to.touch("assets");
+        return CommandResult::success(Value(Object{
+            {"tileset", Value(rel)},
+            {"name", Value(saved_name)},
+            {"stamps", Value(static_cast<std::int64_t>(after_parsed->stamps.size()))},
+            {"undo", Value(true)},
+        }));
+    });
+}
+
 CommandResult cmd_tile_paint(Session& s, const CommandArgs& a) {
     JAGE_PROFILE_ZONE("tiles.paint", "editor");
     std::string error;
@@ -1477,19 +1951,23 @@ CommandResult cmd_tile_paint(Session& s, const CommandArgs& a) {
     if (!layer_id.valid() || !check_layer_unlocked(s, layer_id, error)) return CommandResult::fail(error);
     StampData stamp;
     if (!parse_stamp_arg(a, tile_palette(s), stamp, error)) return CommandResult::fail(error);
-    const auto ts_doc = layer_tileset(s, layer_id, error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
+    const auto ts_doc = layer_tileset(s, layer_id, error, &legacy);
     if (!ts_doc) return CommandResult::fail(error);
     if (a.get("cells") == nullptr) {
         if (!validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
     }
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
+    const bool multi = stamp.w > 1 || stamp.h > 1;
     const auto place_stamp = [&](int ox, int oy) {
         for (std::uint32_t dy = 0; dy < stamp.h; ++dy) {
             for (std::uint32_t dx = 0; dx < stamp.w; ++dx) {
                 const std::uint16_t val = stamp.cells[static_cast<std::size_t>(dy) * stamp.w + dx];
+                if (multi && ph::tile_cell_id(val) == 0) continue;
                 if (map.set(ox + static_cast<int>(dx), oy + static_cast<int>(dy), val)) ++changed;
             }
         }
@@ -1535,7 +2013,7 @@ CommandResult cmd_tile_paint(Session& s, const CommandArgs& a) {
     }
 
     CommitStats cs;
-    if (!commit_chunk_map(s, layer_id, map, false, cs, error)) return CommandResult::fail(error);
+    if (!commit_chunk_map(s, layer_id, map, false, cs, error, &legacy)) return CommandResult::fail(error);
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},
         {"changed", Value(static_cast<std::int64_t>(changed))},
@@ -1554,21 +2032,28 @@ CommandResult cmd_tile_rect(Session& s, const CommandArgs& a) {
     const int x1 = std::max(static_cast<int>(a.num("x0")), static_cast<int>(a.num("x1")));
     const int y0 = std::min(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
     const int y1 = std::max(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
-    if (static_cast<std::int64_t>(x1 - x0 + 1) * (y1 - y0 + 1) > 1'000'000) return CommandResult::fail("rectangle exceeds 1,000,000 cells");
+    if ((static_cast<std::int64_t>(x1) - static_cast<std::int64_t>(x0) + 1) * (static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1) > 1'000'000)
+        return CommandResult::fail("rectangle exceeds 1,000,000 cells");
     StampData stamp;
     if (!parse_stamp_arg(a, tile_palette(s), stamp, error)) return CommandResult::fail(error);
-    const auto ts_doc = layer_tileset(s, layer_id, error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
+    const auto ts_doc = layer_tileset(s, layer_id, error, &legacy);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
+    const bool multi = stamp.w > 1 || stamp.h > 1;
     for (int y = y0; y <= y1; ++y)
-        for (int x = x0; x <= x1; ++x)
-            if (map.set(x, y, stamp.at(x - x0, y - y0))) ++changed;
+        for (int x = x0; x <= x1; ++x) {
+            const std::uint16_t val = stamp.at(x - x0, y - y0);
+            if (multi && ph::tile_cell_id(val) == 0) continue;
+            if (map.set(x, y, val)) ++changed;
+        }
 
     CommitStats cs;
-    if (!commit_chunk_map(s, layer_id, map, false, cs, error)) return CommandResult::fail(error);
+    if (!commit_chunk_map(s, layer_id, map, false, cs, error, &legacy)) return CommandResult::fail(error);
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},
         {"changed", Value(static_cast<std::int64_t>(changed))},
@@ -1587,22 +2072,28 @@ CommandResult cmd_tile_line(Session& s, const CommandArgs& a) {
     const int x1 = static_cast<int>(a.num("x1")), y1 = static_cast<int>(a.num("y1"));
     StampData stamp;
     if (!parse_stamp_arg(a, tile_palette(s), stamp, error)) return CommandResult::fail(error);
-    const auto ts_doc = layer_tileset(s, layer_id, error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
+    const auto ts_doc = layer_tileset(s, layer_id, error, &legacy);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     std::vector<std::pair<int, int>> pts;
     bresenham_cells(x0, y0, x1, y1, pts);
     std::uint32_t changed = 0;
+    const bool multi = stamp.w > 1 || stamp.h > 1;
     for (const auto& [cx, cy] : pts) {
         for (std::uint32_t dy = 0; dy < stamp.h; ++dy)
-            for (std::uint32_t dx = 0; dx < stamp.w; ++dx)
-                if (map.set(cx + static_cast<int>(dx), cy + static_cast<int>(dy), stamp.cells[static_cast<std::size_t>(dy) * stamp.w + dx])) ++changed;
+            for (std::uint32_t dx = 0; dx < stamp.w; ++dx) {
+                const std::uint16_t val = stamp.cells[static_cast<std::size_t>(dy) * stamp.w + dx];
+                if (multi && ph::tile_cell_id(val) == 0) continue;
+                if (map.set(cx + static_cast<int>(dx), cy + static_cast<int>(dy), val)) ++changed;
+            }
     }
 
     CommitStats cs;
-    if (!commit_chunk_map(s, layer_id, map, false, cs, error)) return CommandResult::fail(error);
+    if (!commit_chunk_map(s, layer_id, map, false, cs, error, &legacy)) return CommandResult::fail(error);
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},
         {"changed", Value(static_cast<std::int64_t>(changed))},
@@ -1619,14 +2110,17 @@ CommandResult cmd_tile_fill(Session& s, const CommandArgs& a) {
     const int sx = static_cast<int>(a.num("x")), sy = static_cast<int>(a.num("y"));
     StampData stamp;
     if (!parse_stamp_arg(a, tile_palette(s), stamp, error)) return CommandResult::fail(error);
-    const auto ts_doc = layer_tileset(s, layer_id, error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
+    const auto ts_doc = layer_tileset(s, layer_id, error, &legacy);
     if (!ts_doc || !validate_stamp_in_set(*ts_doc, stamp, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     const FillResult fr = run_bounded_fill(map, sx, sy, stamp);
+    if (fr.refused) return CommandResult::fail(fr.message);
     CommitStats cs;
-    if (fr.changed > 0 && !commit_chunk_map(s, layer_id, map, false, cs, error)) return CommandResult::fail(error);
+    if (fr.changed > 0 && !commit_chunk_map(s, layer_id, map, false, cs, error, &legacy)) return CommandResult::fail(error);
     if (!fr.message.empty()) {
         tile_palette(s).status = fr.message;
         s.log(core::Severity::Info, "tiles", fr.message);
@@ -1647,8 +2141,10 @@ CommandResult cmd_tile_erase(Session& s, const CommandArgs& a) {
     std::string error;
     const sc::LocalId layer_id = resolve_layer(s, a, error);
     if (!layer_id.valid() || !check_layer_unlocked(s, layer_id, error)) return CommandResult::fail(error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     std::uint32_t changed = 0;
     if (const Value* cv = a.get("cells"); cv != nullptr && cv->type() == Type::Array) {
@@ -1662,6 +2158,8 @@ CommandResult cmd_tile_erase(Session& s, const CommandArgs& a) {
         const int x1 = std::max(static_cast<int>(a.num("x0")), static_cast<int>(a.num("x1")));
         const int y0 = std::min(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
         const int y1 = std::max(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
+        if ((static_cast<std::int64_t>(x1) - static_cast<std::int64_t>(x0) + 1) * (static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1) > 1'000'000)
+            return CommandResult::fail("erase rectangle exceeds 1,000,000 cells");
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x)
                 if (map.set(x, y, 0)) ++changed;
@@ -1672,7 +2170,7 @@ CommandResult cmd_tile_erase(Session& s, const CommandArgs& a) {
     }
 
     CommitStats cs;
-    if (!commit_chunk_map(s, layer_id, map, true, cs, error)) return CommandResult::fail(error);
+    if (!commit_chunk_map(s, layer_id, map, true, cs, error, &legacy)) return CommandResult::fail(error);
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},
         {"changed", Value(static_cast<std::int64_t>(changed))},
@@ -1685,16 +2183,22 @@ CommandResult cmd_tile_pick(Session& s, const CommandArgs& a) {
     std::string error;
     const sc::LocalId layer_id = resolve_layer(s, a, error);
     if (!layer_id.valid()) return CommandResult::fail(error);
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
     const bool has_rect = a.get("x0") != nullptr && a.get("y0") != nullptr && a.get("x1") != nullptr && a.get("y1") != nullptr;
     if (!has_rect && (a.get("x") == nullptr || a.get("y") == nullptr)) return CommandResult::fail("x and y (or x0, y0, x1, y1) are required");
     const int x0 = has_rect ? std::min(static_cast<int>(a.num("x0")), static_cast<int>(a.num("x1"))) : static_cast<int>(a.num("x"));
     const int x1 = has_rect ? std::max(static_cast<int>(a.num("x0")), static_cast<int>(a.num("x1"))) : x0;
     const int y0 = has_rect ? std::min(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1"))) : static_cast<int>(a.num("y"));
     const int y1 = has_rect ? std::max(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1"))) : y0;
-    const std::uint32_t w = static_cast<std::uint32_t>(std::clamp(x1 - x0 + 1, 1, 64));
-    const std::uint32_t h = static_cast<std::uint32_t>(std::clamp(y1 - y0 + 1, 1, 64));
+    const std::int64_t w64 = static_cast<std::int64_t>(x1) - static_cast<std::int64_t>(x0) + 1;
+    const std::int64_t h64 = static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1;
+    if (w64 <= 0 || h64 <= 0 || w64 > 1024 || h64 > 1024 || w64 * h64 > 1'000'000)
+        return CommandResult::fail("pick region exceeds 1024 x 1024");
+    const std::uint32_t w = static_cast<std::uint32_t>(w64);
+    const std::uint32_t h = static_cast<std::uint32_t>(h64);
     std::vector<std::uint16_t> cells(static_cast<std::size_t>(w) * h, 0);
     Array cells_arr;
     cells_arr.reserve(cells.size());
@@ -1733,9 +2237,12 @@ CommandResult cmd_tile_move(Session& s, const CommandArgs& a) {
     const int y0 = std::min(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
     const int y1 = std::max(static_cast<int>(a.num("y0")), static_cast<int>(a.num("y1")));
     const int dx = static_cast<int>(a.num("dx")), dy = static_cast<int>(a.num("dy"));
-    if (static_cast<std::int64_t>(x1 - x0 + 1) * (y1 - y0 + 1) > 1'000'000) return CommandResult::fail("move region exceeds 1,000,000 cells");
+    if ((static_cast<std::int64_t>(x1) - static_cast<std::int64_t>(x0) + 1) * (static_cast<std::int64_t>(y1) - static_cast<std::int64_t>(y0) + 1) > 1'000'000)
+        return CommandResult::fail("move region exceeds 1,000,000 cells");
+    LegacyLayerPlan legacy;
+    if (!prepare_legacy_layer(s, layer_id, legacy, error)) return CommandResult::fail(error);
     ChunkMap map;
-    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error)) return CommandResult::fail(error);
+    if (!read_layer_chunks(*s.active()->doc, layer_id, map, error, &legacy)) return CommandResult::fail(error);
 
     const std::size_t w = static_cast<std::size_t>(x1 - x0 + 1);
     const std::size_t h = static_cast<std::size_t>(y1 - y0 + 1);
@@ -1757,7 +2264,7 @@ CommandResult cmd_tile_move(Session& s, const CommandArgs& a) {
     }
 
     CommitStats cs;
-    if (!commit_chunk_map(s, layer_id, map, true, cs, error)) return CommandResult::fail(error);
+    if (!commit_chunk_map(s, layer_id, map, true, cs, error, &legacy)) return CommandResult::fail(error);
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},
         {"moved", Value(static_cast<std::int64_t>(moved))},
@@ -1853,7 +2360,14 @@ constexpr CommandParam kTileMove[] = {
     {"dy", "number", "vertical cell offset", true},
 };
 
+constexpr CommandParam kTileStampSave[] = {
+    {"tileset", "string", "tileset asset id or assets/.../*.tileset.json path (default active palette tileset)", false},
+    {"name", "string", "name for the saved stamp", false},
+    {"stamp", "object", "multi-tile stamp {width, height, cells} (default current palette stamp)", false},
+};
+
 JAGE_EDITOR_COMMAND("tile.set.new", "New Tile Set", "Tile Palette", "", "creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step", kTileSetNew, &cmd_tile_set_new, true, false, false, None);
+JAGE_EDITOR_COMMAND("tile.stamp.save", "Save Tile Stamp", "Tile Palette", "", "appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step", kTileStampSave, &cmd_tile_stamp_save, true, false, false, None);
 JAGE_EDITOR_COMMAND("tile.layer.new", "New Tile Layer", "Tile Palette", "", "creates a TileLayer2D entity in the active scene in one undo step", kTileLayerNew, &cmd_tile_layer_new, false, true, false, None);
 JAGE_EDITOR_COMMAND("tile.paint", "Paint Tiles", "Tile Palette", "", "paints one or more cells on a TileLayer2D in one undo step, creating needed chunks", kTilePaint, &cmd_tile_paint, false, true, false, None);
 JAGE_EDITOR_COMMAND("tile.rect", "Fill Tile Rectangle", "Tile Palette", "", "fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step", kTileRect, &cmd_tile_rect, false, true, false, None);

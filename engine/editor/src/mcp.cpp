@@ -702,6 +702,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"tile.pick", ChannelClass::Open, "", ""},
     {"tile.rect", ChannelClass::Open, "", ""},
     {"tile.set.new", ChannelClass::Checked, "", ""},
+    {"tile.stamp.save", ChannelClass::Checked, "", ""},
     {"tool.get", ChannelClass::Open, "", ""},
     {"tool.hand", ChannelClass::Open, "", ""},
     {"tool.move", ChannelClass::Open, "", ""},

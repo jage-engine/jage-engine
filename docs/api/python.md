@@ -7018,6 +7018,7 @@ No fields (a tag).
 | `tile_pick` | `tile.pick` | `layer` (string), `x` (number), `y` (number), `x0` (number), `y0` (number), `x1` (number), `y1` (number), `select` (bool) | reads the tile id and turn (or rectangular stamp) at cell coordinates on a TileLayer2D |
 | `tile_rect` | `tile.rect` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `tile` (number), `turn` (number), `stamp` (object) | fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step |
 | `tile_set_new` | `tile.set.new` | `name` (string), `path` (string), `from_sheet` (string), `tiles` (array), `columns` (number), `solid` (bool), `overwrite` (bool) | creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step |
+| `tile_stamp_save` | `tile.stamp.save` | `tileset` (string), `name` (string), `stamp` (object) | appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step |
 | `tool_get` | `tool.get` |  | the active tool, the handle position and the handle space |
 | `tool_hand` | `tool.hand` |  | a left drag in the viewport pans the camera; clicks do not select |
 | `tool_move` | `tool.move` |  | the move gizmo: axis arrows, plane squares and the view-plane square at the handle position (gizmo.drag) |
