@@ -188,8 +188,18 @@ public:
     }
 };
 
-inline std::vector<MeshStore::PreparedLod> missing_levels(const assets::MeshBlob& blob, bool reverse) {
-    auto lods = MeshStore::prepare(blob, reverse ? 0 : 1);
+inline std::string mesh_source(assets::Database& db, std::uint64_t mesh) {
+    const auto id = db.resolve_id(assets::AssetId{mesh});
+    auto file = db.find(id);
+    if (!file) file = db.find_subasset_owner(id);
+    if (!file) return {};
+    for (const auto& sub : file->subassets)
+        if (sub.name.starts_with("mesh:") && (sub.id.value == id.value || file->id.value == id.value)) return file->path + " (" + sub.name + ")";
+    return file->path;
+}
+
+inline std::vector<MeshStore::PreparedLod> missing_levels(const assets::MeshBlob& blob, bool reverse, std::string_view source = {}) {
+    auto lods = MeshStore::prepare(blob, reverse ? 0 : 1, source);
     if (reverse && !lods.empty()) lods.pop_back();
     return lods;
 }

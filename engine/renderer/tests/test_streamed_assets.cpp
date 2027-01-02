@@ -438,6 +438,7 @@ JAGE_TEST(streamedassets, the_levels_of_a_mesh_in_parts_are_joined_when_they_com
     if (rec == nullptr) return;
     std::vector<std::uint64_t> ids(2);
     for (const a::SubAsset& sub : rec->subassets) { if (sub.name == "mesh:Pair") ids[0] = sub.id.value; if (sub.name == "mesh:Flat") ids[1] = sub.id.value; }
+    JAGE_CHECK(rn::mesh_source(db, ids[1]) == "pair.glb (mesh:Flat)");
     rn::Renderer& r = *env.renderer;
     r.set_levels_beside(true);
     rn::StreamedAssets sa(r, env.project);
@@ -4922,17 +4923,28 @@ JAGE_TEST(streamedassets, a_loader_refusal_names_the_mesh_key) {
     auto* uploads = env.renderer->loader_threads().uploads();
     if (!uploads) return;
     rn::LoadUploads::Batch batch(*uploads);
-    std::atomic<bool> named{false};
+    std::atomic<unsigned> named{0};
     void* user = nullptr;
     const auto previous = jage::core::diagnostic_sink(&user);
     jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void* context) {
-        if (d.message.find("mesh section#2 refused levels") != std::string_view::npos)
-            static_cast<std::atomic<bool>*>(context)->store(true);
+        if (d.message.find("mesh section#2 refused levels: vertex outside the chain bounds in models/pair.glb (mesh:Flat)") != std::string_view::npos)
+            ++*static_cast<std::atomic<unsigned>*>(context);
     }, &named);
-    const rn::MeshStore::PreparedLod empty{};
-    const auto bad = rn::HeadReads::load_mesh(env.renderer->meshes(), "section#2", batch, {&empty, 1}, rn::LoadUploads::Wait::Yes);
+    auto& store = env.renderer->meshes();
+    auto blob = jage::assets::full_level(rn::make_cube(2));
+    blob.lods.push_back({rn::make_cube(1), 0, 0.3f});
+    auto data = rn::MeshStore::prepare(blob, 0, "models/pair.glb (mesh:Flat)");
+    const std::span<const rn::MeshStore::PreparedLod> levels(data);
+    data[1].vertices.front().px = 4;
+    const auto bad = rn::HeadReads::load_mesh(store, "section#2", batch, levels.last(1), rn::LoadUploads::Wait::Yes);
+    const auto refused = store.add_prepared("section#2", levels.last(1));
+    auto whole = blob;
+    whole.lods.resize(1);
+    const auto first = store.add_prepared("section#2", rn::MeshStore::prepare(whole));
+    const bool added = store.add_levels(first, levels.last(1));
     jage::core::set_diagnostic_sink(previous, user);
-    JAGE_CHECK(!bad.valid() && named.load());
+    JAGE_CHECK(!bad.valid() && refused == 0 && named.load() == 3);
+    JAGE_CHECK(first && !added && store.mesh(first)->lods.size() == 1 && store.mesh(first)->level_number(0) == 0);
 }
 
 JAGE_TEST(streamedassets, fixed_frames_wait_for_whole) {

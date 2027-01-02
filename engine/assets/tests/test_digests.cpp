@@ -200,7 +200,7 @@ void lod_chain() {
     }
     (void)p::remove_directory(dir);
     JAGE_CHECK(blob.lods.size() == 4 && blob.lods[1].mesh.indices.size() < blob.lods[0].mesh.indices.size());
-    check_pins({{"lod-chain", hex_of(a::serialize_mesh_blob(blob)), "218519c8927444e5a860884a5dd841b1f1c5b7748c67e7d41284f60c274e9fae"}});
+    check_pins({{"lod-chain", hex_of(a::serialize_mesh_blob(blob)), "eaaeb132cb334302dc6fbc1e03be8bdea9fdb1e88994c1f66c5b8fb713285c59"}});
 }
 
 // 240 bent blades of three quads and a tip, the last `cards` of them square cards, made without a function of the platform's library
@@ -237,8 +237,8 @@ void lod_chain_of_cards() {
     JAGE_CHECK(cards.lods.size() == 4 && cards.lods[3].mesh.indices.size() * 4 < cards.lods[0].mesh.indices.size());
     // four levels keep every blade, at last as one triangle; the fifth has fewer ones of two triangles, with four corners for six
     JAGE_CHECK(blades.lods.size() == 5 && blades.lods[4].mesh.positions.size() * 4 < blades.lods[4].mesh.indices.size() * 3);
-    check_pins({{"lod-cards", hex_of(a::serialize_mesh_blob(cards)), "9797f154d6740b6ccb4b06addb01be80fa9a8ce9b16f2c80ab7725497e2f01f0"},
-                {"lod-blades", hex_of(a::serialize_mesh_blob(blades)), "be9079d4be8449de1e17d548c47de285d36f2afac04975e72d75116f8430d698"}});
+    check_pins({{"lod-cards", hex_of(a::serialize_mesh_blob(cards)), "def064cdf9b961377105755d1e7d0efe8432fa6ac9e191c38e9befde6e45eab6"},
+                {"lod-blades", hex_of(a::serialize_mesh_blob(blades)), "fa55d1802f38aefc85bd7786f40de0f767db5e38279fb5c6da74b8f0f72bb070"}});
     a::MeshPrimitive both = blades_and_cards(30);
     const auto front = both.indices;
     for (std::size_t i = 0; i < front.size(); i += 3) both.indices.insert(both.indices.end(), {front[i], front[i + 2], front[i + 1]});
@@ -249,7 +249,7 @@ void lod_chain_of_cards() {
         JAGE_CHECK(paired.lods[i].mesh.indices.size() == 2 * cards.lods[i].mesh.indices.size());
         JAGE_CHECK(paired.lods[i].error == cards.lods[i].error);
     }
-    check_pins({{"lod-paired", hex_of(a::serialize_mesh_blob(paired)), "7e0c2d436eb2b496d50bd791eb140f408929f62800080ed245686330dde090ed"}});
+    check_pins({{"lod-paired", hex_of(a::serialize_mesh_blob(paired)), "11c38a5ae12f20031f74238ec8e230629d67dff4c82f2700ef945457b3d25563"}});
 }
 
 void meshlets() {

@@ -659,7 +659,7 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
             const bool whole = (s.kind & (kSrcBounds | kSrcDrawn)) == kSrcBounds;
             const float sway = whole ? 0.0f : s.sway;
             if (whole) k.box = {{gi.bounds_min[0], gi.bounds_min[1], gi.bounds_min[2]}, {gi.bounds_max[0], gi.bounds_max[1], gi.bounds_max[2]}};
-            else if (mesh != nullptr) k.box = ls::world_box(at, mesh->bounds_min, mesh->bounds_max);
+            else if (mesh != nullptr) k.box = ls::world_box(at, mesh->cull_min(), mesh->cull_max());
             k.box.lo = {k.box.lo.x - sway, k.box.lo.y - sway, k.box.lo.z - sway};
             k.box.hi = {k.box.hi.x + sway, k.box.hi.y + sway, k.box.hi.z + sway};
             const bool reads = !whole && material_reads_frame(s.material, rec);

@@ -63,8 +63,8 @@ Renderer::StoreBox Renderer::store_box(std::uint32_t mesh) const noexcept {
     StoreBox b;
     b.mesh = mesh;
     if (const GpuMesh* m = mesh != 0 ? meshes_->mesh(mesh) : nullptr) {
-        const auto& lo = m->partial ? m->partial->lo : m->bounds_min;
-        const auto& hi = m->partial ? m->partial->hi : m->bounds_max;
+        const auto& lo = m->cull_min();
+        const auto& hi = m->cull_max();
         b.box = {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z};
     }
     return b;

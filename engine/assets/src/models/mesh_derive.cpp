@@ -107,6 +107,16 @@ constexpr double kStepCos = 0.5;                   // 60 degrees a triangle may 
 constexpr double kFlatCos = 0.9998476951563913;    // 1 degree between the corners of a flat shaded triangle
 constexpr double kSameCos = 0.999999;              // a twelfth of a degree between two normals that are one
 
+void measure_level(MeshPrimitive& mesh) {
+    if (mesh.positions.empty()) return;
+    mesh.bounds_min = mesh.bounds_max = mesh.positions.front();
+    for (const Vec3& p : mesh.positions) {
+        auto& lo = mesh.bounds_min;
+        auto& hi = mesh.bounds_max;
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+}
 }  // namespace
 
 MeshPrimitive simplify(const MeshPrimitive& in, std::uint32_t target_triangles, float max_error, float& error_out, std::vector<std::uint32_t>* kept) {
@@ -315,7 +325,7 @@ MeshPrimitive simplify(const MeshPrimitive& in, std::uint32_t target_triangles, 
     }
     // rebuild: a vertex per place and shown input vertex; skin and blend shapes are the place's, so coincident vertices move as one
     MeshPrimitive out;
-    out.name = in.name; out.material = in.material; out.bounds_min = in.bounds_min; out.bounds_max = in.bounds_max;
+    out.name = in.name; out.material = in.material;
     struct Made { std::uint32_t source, vertex; Vec3 normal; };
     std::vector<std::vector<Made>> made(nv);  // per place
     std::vector<std::uint32_t> sources;
@@ -349,6 +359,7 @@ MeshPrimitive simplify(const MeshPrimitive& in, std::uint32_t target_triangles, 
             out.indices.push_back(at->vertex);
         }
     }
+    measure_level(out);
     remap_shapes(in.shapes, sources, out);
     if (kept != nullptr) {
         // every input vertex: the output vertex it collapsed into (the one that shows it first), none when that place left no triangle
@@ -1764,6 +1775,8 @@ MeshBlob build_lod_chain(const MeshPrimitive& primitive, const MeshTarget& targe
         l.screen_fraction = l.error > 0 ? std::min(blob.lods.back().screen_fraction, diameter / (l.error * 1080.0f)) : blob.lods.back().screen_fraction;
         blob.lods.push_back(std::move(l));
     }
+    // Thinning uses the original extent. Measure the finished cards after the last placement.
+    if (cards) for (std::size_t i = 1; i < blob.lods.size(); ++i) measure_level(blob.lods[i].mesh);
     if (target.meshlets) blob.meshlets = build_meshlets(primitive, target.max_meshlet_vertices, target.max_meshlet_triangles);
     return blob;
 }

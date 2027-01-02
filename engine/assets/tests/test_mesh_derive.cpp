@@ -995,3 +995,23 @@ JAGE_TEST(mesh_derive, a_few_blades_and_blades_with_two_sides_say_how_far_they_a
         }
     }
 }
+
+JAGE_TEST(mesh_derive, each_level_bounds_its_own_vertices_even_when_a_blade_grows_past_the_input) {
+    const auto full = lawn(500, 2);
+    a::MeshBlob chain;
+    JAGE_CHECK(a::deserialize_mesh_blob(a::serialize_mesh_blob(a::build_lod_chain(full, {})), chain));
+    std::size_t outside = 0;
+    for (const auto& level : chain.lods) {
+        const auto& mesh = level.mesh;
+        auto measured = mesh;
+        set_bounds(measured);
+        const auto same = [](const a::Vec3& x, const a::Vec3& y) { return x.x == y.x && x.y == y.y && x.z == y.z; };
+        JAGE_CHECK(same(mesh.bounds_min, measured.bounds_min) && same(mesh.bounds_max, measured.bounds_max));
+        const auto& lo = full.bounds_min;
+        const auto& hi = full.bounds_max;
+        for (const auto& v : mesh.positions)
+            if (v.x < lo.x || v.y < lo.y || v.z < lo.z || v.x > hi.x || v.y > hi.y || v.z > hi.z) ++outside;
+    }
+    std::printf("    %zu levels, %zu vertices beyond the original box\n", chain.lods.size(), outside);
+    JAGE_CHECK(outside > 0);
+}

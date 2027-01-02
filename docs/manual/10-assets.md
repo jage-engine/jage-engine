@@ -110,6 +110,10 @@ The report shows `generate_lods`. The same field takes a Boolean in MCP
 `asset.settings.set` and in a folder's `model.settings.json`. A model's own
 value wins. Set it to true to restore automatic levels.
 
+Each generated level stores the box of its own vertices. For example, the wider blades
+left after thinning a lawn can reach beyond the original patch. Mesh encoder 18 rebuilds
+the levels once for the new blade shapes, paired faces and corrected boxes.
+
 To keep several levels and change when they appear, set `MeshRenderer.lod_bias`
 between -4 and 4. Zero leaves the apparent size alone. Each +1 doubles it for
 the level choice, keeping detail twice as far away in perspective. Each -1

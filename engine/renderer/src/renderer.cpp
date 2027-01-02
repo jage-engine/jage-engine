@@ -1678,8 +1678,8 @@ std::string extract_spans_mismatch(std::span<const Extractor::Span> spans, std::
 
 void world_bounds(const Mat4& world, const GpuMesh& mesh, float lo[4], float hi[4]) noexcept {
     lo[0] = lo[1] = lo[2] = 1e30f; hi[0] = hi[1] = hi[2] = -1e30f;
-    const auto& low = mesh.partial ? mesh.partial->lo : mesh.bounds_min;
-    const auto& high = mesh.partial ? mesh.partial->hi : mesh.bounds_max;
+    const auto& low = mesh.cull_min();
+    const auto& high = mesh.cull_max();
     for (int c = 0; c < 8; ++c) {
         const schema::Vec3 w = world.transform_point({(c & 1) ? high.x : low.x, (c & 2) ? high.y : low.y, (c & 4) ? high.z : low.z});
         lo[0] = std::min(lo[0], w.x); lo[1] = std::min(lo[1], w.y); lo[2] = std::min(lo[2], w.z);

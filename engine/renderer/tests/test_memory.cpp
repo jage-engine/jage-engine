@@ -5572,6 +5572,12 @@ JAGE_TEST(memory, both_load_orders_keep_the_whole_mesh_size_with_a_wider_coarse_
     auto whole = load_mesh_levels(store, uploads, levels);
     const auto reference = store.hand_over("boxes/whole", std::move(whole));
     if (!reference) { store.give_up(std::move(whole)); JAGE_CHECK(false); return; }
+    JAGE_CHECK(store.mesh(reference)->cull_min().x == -2 && store.mesh(reference)->cull_max().x == 2);
+    auto full = blob;
+    full.lods.resize(1);
+    const auto fresh = store.add_prepared("boxes/first-run", rn::MeshStore::prepare(full));
+    JAGE_CHECK(fresh && store.add_levels(fresh, levels.last(1)));
+    JAGE_CHECK(fresh && store.mesh(fresh)->cull_min().x == -2 && store.mesh(fresh)->cull_max().x == 2);
     for (const auto first : {0u, 1u}) {
         auto initial = load_mesh_levels(store, uploads, levels.subspan(first, 1));
         const auto id = store.hand_over(first ? "boxes/coarse" : "boxes/fine", std::move(initial));
@@ -5579,7 +5585,8 @@ JAGE_TEST(memory, both_load_orders_keep_the_whole_mesh_size_with_a_wider_coarse_
         const auto* mesh = store.mesh(id);
         const auto same = [&] {
             return mesh && mesh->bounds_min.x == -1 && mesh->bounds_max.x == 1 &&
-                   mesh->bounds_radius == store.mesh(reference)->bounds_radius;
+                   mesh->bounds_radius == store.mesh(reference)->bounds_radius &&
+                   mesh->cull_min().x == -2 && mesh->cull_max().x == 2;
         };
         JAGE_CHECK(same() && mesh->partial && mesh->level_number(0) == first);
         auto other = load_mesh_levels(store, uploads, levels.subspan(1u - first, 1));

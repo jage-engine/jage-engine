@@ -282,6 +282,7 @@ std::uint32_t MeshStore::set_procedural(std::uint32_t index, std::string_view ke
     leave_join(index);  // its levels are written anew, with their own switches
     for (GpuLod& l : m.lods) release_lod(l);
     m.partial.reset();
+    m.wider.reset();
     m.lods.clear();
     GpuLod g;
     g.vertices = vertices;
@@ -396,6 +397,7 @@ std::uint32_t MeshStore::set_runtime(std::uint32_t index, std::string_view key, 
     leave_join(index);  // its levels are written anew, with their own switches
     for (GpuLod& l : m.lods) release_lod(l);
     m.partial.reset();
+    m.wider.reset();
     m.lods.clear();
 
     std::vector<std::uint16_t> u16_scratch;
@@ -430,11 +432,12 @@ std::uint32_t MeshStore::add(std::string_view key, const assets::MeshBlob& blob)
     return add_prepared(key, lods);
 }
 
-std::vector<MeshStore::PreparedLod> MeshStore::prepare(const assets::MeshBlob& blob, std::size_t from) {
+std::vector<MeshStore::PreparedLod> MeshStore::prepare(const assets::MeshBlob& blob, std::size_t from, std::string_view source) {
     std::vector<PreparedLod> out;
     std::shared_ptr<PreparedChain> chain;
     if (blob.lods.size() > 1 && from < blob.lods.size()) {
         chain = std::make_shared<PreparedChain>();
+        chain->source = source;
         chain->fractions.reserve(blob.lods.size());
         const auto& first = blob.lods.front().mesh;
         chain->lo = {first.bounds_min.x, first.bounds_min.y, first.bounds_min.z};
@@ -500,20 +503,22 @@ static void resident_table(GpuMesh& m, PartialLevels table) {
     else m.partial = std::make_shared<PartialLevels>(std::move(table));
 }
 
-static bool refused_levels(std::string_view key, std::string_view why) {
-    core::emit(core::Severity::Warning, "renderer", "mesh " + std::string(key) + " refused levels: " + std::string(why));
+static bool refused_levels(std::string_view key, std::string_view why, const MeshStore::PreparedChain* chain) {
+    std::string message = "mesh " + std::string(key) + " refused levels: " + std::string(why);
+    if (chain && !chain->source.empty()) message += " in " + chain->source;
+    core::emit(core::Severity::Warning, "renderer", message);
     return false;
 }
 
 bool MeshStore::valid_level(std::string_view key, const PreparedLod& lod, const GpuLod& counts, const PartialLevels* partial) {
     if (counts.vertex_count == 0 || counts.index_count == 0 || counts.highest_index >= counts.vertex_count)
-        return refused_levels(key, "empty geometry or invalid index");
+        return refused_levels(key, "empty geometry or invalid index", lod.chain.get());
     if (!partial) return true;
     const auto& lo = partial->lo;
     const auto& hi = partial->hi;
     for (const auto& v : lod.vertices)
         if (!(v.px >= lo.x && v.px <= hi.x && v.py >= lo.y && v.py <= hi.y && v.pz >= lo.z && v.pz <= hi.z))
-            return refused_levels(key, "vertex outside the chain bounds");
+            return refused_levels(key, "vertex outside the chain bounds", lod.chain.get());
     return true;
 }
 
@@ -541,7 +546,16 @@ bool MeshStore::same_box(const PartialLevels& table, const PreparedChain& chain)
            table.hi.x == chain.hi.x && table.hi.y == chain.hi.y && table.hi.z == chain.hi.z;
 }
 
-// Size always comes from level zero. The union guards partial uploads and their culling.
+static bool extend_culling(GpuMesh& mesh, const schema::Vec3& lo, const schema::Vec3& hi) {
+    const auto& a = mesh.cull_min();
+    const auto& b = mesh.cull_max();
+    if (lo.x >= a.x && lo.y >= a.y && lo.z >= a.z && hi.x <= b.x && hi.y <= b.y && hi.z <= b.z) return false;
+    mesh.wider = GpuMesh::LevelBox{{std::min(lo.x, a.x), std::min(lo.y, a.y), std::min(lo.z, a.z)},
+                                  {std::max(hi.x, b.x), std::max(hi.y, b.y), std::max(hi.z, b.z)}};
+    return true;
+}
+
+// Size always comes from level zero. The union guards partial uploads and culling in either order.
 bool MeshStore::prepare_levels(std::string_view key, GpuMesh& mesh, std::span<const PreparedLod> lods, PartialLevels& table) {
     if (lods.empty()) return false;  // a mesh of one level wants no more
     const auto& chain = lods.front().chain;
@@ -551,14 +565,15 @@ bool MeshStore::prepare_levels(std::string_view key, GpuMesh& mesh, std::span<co
         table.hi = chain->hi;
         table.fractions = chain->fractions;
     } else bound(mesh, lods.front().bounds_min, lods.front().bounds_max);
+    if (chain) extend_culling(mesh, chain->lo, chain->hi);
     for (std::size_t i = 0; i < lods.size(); ++i) {
         const auto& lod = lods[i];
-        if (lod.chain != chain) return refused_levels(key, "different chains");
+        if (lod.chain != chain) return refused_levels(key, "different chains", lod.chain.get());
         if (!chain) continue;
-        if (lod.level >= chain->fractions.size()) return refused_levels(key, "level outside the chain");
-        if (lod.screen_fraction != chain->fractions[lod.level]) return refused_levels(key, "different level threshold");
+        if (lod.level >= chain->fractions.size()) return refused_levels(key, "level outside the chain", lod.chain.get());
+        if (lod.screen_fraction != chain->fractions[lod.level]) return refused_levels(key, "different level threshold", lod.chain.get());
         if (i != 0 && lods[i - 1].level == lod.level) return false;
-        if (i != 0 && lods[i - 1].level > lod.level) return refused_levels(key, "levels out of order");
+        if (i != 0 && lods[i - 1].level > lod.level) return refused_levels(key, "levels out of order", lod.chain.get());
         if (!table.fractions.empty()) table.resident.push_back(lod.level);
     }
     return true;
@@ -568,11 +583,13 @@ bool MeshStore::prepare_levels(std::string_view key, GpuMesh& mesh, std::span<co
 template<class Levels>
 bool MeshStore::plan_levels(MeshHandle index, const Slot& slot, const Levels& levels, PartialLevels& table, std::vector<std::uint32_t>& positions) const {
     const auto& mesh = slot.mesh;
-    const auto refuse = [&](std::string_view why) { return refused_levels(slot.key, why); };
     if (levels.empty()) return false;
+    const auto refuse = [&](std::string_view why) { return refused_levels(slot.key, why, levels.front().chain.get()); };
     if (mesh.lods.empty()) return refuse("empty level list");
     if (mesh.partial) table = *mesh.partial;
     else {
+        table.lo = mesh.cull_min();
+        table.hi = mesh.cull_max();
         for (const auto& lod : mesh.lods) {
             table.resident.push_back(static_cast<std::uint32_t>(table.resident.size()));
             table.fractions.push_back(lod.screen_fraction);
@@ -604,6 +621,7 @@ bool MeshStore::plan_levels(MeshHandle index, const Slot& slot, const Levels& le
 void MeshStore::finish_levels(MeshHandle index, GpuMesh& mesh, PartialLevels&& table) {
     const auto joined = joins_.find(index);
     if (joined != joins_.end()) joined->second.fractions = table.fractions;
+    if (extend_culling(mesh, table.lo, table.hi)) note_moved(index, *live_slot(index));
     resident_table(mesh, std::move(table));
     if (joined != joins_.end()) refresh_join(index);
     refresh_users(index);
@@ -619,7 +637,8 @@ bool MeshStore::add_levels(std::uint32_t index, std::span<const PreparedLod> lev
     std::vector<std::uint32_t> positions;
     if (!plan_levels(index, *slot, levels, table, positions)) return false;
     std::vector<GpuLod> placed;
-    if (!place_levels(slot->key, levels, mesh.partial.get(), placed)) return false;
+    const auto* limits = mesh.partial || levels.front().chain ? &table : nullptr;
+    if (!place_levels(slot->key, levels, limits, placed)) return false;
     mesh.lods.reserve(mesh.lods.size() + placed.size());
     for (std::size_t i = 0; i < positions.size(); ++i) {
         mesh.lods.insert(mesh.lods.begin() + static_cast<std::ptrdiff_t>(positions[i]), placed[i]);

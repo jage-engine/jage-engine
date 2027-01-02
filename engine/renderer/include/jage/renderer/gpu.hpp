@@ -116,6 +116,10 @@ struct GpuMesh {
     std::uint64_t key_hash = 0;  // fnv1a64 of its key: the opaque order's mesh key
     std::uint64_t pose = 0;      // a digest of what its vertices were posed from; 0: no pose writes them
     std::shared_ptr<const PartialLevels> partial;
+    struct LevelBox { schema::Vec3 lo, hi; };
+    std::optional<LevelBox> wider;  // level zero still sets the switch distances
+    [[nodiscard]] const schema::Vec3& cull_min() const noexcept { return wider ? wider->lo : bounds_min; }
+    [[nodiscard]] const schema::Vec3& cull_max() const noexcept { return wider ? wider->hi : bounds_max; }
     // The chosen level or its coarser neighbour, then the nearest finer one.
     [[nodiscard]] std::uint32_t resident_slot(std::uint32_t wanted) const noexcept {
         if (lods.empty()) return 0xFFFFFFFFu;
@@ -162,6 +166,7 @@ public:
     [[nodiscard]] std::uint32_t add(std::string_view key, const assets::MeshBlob& blob);
     // A blob's levels interleaved into GPU vertices on any thread, then uploaded as they are (streamed assets: the job prepares).
     struct PreparedChain {
+        std::string source;
         std::vector<float> fractions;
         schema::Vec3 lo{}, hi{};
     private:
@@ -177,7 +182,7 @@ public:
         std::uint32_t level = 0xFFFFFFFFu;  // unnumbered levels append
         std::shared_ptr<const PreparedChain> chain;
     };
-    [[nodiscard]] static std::vector<PreparedLod> prepare(const assets::MeshBlob& blob, std::size_t first = 0);  // the levels from `first` on
+    [[nodiscard]] static std::vector<PreparedLod> prepare(const assets::MeshBlob& blob, std::size_t first = 0, std::string_view source = {});  // the levels from `first` on
     [[nodiscard]] static std::uint64_t upload_bytes(std::span<const PreparedLod> lods) noexcept;
     [[nodiscard]] std::uint32_t add_prepared(std::string_view key, std::span<const PreparedLod> lods);
     // On any thread: blocks reserved, bytes written or sent with `batch`, CPU copy and bounds made. Invalid on bad content, no room or device loss.

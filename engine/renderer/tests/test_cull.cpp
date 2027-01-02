@@ -1684,18 +1684,15 @@ JAGE_TEST(cullgpu, a_wider_coarse_level_keeps_the_same_box_in_every_upload_order
     const auto same = [&](std::uint32_t id) {
         const auto* mesh = store.mesh(id);
         const auto* reference = store.mesh(full);
-        return mesh && reference && mesh->bounds_radius == reference->bounds_radius &&
-               mesh->bounds_min.x == -1 && mesh->bounds_max.x == 1;
+        if (!mesh || !reference) return false;
+        float lo[4], hi[4];
+        rn::world_bounds(rn::Mat4::translation(0, 0, 0), *mesh, lo, hi);
+        return mesh->bounds_radius == reference->bounds_radius && mesh->bounds_min.x == -1 && mesh->bounds_max.x == 1 &&
+               lo[0] == -2 && hi[0] == 2 && lo[1] == -2 && hi[1] == 2 && lo[2] == -2 && hi[2] == 2;
     };
     JAGE_CHECK(same(full) && same(small) && same(large));
-    if (!store.mesh(small)) return;
-    float lo[4], hi[4];
-    rn::world_bounds(rn::Mat4::translation(0, 0, 0), *store.mesh(small), lo, hi);
-    JAGE_CHECK(lo[0] == -2 && hi[0] == 2);
     JAGE_CHECK(store.add_levels(small, levels.first(1)) && store.add_levels(large, levels.last(1)));
     JAGE_CHECK(same(small) && same(large) && store.mesh(small)->lods.size() == 2 && store.mesh(large)->lods.size() == 2);
-    rn::world_bounds(rn::Mat4::translation(0, 0, 0), *store.mesh(small), lo, hi);
-    JAGE_CHECK(lo[0] == -1 && hi[0] == 1);
 }
 
 JAGE_TEST(cullgpu, joined_parts_follow_level_numbers_after_either_part_grows) {

@@ -1056,13 +1056,14 @@ struct StreamedAssets::Impl {
             if (assets::MeshSkin skin; p->skin && assets::load_model_skin(*source, assets::AssetId{p->want.mesh}, skin, error, requester)) p->inverse_bind = std::move(skin.inverse_bind);
             keep.reset();
             model.reset();
+            const auto origin = mesh_source(*source, p->want.mesh);
             for (const assets::MeshPrimitive& prim : prims) {
                 if (stopping.load(std::memory_order_relaxed)) return;
                 assets::MeshBlob blob = derived_levels(*source, prim, hash, p->want.levels);
                 if (p->want.reverse && blob.lods.size() < 2) return;
                 if (blob.lods.size() < p->want.levels)
                     core::emit(core::Severity::Error, "renderer", "a plant draws " + std::to_string(p->want.levels) + " levels, its mesh " + hex16(p->want.mesh) + " derives " + std::to_string(blob.lods.size()) + ": the next start refuses its table");
-                std::vector<MeshStore::PreparedLod> lods = missing_levels(blob, p->want.reverse);
+                std::vector<MeshStore::PreparedLod> lods = missing_levels(blob, p->want.reverse, origin);
                 p->bytes += MeshStore::upload_bytes(lods);
                 if (batch != nullptr) {
                     LoadedPart& part = p->made.emplace_back(renderer);
@@ -3095,8 +3096,9 @@ struct StreamedAssets::Impl {
                 return index ? p->key + "#" + std::to_string(index) : p->key;
             };
             if (p->blobs.empty()) p->levels_later = later_levels(*source, *p);
+            const auto origin = mesh_source(*source, p->id);
             for (const auto& blob : p->blobs) {
-                const auto lods = MeshStore::prepare(blob, p->head.reverse ? blob.lods.size() - 1 : 0);
+                const auto lods = MeshStore::prepare(blob, p->head.reverse ? blob.lods.size() - 1 : 0, origin);
                 got.loaded += MeshStore::upload_bytes(lods);
                 LoadedPart& part = p->made.emplace_back(renderer);
                 part.mesh = HeadReads::load_mesh(renderer.meshes(), part_key(), batch, lods, wait);
@@ -3104,7 +3106,7 @@ struct StreamedAssets::Impl {
             p->blobs.clear();
             for (assets::MeshPrimitive& prim : p->prims) {
                 const assets::MeshBlob blob = p->levels_later ? assets::full_level(std::move(prim)) : derived_levels(*source, prim, p->model_hash);
-                const std::vector<MeshStore::PreparedLod> lods = MeshStore::prepare(blob);
+                const std::vector<MeshStore::PreparedLod> lods = MeshStore::prepare(blob, 0, origin);
                 got.loaded += MeshStore::upload_bytes(lods);
                 LoadedPart& part = p->made.emplace_back(renderer);
                 part.mesh = HeadReads::load_mesh(renderer.meshes(), part_key(), batch, lods, wait);
@@ -3446,10 +3448,11 @@ struct StreamedAssets::Impl {
                 p->bytes = p->sprite != nullptr ? p->sprite->page.bytes : 0;
             } else if (p->kind == Kind::Mesh) {
                 if (p->blobs.empty()) p->levels_later = self->later_levels(*source, *p);
+                const auto origin = mesh_source(*source, p->id);
                 for (assets::MeshPrimitive& prim : p->prims) p->blobs.push_back(p->levels_later ? assets::full_level(std::move(prim)) : self->derived_levels(*source, prim, p->model_hash));
                 p->prims = {};
                 for (const assets::MeshBlob& b : p->blobs) {
-                    p->parts.push_back(MeshStore::prepare(b, p->head.reverse ? b.lods.size() - 1 : 0));
+                    p->parts.push_back(MeshStore::prepare(b, p->head.reverse ? b.lods.size() - 1 : 0, origin));
                     const std::uint64_t bsz = MeshStore::upload_bytes(p->parts.back());
                     p->bytes += bsz;
                     cpu_total += bsz;

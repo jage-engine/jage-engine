@@ -784,7 +784,7 @@ void Renderer::sun_reach_boxes() {
         if (mesh == nullptr || (s.kind & (kSrcBounds | kSrcDrawn)) == kSrcBounds) { boxes.put(slot, sun_cells::ReachBoxes::kAbsent); return; }
         Mat4 world;
         std::memcpy(world.m, store_[slot].world, sizeof world.m);
-        local_shadows::Box box = local_shadows::world_box(world, mesh->bounds_min, mesh->bounds_max);
+        local_shadows::Box box = local_shadows::world_box(world, mesh->cull_min(), mesh->cull_max());
         box.lo = {box.lo.x - s.sway, box.lo.y - s.sway, box.lo.z - s.sway};
         box.hi = {box.hi.x + s.sway, box.hi.y + s.sway, box.hi.z + s.sway};
         const bool moves = slot < casters.size() && casters[slot].moving && !casters[slot].always && !casters[slot].by_pick;
