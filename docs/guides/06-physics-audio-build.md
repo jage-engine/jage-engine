@@ -174,7 +174,7 @@ To give this one sound a filter, an echo, a distortion or a chorus, add the comp
 
 To randomise clips, pitch, volume or voice limits across repeated plays, click **+** in the **Project** panel and choose **Sound Group** (or right-click and choose **Create > Sound Group**). The editor writes `<name>.soundgroup.json` in `assets/audio`; double-click it to edit its variations in your code editor.
 
-For a forest, add an `AmbientEmitter` with the ids of your looping wind and one-shot bird groups. Open **Window > Audio** and choose **Hear soundscape**. To hear a character cue, select an object with a `CharacterSoundProfile`, type the event name and choose **Hear event**. Choose **Stop preview** to finish. See [Ambience and characters](../manual/30-audio.md#ambience-and-characters) for distance curves, night sounds and water cues.
+For a forest, add an `AmbientEmitter` with the ids of your looping wind and one-shot bird groups. Open **Window > Audio** and choose **Hear soundscape**. To hear a character cue, select an object with a `CharacterSoundProfile`, type the cue in **Event name** and choose **Hear event**. Choose **Stop preview** to finish. See [Ambience and characters](../manual/30-audio.md#ambience-and-characters) for distance curves, night sounds and water cues.
 
 ## Step 6: Sort sounds into buses
 
@@ -183,7 +183,7 @@ A **bus** is a volume channel with its own fader. Buses form a tree under `maste
 The Audio panel is not in the default layout. Open it with **Window > Audio**.
 
 1. The toolbar of the panel shows your audio device, its latency, the voice counts and the CPU share of the mixer.
-2. Type `music` in the bus field and click **Add bus**. Do the same for `sfx`. The panel writes the buses into `assets/audio/main.mixer.json`.
+2. Type `music` in **bus id** and click **Add bus**. Do the same for `sfx`. The panel writes the buses into `assets/audio/main.mixer.json`.
 3. Every bus has a level meter, a volume fader, a mute toggle `M`, a solo toggle `S` and a **Remove** button.
 4. **Test tone** plays a tone, and **Stop all** stops every sound.
 5. In the editor, select the object with the `AudioSource` and type the bus id in `bus`. With an empty `bus`, a sound plays on `master`.

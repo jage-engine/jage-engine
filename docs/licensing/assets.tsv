@@ -16,23 +16,23 @@ cli/feed_install_tls/issued.pem	33751fe8023146db1f9aee47611c1f448198bd20	Apache-
 cli/feed_install_tls/other.key	fb2bf5a89fb9fa89ddeb491a3c785da825bf173b	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
 cli/feed_install_tls/other.pem	553223b24b373488812340953496a7963bcafe47	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
 docs/guides/pictures/01/build.png	d39aac9af5a21d2b8f7ab124dfda611a1ce313ce	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/01/create-menu.png	c752ba9f33472b4b70ae7559fb7dbf00fec4c0c1	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/01/create-menu.png	2114dfc0c452f611b1e81fca5dd76ec1927c5ea4	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/01/cube-position.png	d530449c7156854e0e70077eaeed950bdd68924a	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/01/cube-selected.png	ae5feb21494eb9c9ef508dbb2928eee08f6416aa	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/01/editor.png	c1527c7b1eb41bbfd479d3b8529887d7ebaa861a	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/01/cube-selected.png	cd30b74b154749d72359cd1a089dddf8f1dff5f4	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/01/editor.png	11ecb511ee21f42c33f06072f8379a8b29406a80	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/01/game.png	cd8c141924c280c032fb2dcf9bf0fd008b70a977	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/01/lamp.png	cc4ab075d5926c64d30b4a77de3cd2378271ae26	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/01/lamp.png	618a687a636f7cd8cddb403c8fe1247748da26fd	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/01/new-project.png	5446acaaf343e5b8f746520be9b419199ae205e7	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/01/toolbar.png	3191b3d0722626703a9d428d700a9ae7bdd48171	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/03/code-editor.png	ee70a2323f76b7f1d5eccbde7d939e0443c92256	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/03/component.png	c7ae02d2c1f7f9364770e88304c2a5c2ab6566ba	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/03/project-panel.png	7eddcff53017caddc8446b660fef98d448be8eca	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/03/project-panel.png	8af804d0d74fd4b625906f8a106ad816dc569fe9	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/04/hud-component.png	ed4c7bc2648976178aafb554f09377fd680bb457	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/04/hud-files.png	964a28fccce307609f131a76a2c5a67e880490ab	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/04/localisation.png	9d73ad24c2b1c1b98ce462a2b6dc8a63f98b4322	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/04/hud-files.png	b160368afa27a676c03a574e79b59bf33e6d8d61	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/04/localisation.png	2df0803ee3e8e9fdf874e018299afdaf0b7cd006	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/04/pause.png	b657f9168a006d0d88bd2a9c25121805cc5dc249	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/04/score.png	a8cfe984796157d88aeae53c824fa3859eb5dc90	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
-docs/guides/pictures/06/audio-panel.png	879b4c483b9158ed5d590cee76c0d536c416ca7c	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
+docs/guides/pictures/06/audio-panel.png	fe463ca343fe1b5588f57679279ced28228ba38c	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/06/audio-source.png	944ae3bcbf48b812d126069b6c628adbf788190c	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/06/build-panel.png	8c089b944aed13de566e0cd21363d6ab957d994c	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
 docs/guides/pictures/06/camera-rig.png	e278134fb5e6ad933627cca79551bfdc4b818896	LicenseRef-JAGE-Pictures	JAGE editor or a template project, drawn by tools/docs/guide_pictures.py
@@ -315,9 +315,9 @@ engine/editor/tests/ref/scene-gizmos.d3d12.rgba	a8f8a642296afa11e243e813569d324c
 engine/editor/tests/ref/scene-gizmos.rgba	30bcba4af389f5417703ba74475ec8de6610e239	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/scene-gizmos.vulkan.rgba	af1f815130647dd34f576d5d013b3f15c284957f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/shell.d3d12.rgba	4d08a3a668fcfa9af8c01eb0ca993d29c1f263a9	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
-engine/editor/tests/ref/shell.rgba	de4d515ff25c77ba11d0b615c5c590b8791a7bd2	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/shell.rgba	ad19876784d47dd34ab1843bb6155a3621df982e	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/shell.vulkan.rgba	15a3e468c956895a65032580fd077b931619e7e7	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
-engine/editor/tests/ref/terrain-tool.rgba	3f9fa0d9ac71316c9cb7db98a4ca5a3a52be8d7e	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/terrain-tool.rgba	9e03e284cc671d51f9081d2ef195a37c9775de94	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport-clip.d3d12.rgba	970e51374414df3faa90da4d2b3bdd500786832f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport-clip.rgba	44ec357328a043eb67a2e5a9097bb4bbb4097bba	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport-clip.vulkan.rgba	ad20e968c57b1fa2d568445e094a2291f1ecd678	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py

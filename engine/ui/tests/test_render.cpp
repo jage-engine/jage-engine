@@ -1706,6 +1706,57 @@ JAGE_TEST(text_layout, the_caret_lands_on_device_pixels_at_scale_1_and_1_5_and_a
     }
 }
 
+JAGE_TEST(text_layout, a_placeholder_draws_only_in_an_empty_field_and_never_takes_the_caret) {
+    auto fonts = load_fonts();
+    ui::Painter painter(fonts);
+    ui::Document doc;
+    JAGE_CHECK(doc.load_markup(R"(<UI><TextField name="f" placeholder="Name" style="font-family: Roboto; width: 200px; color: #123456; --fg-dim: #6789ab"/></UI>)"));
+    doc.set_measure(painter.measure());
+    doc.set_caret_locator(painter.caret_locator());
+    doc.set_size(320, 480);
+    ui::DrawList list;
+    const auto glyphs = [](const ui::DrawList& drawing, std::uint32_t color) {
+        std::vector<std::pair<float, float>> uv;
+        for (const auto& v : drawing.vertices())
+            if (v.mode == static_cast<std::uint32_t>(ui::DrawMode::Text) && v.color == color) uv.emplace_back(v.u, v.v);
+        return uv;
+    };
+    const auto check = [&](const ui::Element& field, std::string_view text, bool hint) {
+        doc.update();
+        fonts->settle();
+        painter.paint(doc, list);
+        const auto style = painter.text_style_of(field, 200);
+        ui::DrawList expected;
+        expected.text(settled_layout(text, style, *fonts), *fonts, 0, 0, ui::Color::rgba(1, 1, 1), style.font_size);
+        const auto wanted = glyphs(expected, 0xffffffffu);
+        const auto dim = glyphs(list, 0xffab8967u), normal = glyphs(list, 0xff563412u);
+        JAGE_CHECK(!wanted.empty() && (hint ? dim : normal) == wanted && (hint ? normal : dim).empty());
+    };
+    ui::Element& field = *doc.find("f");
+    check(field, "Name", true);
+    doc.focus(&field);
+    field.set_attribute("password", "true");
+    check(field, "Name", true);
+    JAGE_CHECK(field.text().empty() && field.display_text().empty() && field.box().content_width == 0);
+    JAGE_CHECK(painter.caret_locator()(field, 40, 0) == 0);
+    field.set_attribute("password", "false");
+    doc.text_input("Jo");
+    check(field, "Jo", false);
+    field.set_text("");
+    field.set_attribute("placeholder", "Search");
+    check(field, "Search", true);
+    JAGE_CHECK(doc.load_markup(R"(<UI><NumberField name="n" value="7" unit="mm" placeholder="Width" style="font-family: Roboto; width: 200px; color: #123456; --fg-dim: #6789ab"/></UI>)"));
+    doc.update();
+    ui::Element& number = *doc.find("n");
+    doc.focus(&number);
+    doc.key_down({ui::Key::End});
+    doc.key_down({ui::Key::Backspace});
+    check(number, "Width", true);
+    JAGE_CHECK(number.text().empty() && number.value() == 7);
+    doc.text_input("2");
+    check(number, "2 mm", false);
+}
+
 // An empty right-to-left field has its caret at its right end.
 JAGE_TEST(text_layout, an_empty_right_to_left_field_has_its_caret_at_the_right_end) {
     auto fonts = load_fonts();
@@ -1724,7 +1775,7 @@ JAGE_TEST(text_layout, an_empty_right_to_left_field_has_its_caret_at_the_right_e
     JAGE_CHECK(lines.right_to_left && lines.lines.size() == 3 && !second.rtl);
     ui::Painter painter(fonts);
     ui::Document doc;
-    JAGE_CHECK(doc.load_markup(R"(<UI><TextField name="f" text="" style="font-family: Roboto; font-size: 16px; margin-left: 10px; width: 200px; height: 24px; padding: 0px; border-width: 0px; direction: rtl; color: #12ab34"/></UI>)"));
+    JAGE_CHECK(doc.load_markup(R"(<UI><TextField name="f" text="" placeholder="اسم" style="font-family: Roboto; font-size: 16px; margin-left: 10px; width: 200px; height: 24px; padding: 0px; border-width: 0px; direction: rtl; color: #12ab34"/></UI>)"));
     doc.set_measure(painter.measure());
     doc.set_caret_locator(painter.caret_locator());
     doc.set_size(300, 100);
@@ -1741,6 +1792,13 @@ JAGE_TEST(text_layout, an_empty_right_to_left_field_has_its_caret_at_the_right_e
     const ui::Rect box = field->box().world;
     std::printf("    the empty field %.1f to %.1f: its caret %.1f to %.1f\n", static_cast<double>(box.x), static_cast<double>(box.x + box.width), static_cast<double>(caret.x), static_cast<double>(caret.x + caret.width));
     JAGE_CHECK(std::fabs(caret.x + caret.width - (box.x + box.width)) < 1e-3f && caret.width > 0);
+    bool ink = false;
+    for (const auto& v : list.vertices()) {
+        if (v.mode != static_cast<std::uint32_t>(ui::DrawMode::Text)) continue;
+        ink = true;
+        JAGE_CHECK(v.x > box.x + box.width / 2);
+    }
+    JAGE_CHECK(ink);
 }
 
 // Unwrapped text still aligns in its box: centred text sits in the middle, not at the left edge.

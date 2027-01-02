@@ -10734,6 +10734,7 @@ JAGE_TEST(ui, a_labelled_fields_label_and_localisation_reach_its_caption_and_kee
                 markup.find("q29") != std::string::npos, dump.find("\"Konto\"") != std::string::npos, markup.find("Konto") != std::string::npos, wrapper_text.c_str(), warnings,
                 messages.find("(bind)") != std::string::npos);
     JAGE_CHECK(at("language") == "True");
+    JAGE_CHECK(at("hint_user") == "Type here" && at("hint_pw") == "Type here");
     JAGE_CHECK(at("label_user") == "Username|plain-typed" && at("loc_user") == "User name|plain-typed" && at("final_user") == "Konto|plain-typed");
     JAGE_CHECK(at("label_pw") == "Username|q29-pw-typed" && at("loc_pw") == "User name|q29-pw-typed" && at("final_pw") == "Konto|q29-pw-typed||login.secret");
     JAGE_CHECK(dump.find("q29") == std::string::npos && markup.find("q29") == std::string::npos && dump.find("\"Konto\"") != std::string::npos && markup.find("Konto") != std::string::npos);

@@ -369,6 +369,23 @@ JAGE_TEST(loc_tools, a_scan_keeps_a_chosen_clip_and_one_bound_by_its_id) {
     JAGE_CHECK(ui::scan_voices(*src, dir.path(), ui::kVoicePattern, false, found, error) && voice("menu/title").clip == "voice/en/menu/title.wav");
 }
 
+JAGE_TEST(loc_binding, a_placeholders_translation_leaves_the_value_alone) {
+    auto manager = std::make_shared<t::LocalizationManager>();
+    manager->add_source(sample());
+    JAGE_CHECK(manager->set_language("en"));
+    ui::Document doc;
+    JAGE_CHECK(doc.load_markup(R"(<UI><TextField name="f" placeholder="Title" loc="menu/title"/><TextField name="pw" password="true" placeholder="Title" loc="menu/title"/></UI>)"));
+    doc.set_localization(manager);
+    doc.set_size(320, 100);
+    JAGE_CHECK(doc.update());
+    ui::Element& field = *doc.find("f");
+    JAGE_CHECK(field.text().empty() && field.attribute("placeholder") == "Main, \"Menu\"");
+    field.set_text("Jo");
+    JAGE_CHECK(manager->set_language("de") && doc.update());
+    JAGE_CHECK(field.text() == "Jo" && field.attribute("placeholder") == "Hauptmenü");
+    JAGE_CHECK(doc.find("pw")->text().empty() && doc.find("pw")->attribute("placeholder") == "Hauptmenü");
+}
+
 JAGE_TEST(loc_binding, documents_take_terms_from_the_manager_and_follow_language_changes) {
     auto src = sample();
     auto manager = std::make_shared<t::LocalizationManager>();

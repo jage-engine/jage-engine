@@ -67,6 +67,8 @@ The elements you can use are `VisualElement`, `Label`, `Button`, `Image`, `TextF
 
 A control you write in C# is added from code. It does not stand in a markup file.
 
+Use `<TextField placeholder="Player name" loc="login/name"/>` to show a hint until the player types. Here `loc` translates the hint and leaves the player's name alone. An empty `NumberField` can show a hint too.
+
 While a player types into a `TextField`, the keys of your input actions rest, so the letters do not move the character. Set `ReadsWhileTyping` on an action map whose keys must work then, for example Enter to send a chat line.
 
 A `Template` element defines a reusable fragment, and `Instance` places it.
@@ -233,8 +235,8 @@ An element takes its text from a **term** when it has a `loc` attribute. The ter
 
 1. In the editor, open **Window > Localisation** (or open the Command Palette with `Cmd+K` / `Ctrl+K` and run `Create Localisation Tables`).
 2. Leave the base language at `en` and click **Create Localisation Tables**.
-3. Type `de` and `German` in the language bar and click **Add Language**.
-4. Type `hud.hint` as the new term key and `WASD MOVE · SPACE JUMP · B BOOST · V FLY · F1 CREDITS` as the base text, then click **Add Term**.
+3. Type `de` in **Code (de)** and `German` in **Name** and click **Add Language**.
+4. Type `hud.hint` in **Term key** and `WASD MOVE · SPACE JUMP · B BOOST · V FLY · F1 CREDITS` in **Base text (en)**, then click **Add Term**.
 5. In the detail pane on the right, type `WASD LAUFEN · LEERTASTE SPRINGEN · B TEMPO · V FLIEGEN · F1 CREDITS` in the `de (German)` field and click **Save Term**. Click **Validate** or **Scan Usages** to check for missing translations and references.
 6. Point the label at the term in `hud.xml` (or pick it from the Inspector's term picker on fields that hold a term). The `text` stays as the fallback.
 

@@ -4305,11 +4305,18 @@ void Document::apply_element_to_binding(Element& e) {
     (void)source_->set(path, v);  // the next update pulls it back into every bound element
 }
 
-// A password field takes part in no binding: its bind path is ignored, said once per element without its text
+namespace {
+bool localizes_placeholder(const Element& e) { return e.text_field() && e.attributes().contains("placeholder"); }
+}  // namespace
+
+// A password field's value takes part in no binding.
 bool Document::refuse_binding(Element& e) {
     if (!e.password()) return false;
     std::string ignored;
-    for (const char* key : {"bind", "bind-loc", "loc"}) if (!e.attribute(key).empty()) ignored += std::string(ignored.empty() ? "" : ", ") + key;
+    for (const std::string_view key : {"bind", "bind-loc", "loc"}) {
+        if (key == "loc" && localizes_placeholder(e)) continue;
+        if (!e.attribute_view(key).empty()) { if (!ignored.empty()) ignored += ", "; ignored += key; }
+    }
     if (!ignored.empty() && !e.bind_refused_) {
         e.bind_refused_ = true;
         core::emit(core::Severity::Warning, "ui", "TextField '" + (e.name().empty() ? std::string("(unnamed)") : e.name()) + "' is a password field: its binding (" + ignored + ") is ignored; read TextField.Value");
@@ -4397,7 +4404,10 @@ void Document::pull_bindings() {
         const std::string term_path = e.attribute("bind-loc");
         if (!term_path.empty() && source_->get(term_path, v) && v.type() == core::json::Type::String && e.attribute("loc") != v.as_string()) {
             e.set_attribute("loc", v.as_string());
-            if (v.as_string().empty()) e.set_text("");
+            if (v.as_string().empty()) {
+                if (localizes_placeholder(e)) e.set_attribute("placeholder", "");
+                else e.set_text("");
+            }
             terms_changed = true;
         }
         // bind-loc-*: the term key is a LocalizedAsset field of the data (its JSON is the key); the resolved asset follows the language
@@ -4490,7 +4500,13 @@ void Document::pull_localization() {
     localization_dirty_ = false;
     root_->visit([&](Element& e) {
         const std::string term = e.attribute("loc");
-        if (term.empty() || refuse_binding(e)) return;
+        if (term.empty()) return;
+        if (localizes_placeholder(e)) {
+            const std::string hint = localization_->localize(term);
+            if (e.attribute_view("placeholder") != hint) e.set_attribute("placeholder", hint);
+            return;
+        }
+        if (refuse_binding(e)) return;
         const std::string t = localization_->localize(term);
         if (e.text() != t) e.set_text(t);
     });

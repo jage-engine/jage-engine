@@ -698,7 +698,8 @@ public:
         auto& start = add_child(listen, "Button", "audio-soundscape-start", "", "Hear soundscape");
         start.on_click = [this, &s](ui::Element&) { note(s.run("audio.soundscape"), "Listening from the Scene camera"); };
         auto& event = add_child(listen, "TextField", "audio-character-event", "jage-grow", "");
-        event.set_attribute("placeholder", "Event on selected character");
+        event.set_attribute("placeholder", "Event name");
+        event.set_attribute("tooltip", "Event on the selected character");
         auto& play = add_child(listen, "Button", "audio-character-play", "", "Hear event");
         play.on_click = [this, &s, &event](ui::Element&) {
             const std::string name = event.text();

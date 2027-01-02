@@ -108,6 +108,10 @@ void Element::set_attribute(std::string_view key, std::string_view value) {
     else if (key == "focusable") focusable_ = value == "true";
     else if (key == "picking") set_picking(word_value(picking_words(), value, 1) != 0);
     else if (key == "tooltip") tooltip_ = value;
+    else if (key == "placeholder" && !unchanged && text_field()) {
+        mark_paint_dirty();
+        if (document_ && !attribute_view("loc").empty()) document_->mark_localization_dirty();
+    }
     else if (key == "multiline") { multiline_ = type_ == "TextField" && value == "true"; mark_layout_dirty(); }
     else if (key == "select-all-on-focus") { select_all_on_focus_ = value == "true"; }
     else if (key == "password") { password_ = type_ == "TextField" && value == "true"; snap_to_clusters(); mark_layout_dirty(); if (document_ != nullptr) document_->sync_secure_input(); }

@@ -3361,7 +3361,7 @@ namespace Jage.UI
         private string _last = "";
 
         public TextField() : base("TextField") { _input = this; }
-        /// <summary>with a label: a row of the caption and the input; text and bind reach the input, label, loc and bind-loc the caption</summary>
+        /// <summary>Text, bind and placeholder reach the input. Label, loc and bind-loc reach the caption.</summary>
         public TextField(string label) : base("VisualElement")
         {
             Style.FlexDirection = FlexDirection.Row;
@@ -3394,7 +3394,7 @@ namespace Jage.UI
         public override void Focus() { if (_input == this) base.Focus(); else _input.Focus(); }
         public override void Blur() { if (_input == this) base.Blur(); else _input.Blur(); }
         // the part of a labelled field an attribute reaches; text and bindings never land on the wrapper
-        private Element? PartOf(string key) => _label == null ? null : key is "text" or "bind" ? _input : key is "label" or "loc" or "bind-loc" ? _label : null;
+        private Element? PartOf(string key) => _label == null ? null : key is "text" or "bind" or "placeholder" ? _input : key is "label" or "loc" or "bind-loc" ? _label : null;
         public override void SetAttribute(string key, string value)
         {
             Element? part = PartOf(key);

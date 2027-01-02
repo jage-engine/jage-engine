@@ -134,7 +134,7 @@ constexpr AttributeInfo kAttributes[] = {
     {"navigation", "Button", AttributeKind::Word, kNavigation, "The button's part in moving through the menu."},
     {"password", "TextField", AttributeKind::Boolean, {}, "true shows a dot for each letter."},
     {"picking", "", AttributeKind::Word, kPicking, "Whether the element takes the pointer. A Label and an InputGlyph let it through without the attribute."},
-    {"placeholder", kFields, AttributeKind::Text, {}, "What the on-screen keyboard says the field is for."},
+    {"placeholder", kFields, AttributeKind::Text, {}, "A dim hint while the field is empty, also used by the on-screen keyboard. With this attribute loc translates the hint."},
     {"popup-width", "Dropdown", AttributeKind::Number, {}, "The smallest width of the open list in pixels."},
     {"reveal", "TextField", AttributeKind::Boolean, {}, "true shows the letters of a password field until it loses the focus."},
     {"role", "", AttributeKind::OpenWord, kRole, "What the screen reader calls the element."},

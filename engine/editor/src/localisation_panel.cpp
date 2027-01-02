@@ -892,7 +892,8 @@ public:
             add_child(top, "Label", "loc-folder", "jage-meta", rel);
         }
         ui::Element& filter = add_child(top, "TextField", "loc-filter", "jage-grow", filter_);
-        filter.set_attribute("placeholder", "Filter terms or text...");
+        filter.set_attribute("placeholder", "Filter terms");
+        filter.set_attribute("tooltip", "Filter by term key or text");
         filter.on_text_changed = [this](ui::Element& e) { filter_ = e.text(); dirty = true; };
 
         ui::Element& val_btn = add_child(top, "Button", "loc-validate-btn", "", "Validate");
@@ -980,10 +981,12 @@ public:
             }
         }
         ui::Element& add_code = add_child(lang_bar, "TextField", "loc-add-lang-code", "", new_lang_code_);
-        add_code.set_attribute("placeholder", "Lang code (de)");
+        add_code.set_attribute("placeholder", "Code (de)");
+        add_code.set_attribute("tooltip", "Language code, for example de");
         add_code.on_text_changed = [this](ui::Element& e) { new_lang_code_ = e.text(); };
         ui::Element& add_name = add_child(lang_bar, "TextField", "loc-add-lang-name", "", new_lang_name_);
-        add_name.set_attribute("placeholder", "Name (German)");
+        add_name.set_attribute("placeholder", "Name");
+        add_name.set_attribute("tooltip", "Language name, for example German");
         add_name.on_text_changed = [this](ui::Element& e) { new_lang_name_ = e.text(); };
         ui::Element& add_lang_btn = add_child(lang_bar, "Button", "loc-add-lang-btn", "", "Add Language");
         add_lang_btn.on_click = [this, &s, source_name](ui::Element&) {
@@ -998,7 +1001,8 @@ public:
         // Add term bar.
         ui::Element& term_bar = add_child(root, "VisualElement", "loc-add-term-bar", "jage-toolbar");
         ui::Element& new_key = add_child(term_bar, "TextField", "loc-new-term", "", new_term_key_);
-        new_key.set_attribute("placeholder", "New term key (e.g. hud.hint)");
+        new_key.set_attribute("placeholder", "Term key");
+        new_key.set_attribute("tooltip", "New term key, for example hud.hint");
         new_key.on_text_changed = [this](ui::Element& e) { new_term_key_ = e.text(); };
         ui::Element& new_txt = add_child(term_bar, "TextField", "loc-new-text", "jage-grow", new_term_text_);
         new_txt.set_attribute("placeholder", "Base text (" + src.base_language + ")");
@@ -1304,7 +1308,8 @@ private:
         ui::Element& who = add_child(detail, "VisualElement", "", "jage-field");
         add_child(who, "Label", "", "jage-field__label", "Speaker");
         ui::Element& speaker = add_child(who, "TextField", "loc-voice-speaker", "jage-field__value jage-grow", draft_speaker_);
-        speaker.set_attribute("placeholder", "A term with the name, or the name");
+        speaker.set_attribute("placeholder", "Name");
+        speaker.set_attribute("tooltip", "Speaker name or the term key for that name");
         speaker.on_text_changed = [this](ui::Element& e) { draft_speaker_ = e.text(); };
         ui::Element& set = add_child(who, "Button", "loc-voice-speaker-btn", "", "Set Speaker");
         set.on_click = [this, &s, source_name, term](ui::Element&) {
@@ -1318,7 +1323,8 @@ private:
             ui::Element& row = add_child(detail, "VisualElement", "", "jage-field");
             add_child(row, "Label", "loc-voice-label-" + code, "jage-field__label", outdated ? code + ", text changed" : code);
             ui::Element& clip = add_child(row, "TextField", "loc-voice-" + code, "jage-field__value jage-grow", draft_clips_[code]);
-            clip.set_attribute("placeholder", "voice/" + code + "/" + term + ".wav");
+            clip.set_attribute("placeholder", "Clip path");
+            clip.set_attribute("tooltip", "voice/" + code + "/" + term + ".wav");
             clip.on_text_changed = [this, code](ui::Element& e) { draft_clips_[code] = e.text(); };
             ui::Element& bind = add_child(row, "Button", "loc-voice-bind-" + code, "", "Bind");
             bind.on_click = [this, &s, source_name, term, code](ui::Element&) {

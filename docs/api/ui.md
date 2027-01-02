@@ -87,7 +87,7 @@ An attribute whose name begins with `data-` is free: C# reads it with `GetAttrib
 | `navigation` | Button | `back`, `tab` | The button's part in moving through the menu. |
 | `password` | TextField | `true`, `false` | true shows a dot for each letter. |
 | `picking` | every | `position`, `ignore`, `true`, `false` | Whether the element takes the pointer. A Label and an InputGlyph let it through without the attribute. |
-| `placeholder` | TextField, NumberField | text | What the on-screen keyboard says the field is for. |
+| `placeholder` | TextField, NumberField | text | A dim hint while the field is empty, also used by the on-screen keyboard. With this attribute loc translates the hint. |
 | `popup-width` | Dropdown | a number | The smallest width of the open list in pixels. |
 | `reveal` | TextField | `true`, `false` | true shows the letters of a password field until it loses the focus. |
 | `role` | every | `heading`, `text`, `notice`, `button`, `tab`, `toggle`, `slider`, `choice`, `field`, `binding`, `image`, `document`, `presentation` or another text | What the screen reader calls the element. |

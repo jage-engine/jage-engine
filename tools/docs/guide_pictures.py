@@ -387,7 +387,7 @@ def cube_position(studio, project):
     return studio.shot(project, [select(project, "Cube"), ("property.set", {"id": cube, "type": "Transform", "field": "position", "value": position})])
 
 
-@picture("01/create-menu", crop=(0, 0, 560, 640))
+@picture("01/create-menu", crop=(0, 0, 560, 720))
 def create_menu(studio, project):
     return studio.shot(project, [("window.menu", {"menu": "Entity/Create"})])
 

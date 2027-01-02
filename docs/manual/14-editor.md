@@ -1906,6 +1906,10 @@ Test (suite `editor.viewport`): `a_mode_in_a_window_keeps_the_picture_before_it_
 
 Tests (suite `editor.view_modes`): all 16 modes render under Metal validation without errors, wireframe edges and interior darkness hold for the device's own lines and for unrolled triangles, a wall hides the lines of the ball behind it and a dense ball stays dim, Texel Density distinguishes low/target/high texels per metre and stays camera-distance invariant while Mip Level shifts with distance, Shadow Cascades distinguishes Cascade 0/1/2 by receiver distance, two `SceneView` instances keep independent draw modes while the Game view frame stays bit-identical, preferences persist per project, and the toolbar menu, `View / Draw Mode` menu, direct Command Palette entries, MCP tool and `jage edit` CLI twin switch and query every mode.
 
+## Hints in empty fields
+
+The Hierarchy shows **Search** and the Project panel shows **Search all assets** until you type. In **Window > Localisation**, the empty fields tell you where to enter a language code, its name, a term key and its base text. In **Window > Audio**, enter a bus name where you see **bus id**. These dim hints stay when you click in a field. They disappear with the first character and return when you clear the field. The same [placeholder](13-ui.md#a-hint-in-an-empty-field) works in a game's UI.
+
 ## Bars in a narrow panel
 
 Every control of the Scene view's and the Game view's bar can be reached at any width (`fit_bar`, `jage/editor/bar_fit.hpp`). Controls that do not fit leave from the right end, whole ones only, and wait behind the button with the three dots (`scene-toolbar-more`, `game-bar-more`); they come back when the panel grows. With enough room there is no such button.

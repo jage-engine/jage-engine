@@ -1044,6 +1044,8 @@ namespace ServicesFixture
             doc.Update();
             foreach (var (field, name, typed) in new[] { (user, "user", "plain-typed"), (pw, "pw", "q29-pw-typed") })
             {
+                field.SetAttribute("placeholder", "Type here");
+                r.Put("hint_" + name, field[1].GetAttribute("placeholder") ?? "");
                 field.Focus();
                 doc.Type(typed);
                 field.SetAttribute("label", "Username");

@@ -260,7 +260,7 @@ JAGE_TEST(code_files, the_files_are_the_same_bytes_on_every_system) {
         JAGE_CHECK(first == again && first.ends_with("\n") && first.find('\r') == std::string::npos && first.find(platform::current_directory()) == std::string::npos);
         hash = core::hash_combine(core::hash_combine(hash, core::fnv1a64(f.path)), core::fnv1a64(first));
     }
-    constexpr std::uint64_t kBytes = 0xE7E1FF6F5D6F8CCDull;  // of all files together; a change to the vocabulary changes it on every system alike
+    constexpr std::uint64_t kBytes = 0xE50555DD823FD555ull;  // of all files together; a change to the vocabulary changes it on every system alike
     if (hash != kBytes) std::printf("  the files for code editors changed: kBytes is 0x%016llXull now\n", static_cast<unsigned long long>(hash));
     JAGE_CHECK(hash == kBytes);
 }

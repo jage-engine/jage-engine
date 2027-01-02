@@ -323,6 +323,7 @@ Rect caret_rect(float pen_x, float y, float line_height, float pixels_per_point,
 
 Document::CaretLocator Painter::caret_locator() const {
     return [this](const Element& e, float x, std::size_t line) {
+        if (e.text_field() && e.text().empty()) return 0;
         const auto it = text_cache_.find(e.id());
         return it != text_cache_.end() ? it->second.latest.unit_at(x - it->second.align_shift, line) : -1;
     };
@@ -372,7 +373,14 @@ const Painter::CacheEntry& Painter::block_for(const Element& e, float max_width)
         }
     }
     c.used = frame_;
-    const std::string& text = e.display_text();
+    const auto hint = e.text_field() && e.text().empty() ? e.attributes().find("placeholder") : e.attributes().end();
+    const bool placeholder = hint != e.attributes().end() && !hint->second.empty();
+    const std::string& text = placeholder ? hint->second : e.display_text();
+    if (c.placeholder != placeholder) {
+        c.placeholder = placeholder;
+        c.has_block = false;  // never keep a hint under new input while its glyphs arrive, or vice versa
+        c.waiting = true;
+    }
     if (c.text != text || !same_style(c.style, st) || c.width != max_width) {
         if (e.wraps_text()) const_cast<Element&>(e).reveal_caret_ = true;
         settle(c.latest);
@@ -732,7 +740,12 @@ void Painter::paint_self(const Element& e, DrawList& out, bool clip, float box_o
         float caret_x = 0, caret_y = 0;
         bool caret_rtl = false;
         const float line_height = line_height_of(shown.style, *fonts_);
-        if (e.text_field()) {
+        if (shown.placeholder) {
+            LayoutBox& box = const_cast<Element&>(e).box();
+            box.content_width = box.scroll_x = box.scroll_y = 0;
+            box.content_height = line_height;
+            caret_rtl = b.right_to_left;
+        } else if (e.text_field()) {
             const int caret = static_cast<int>(e.display_unit(e.caret()));
             const std::size_t line = b.line_of(caret, e.upstream_);
             caret_y = e.wraps_text() && line < b.lines.size() ? b.lines[line].y : static_cast<float>(line) * line_height;
@@ -769,6 +782,7 @@ void Painter::paint_self(const Element& e, DrawList& out, bool clip, float box_o
         float tx = 0, ty = 0, bx = 0, by = 0;
         origin(b, tx, ty);
         origin(shown.block, bx, by);
+        if (shown.placeholder) tx = r.x + s.padding[3] + s.border_width[3] + inner_w * align_share(s.text_align, s.direction, b);
         shown.align_shift = tx - (r.x + s.padding[3] + s.border_width[3]);  // the hit test reads the same pens from the same origin
         if (e.text_field()) { tx -= e.box().scroll_x; ty -= e.box().scroll_y; bx -= e.box().scroll_x; by -= e.box().scroll_y; }
         if (e.type() == "TextField" && e.has_pseudo(Pseudo::Focus) && e.enabled() && e.selection_anchor() != e.caret()) {
@@ -790,9 +804,11 @@ void Painter::paint_self(const Element& e, DrawList& out, bool clip, float box_o
         // the last complete block until the newest is complete: a new text is absent, a changed one keeps its last
         if (shown.has_block) {
             const std::span<const GlyphQuad> glyphs = shown.block.glyphs;
+            Color ink = s.color;
+            if (shown.placeholder && !e.custom_style().try_get("--fg-dim", ink)) ink.a *= 0.65f;
             const auto draw = [&](std::span<const GlyphQuad> run) {
                 for (const GlyphQuad& q : run) glyphs_drawn_ += !q.pending && q.w > 0 ? 1u : 0u;
-                out.text_glyphs(run, *fonts_, bx, by, s.color, s.font_size, s.text_outline, s.text_outline_color, s.text_shadow, s.text_shadow_color, s.text_shadow_offset[0], s.text_shadow_offset[1], shown.grid);
+                out.text_glyphs(run, *fonts_, bx, by, ink, s.font_size, s.text_outline, s.text_outline_color, s.text_shadow, s.text_shadow_color, s.text_shadow_offset[0], s.text_shadow_offset[1], shown.grid);
             };
             if (fade_.edge > 0 && shown.block.lines.size() > 1 && e.child_count() == 0 && e.type() == "Label") {
                 // Replace the box opacity for the ink alone, keeping every ancestor's opacity.

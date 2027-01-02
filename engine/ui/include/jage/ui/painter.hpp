@@ -78,7 +78,7 @@ private:
         std::uint64_t used = 0, revision = 0;
         float grid = 0;
         mutable float align_shift = 0;  // the block's x in the content box at the last paint (alignment)
-        bool has_block = false, waiting = false, reported = false;
+        bool has_block = false, waiting = false, reported = false, placeholder = false;
         const Element* placed_text = nullptr;
         std::weak_ptr<const void> life;
         [[nodiscard]] bool hidden_plate(const Document& doc) const noexcept;
