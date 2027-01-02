@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "canvas_paint.hpp"
+#include "../../rhi/tests/forwarding_device.hpp"
 #include "package_fixture.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
@@ -395,6 +396,63 @@ JAGE_TEST(gameview, the_first_play_makes_its_pipelines_beside_the_frames_and_kee
     };
     JAGE_CHECK(replayed(project) > 0);
     JAGE_CHECK(replayed(other) == 0);
+}
+
+namespace {
+// A device of the Game view that the test keeps: `late` counts the pipelines ended on it once the view has let go of it.
+class KeptDevice final : public jage::rhi::testing::ForwardingDevice {
+public:
+    KeptDevice(std::unique_ptr<jage::rhi::Device> inner, const jage::rhi::Device& real) : ForwardingDevice(std::move(inner), "kept"), real_(real) {}
+    const jage::rhi::Capabilities& capabilities() const noexcept override { return real_.capabilities(); }
+    jage::rhi::PipelineHandle create_graphics_pipeline(const jage::rhi::GraphicsPipelineDesc& d) override {
+        const jage::rhi::PipelineHandle made = ForwardingDevice::create_graphics_pipeline(d);
+        if (made.valid() && std::string_view(d.name) == "editor-viewport-ids") ++ids;
+        return made;
+    }
+    using ForwardingDevice::destroy;
+    void destroy(jage::rhi::PipelineHandle h) override {
+        if (let_go) ++late;
+        ForwardingDevice::destroy(h);
+    }
+    std::atomic<int> ids{0}, late{0};
+    std::atomic<bool> let_go{false};
+
+private:
+    const jage::rhi::Device& real_;
+};
+}  // namespace
+
+// Bug: the id pass's programs, made with the Game view's renderer, stayed when the view let go of a lost device before its first picture, and ended on that device later.
+JAGE_TEST(gameview, a_device_lost_before_the_first_picture_takes_the_id_programs_with_it) {
+    constexpr const char* kWhat = "a device lost before the Game view's first picture";
+    if (!jage::test::require_native_backend(kWhat)) return;
+    std::unique_ptr<jage::rhi::Device> native = jage::test::try_create_native_device("gameview-kept", true);
+    if (!jage::test::require_graphics_device(native, kWhat)) return;
+    const jage::rhi::Device& real = *native;
+    KeptDevice lost(std::move(native), real);
+    const jage::test::TempDir dir("lost-before-first-picture", false);
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(dir.path(), "demo", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(dir.path(), error) && s.open_scene("main", error) != nullptr && app.frame(0.016f));
+    ed::GameView& game = ed::game_view(s);
+    // an editor that serves clients makes the renderer beside its frames; no frame runs here, so no host comes and the app gives the view no device
+    s.walk_in_background = true;
+    const jage::test::HangDeadline wait(240);
+    const auto made = [&](const auto& all) {
+        while (!(game.renderer_ready() && all()) && wait.open()) p::sleep_ns(1'000'000);
+        return game.renderer_ready() && all() && game.host() == nullptr;
+    };
+    game.use_device(&lost, {});
+    JAGE_CHECK(made([&] { return lost.ids == 2; }));
+    game.use_device(nullptr, {});  // what the editor does with a lost device before it frees it
+    lost.let_go = true;
+    game.use_device(app.device(), {});
+    JAGE_CHECK(made([] { return true; }));
+    std::printf("    %d id pipelines made on the lost device, %d ended after the view had let go of it\n", lost.ids.load(), lost.late.load());
+    JAGE_CHECK(lost.late == 0);
 }
 
 // Bug: a serving editor's first Play that starts at once loaded the game's code before the renderer stood, and its Game view stayed empty.

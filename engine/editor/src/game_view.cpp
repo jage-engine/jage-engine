@@ -230,6 +230,7 @@ void GameView::use_device(rhi::Device* device, FrameOwner owner) {
     release();
     renderer_start_.reset();
     first_picture_.reset();
+    id_programs_.reset();  // release() keeps them without a host
     own_device_.reset();
     own_open_ = false;
     error_.clear();
