@@ -2903,7 +2903,7 @@ JAGE_TEST(script_extensions, a_drag_orbits_the_model_in_a_project_window_and_lea
     JAGE_CHECK(p::write_text(p::join(root, "editor/Studio.cs"), R"(using Jage.Editor;
 using Jage.UI;
 [EditorPanel("studio.model", "Model Studio")]
-public sealed class Studio : EditorPanel {
+public sealed class ModelStudio : EditorPanel {
     private ModelPreview figure = null!;
     public override void Build(Element root) {
         var group = new Element();
@@ -2926,6 +2926,7 @@ public sealed class Studio : EditorPanel {
     (void)frames_until_answered(app, s, built);
     if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
     JAGE_CHECK(built.ok && built.value.find("editor"));
+    if (!built.ok || !built.value.find("editor")) return;
     const auto args = obj({{"panel", "studio.model"}});
     const auto read = [&] { return s.run("panel.read", args).value; };
     const auto first = read();
