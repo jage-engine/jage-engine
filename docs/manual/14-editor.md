@@ -418,6 +418,22 @@ Add `[InspectorSection(typeof(Fruit))]` to a class derived from `InspectorSectio
 
 Run `jage edit inspector.read --project . --scene main entity=aaaaab` or call `inspector.read` in MCP. Omit `entity` for the current selection. Each component lists its fields with paths, values, mixed state, overrides and read-only state. Its sections contain the same rows, messages and commands as the card. A folded card still returns its contents.
 
+### Project windows
+
+Choose a project's panel by title in **Window** or the command palette. A window is a tab like the Inspector. Drag it to an edge, detach it or maximise it. Follow [Make your first window](../guides/03-csharp-scripting.md#make-your-first-window) for a wave planner with an action on the scene.
+
+- Mark an `EditorPanel` class with `[EditorPanel("waves.planner", "Wave Planner")]`. The id is also its extension name. JAGE0029 means to give the id a project prefix, check it is unique and use a valid corner.
+
+- In `Build(Element root)`, add groups, labels and buttons to the root. Use `CommandButton(title, command, args)` for a button. It runs a named command with a JSON object of arguments. Place changes to the scene in the command. Use `StyleSheet("Waves.uss")` for a sheet of [editor tokens](13-ui.md#styles-for-editor-extensions).
+
+- Keep references to controls. `Refresh()` runs once after Build and again when the session changes, with the current `Selection`. An idle window needs no calls or paint.
+
+- Keep view data in `State`, a JSON object. For example, set `State["last"] = Selection[0]` when a selection exists and read `State["last"]?.GetValue<string>()` in Build. On a successful script reload the same id gets its state and dock position back. An unloaded panel leaves the menu and the dock.
+
+- For a Scene view overlay give the attribute a third argument, `PanelCorner.TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. Open and close it in Window. View > Overlays hides them together.
+
+- Run `window.show panel=waves.planner`, `window.dock panel=waves.planner beside=inspector edge=left` or `window.close panel=waves.planner`. Docking applies to tabs. `panel.read panel=waves.planner` gives the same tree, including button commands and arguments, plus state, title and corner. It works in MCP and with `jage edit` even with the tab closed.
+
 ### Scene tools
 
 A game can bring brushes of its own into the Scene view: ivy that grows over walls, a hedge, a cable. You write one class that makes meshes of a stroke. The editor does the rest: the brush, the live preview, handles, undo, presets and the saved model.
@@ -653,22 +669,6 @@ A library the editor does not link adds to every session through `jage/editor/ex
 `JAGE_EDITOR_IMAGE_SOURCE(scheme, revision, render)` registers a scheme for the `src` of an Image element, so a panel draws a picture that follows its document without a file. Each source text has its own slot and texture, so two Images of one scheme never draw over each other. Both functions run on the frame thread: `revision(session, source, wait)` returns at once the revision of the picture ready for that source and, when what the picture shows has moved, starts the work for a newer one off the frame (with `wait`, as screenshots and tests ask, it finishes that work first); `render(session, source, width, height, rgba)` copies the ready picture out and is called only when the revision differs from the one the slot shows. The editor asks every source on screen in its idle wait and its frame, so a finished picture draws in the next frame without a panel build, and a source no panel shows any more gives back its texture. `JAGE_EDITOR_INSPECTOR_ACTION(component, id, label, command, params)` adds a button to a component's box in the Inspector (`inspector-actions-<component>`, each `inspector-action-<id>`); `params` decides for the selected entity whether the button shows and with which parameters its command runs.
 
 The MCP server sends a command's pictures as image content: when a result holds `images`, a list of project-relative `.png` paths, each file (at most 16 MiB, read below the project folder, and at most 32 MiB for the images of one answer together) follows the result's text as `{"type": "image", "data": <base64>, "mimeType": "image/png"}`, so an agent sees the result of a command. A file left out is named with its reason in a last text item, `Images left out: <path>: <reason>`.
-
-## Project windows
-
-Choose a project's panel by title in **Window** or the command palette. A window is a tab like the Inspector. Drag it to an edge, detach it or maximise it. Follow [Make your first window](../guides/03-csharp-scripting.md#make-your-first-window) for a wave planner with an action on the scene.
-
-- Mark an `EditorPanel` class with `[EditorPanel("waves.planner", "Wave Planner")]`. The id is also its extension name. JAGE0029 means to give the id a project prefix, check it is unique and use a valid corner.
-
-- In `Build(Element root)`, add groups, labels and buttons to the root. Use `CommandButton(title, command, args)` for a button. It runs a named command with a JSON object of arguments. Place changes to the scene in the command. Use `StyleSheet("Waves.uss")` for a sheet of [editor tokens](13-ui.md#styles-for-editor-extensions).
-
-- Keep references to controls. `Refresh()` runs once after Build and again when the session changes, with the current `Selection`. An idle window needs no calls or paint.
-
-- Keep view data in `State`, a JSON object. For example, set `State["last"] = Selection[0]` when a selection exists and read `State["last"]?.GetValue<string>()` in Build. On a successful script reload the same id gets its state and dock position back. An unloaded panel leaves the menu and the dock.
-
-- For a Scene view overlay give the attribute a third argument, `PanelCorner.TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. Open and close it in Window. View > Overlays hides them together.
-
-- Run `window.show panel=waves.planner`, `window.dock panel=waves.planner beside=inspector edge=left` or `window.close panel=waves.planner`. Docking applies to tabs. `panel.read panel=waves.planner` gives the same tree, including button commands and arguments, plus state, title and corner. It works in MCP and with `jage edit` even with the tab closed.
 
 ## Docking and layouts
 
