@@ -718,6 +718,43 @@ A library the editor does not link adds to every session through `jage/editor/ex
 
 The MCP server sends a command's pictures as image content: when a result holds `images`, a list of project-relative `.png` paths, each file (at most 16 MiB, read below the project folder, and at most 32 MiB for the images of one answer together) follows the result's text as `{"type": "image", "data": <base64>, "mimeType": "image/png"}`, so an agent sees the result of a command. A file left out is named with its reason in a last text item, `Images left out: <path>: <reason>`.
 
+### A world in a panel
+
+Use `JAGE_EDITOR_VIEW_SOURCE` to show another world in an Image. Set its `src` to a stable name such as
+`studio:front`. Give the side view a different name. Images with the same name share a picture.
+
+```cpp
+namespace ed = jage::editor;
+
+ed::ViewInfo describe(ed::Session& s, std::string_view, bool has_device) {
+    return {640, 480, studio(s).revision};
+}
+
+jage::ecs::World* prepare(ed::Session& s, std::string_view, ed::ViewFrame frame) {
+    auto& model = studio(s);
+    frame.settings.frame_camera = model.camera.id();
+    return &model.world;
+}
+
+JAGE_EDITOR_VIEW_SOURCE("studio", &describe, &prepare);
+```
+
+Here the module keeps a world with a Camera entity in its session state. It increments `revision` whenever
+the picture changes, including when a job finishes. The editor asks `describe` for the size in pixels at
+layout and for the revision while the window rests. Keep it cheap. With no graphics device it passes
+`false` and looks for a `JAGE_EDITOR_IMAGE_SOURCE` with the same scheme to supply a picture.
+
+The editor calls `prepare` on the frame thread only for a visible view that needs a picture. On
+`frame.first` set up runtime meshes and materials on `frame.renderer`. Update them there when the model
+changes. Set `frame.settings.view` to a valid `renderer::ExtractedCamera` to use a camera outside the world.
+The module owns the world and camera through the frame. Never keep the renderer or the settings. Return
+null while preparing data off the frame, then change the revision. The last picture stays on screen.
+For a screenshot `frame.wait` asks for the finished model.
+
+Each view uses the full renderer on the editor's graphics device. The canvas samples the finished texture
+directly. The profiler measures the work under `editor.view.studio:front`. An invisible Image needs no
+draw. Removing the last Image or closing the project releases the view. See `editor.view_sources`.
+
 ## Docking and layouts
 
 The dock tree (`DockLayout`, `engine/editor/include/jage/editor/docking.hpp`) arranges panels in horizontal and vertical splits of tab groups plus floating OS windows.

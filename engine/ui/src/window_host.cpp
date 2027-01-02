@@ -644,6 +644,7 @@ void WindowHost::render(HostWindow& w) {
     if (hooks_.before_paint) hooks_.before_paint(w);
     if (fonts_->clock() == GlyphClock::Fixed) fonts_->settle();  // without jobs, or in a batch run, the paint has every glyph
     painter_->paint(*w.doc, list);
+    if (hooks_.after_paint) hooks_.after_paint(w, list);
     w.text_waits = painter_->texts_waiting() != 0 || list.text_waiting();
     w.text_revision = fonts_->revision();
     renderer_->sync_fonts();
@@ -685,7 +686,11 @@ bool WindowHost::screenshot(HostWindow& w, std::vector<std::uint8_t>& out, std::
     (void)w.doc->update();
     if (hooks_.before_paint) hooks_.before_paint(w);
     painter_->fonts().settle();
-    { DrawList warm; painter_->paint(*w.doc, warm); }  // resolves the images so the offscreen renderer can upload them
+    {
+        DrawList warm;
+        painter_->paint(*w.doc, warm);
+        if (hooks_.after_paint) hooks_.after_paint(w, warm);
+    }
     if (hooks_.before_picture) hooks_.before_picture(w);
     return render_document_to_image(*device_, *w.doc, *painter_, w.width, w.height, out, error, desc_.clear, [&](CanvasRenderer& r) {
         if (hooks_.upload) hooks_.upload(r, true);

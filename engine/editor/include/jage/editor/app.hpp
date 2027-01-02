@@ -29,6 +29,8 @@ namespace jage::editor {
 constexpr float kAssetPollInterval = 1.0f;  // seconds between two passes of the asset watcher over the assets folder
 constexpr double kIdleHeartbeat = 0.5;  // the longest idle wait: the asset watcher, the language server and panel ticks run at least this often
 
+class ViewImages;
+
 // "asset:<relative path>" and "thumb:<pixels>:<relative path>" resolve to a small picture of a texture asset (asset_thumbs.hpp); other assets get none (type tile).
 class EditorImageProvider : public ui::ImageProvider {
 public:
@@ -38,6 +40,7 @@ public:
     [[nodiscard]] bool resolve(std::string_view source, ui::TextureRef& out, ui::ImagePixels* pixels) override;
     struct Pending { std::uint64_t key; std::uint32_t width, height; std::vector<std::uint8_t> rgba; bool replace = false; bool remove = false; };  // replace: new pixels for an existing key; remove: release GPU texture
     [[nodiscard]] std::vector<Pending> take_pending();
+    [[nodiscard]] ViewImages& views() noexcept JAGE_LIFETIMEBOUND { return *views_; }
     [[nodiscard]] AssetThumbs& thumbs() noexcept JAGE_LIFETIMEBOUND { return thumbs_; }
     bool pump_material_previews();
     [[nodiscard]] bool has_ready_material_previews() const;
@@ -57,6 +60,7 @@ private:
     void draw_beside(MaterialSlot& slot, PreviewPicture picture, std::string_view job, std::function<void(PreviewPicture&)> draw);
     Session& session_;
     AssetThumbs thumbs_;
+    std::unique_ptr<ViewImages> views_;
     std::map<std::string, ui::TextureRef> cache_;
     std::vector<Pending> pending_;
     std::string last_splash_;          // the Game panel's preview source ("splash:<time>:<W>x<H>") last drawn

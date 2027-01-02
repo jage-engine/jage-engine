@@ -73,6 +73,7 @@ struct WindowHostHooks {
     std::function<bool(const Shortcut&)> shortcut;                   // a key chord outside a text field; true when it ran
     std::function<float(std::uint32_t tablet, float raw)> pressure;  // what the elements get for the pressure of a pen that is down
     std::function<void(HostWindow&)> before_paint;                    // before a window's document is painted
+    std::function<void(HostWindow&, const DrawList&)> after_paint;   // the visible batches, also for a screenshot's warm paint
     std::function<void(CanvasRenderer&, bool offscreen)> upload;      // images for the renderer; offscreen: a fresh renderer of a screenshot
     std::function<void(CanvasRenderer&)> in_frame;                    // inside a window's frame, before its draw
     std::function<void(HostWindow&)> before_picture;                  // a screenshot's last step before its render

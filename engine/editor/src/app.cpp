@@ -8,6 +8,7 @@
 #include "jage/editor/entity_menu.hpp"
 #include "jage/editor/scene_gizmos.hpp"
 #include "jage/editor/app.hpp"
+#include "view_sources.hpp"
 #include "editor_code.hpp"
 
 #include "profile_memory.hpp"
@@ -200,7 +201,7 @@ void read_sprite_thumbnail(const std::string& path, std::uint64_t size, std::int
 }
 }  // namespace
 
-EditorImageProvider::EditorImageProvider(Session& session, bool wait) : session_(session), thumbs_(session, wait), preview_async_(std::make_shared<PreviewAsync>()) {}
+EditorImageProvider::EditorImageProvider(Session& session, bool wait) : session_(session), thumbs_(session, wait), views_(std::make_unique<ViewImages>(session)), preview_async_(std::make_shared<PreviewAsync>()) {}
 
 std::uint64_t sprite_sheet_decode_count() noexcept { return sheet_cache().decodes.load(std::memory_order_relaxed); }
 
@@ -379,6 +380,7 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
         return out.key != 0;
     }
     if (const std::size_t colon = source.find(':'); colon != std::string_view::npos && colon > 0) {
+        if (const ViewSource* view = view_source_registry.find(source.substr(0, colon)); view && views_->resolve(*view, source, out)) return true;
         if (const ImageSource* registered = image_source_registry.find(source.substr(0, colon)); registered != nullptr && registered->render != nullptr) {
             auto it = registered_.find(source);
             if (it == registered_.end()) it = registered_.emplace(std::string(source), SourceSlot{}).first;
@@ -609,6 +611,7 @@ EditorApp::~EditorApp() {
     session_.close_device_frame = nullptr;
     release_game_view(session_);  // its host draws on the device the host releases below
     if (images_ != nullptr) images_->wait_material_previews();
+    if (images_) images_->views().use_device(nullptr);
     panels_.clear();
     host_.close_windows();
     release_scene_view(session_);  // it renders on the device the host releases after it
@@ -635,6 +638,7 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
     hooks.shortcut = [this](const ui::Shortcut& pressed) { return run_editor_shortcut(pressed); };
     hooks.pressure = [this](std::uint32_t tablet, float raw) { return pen_pressure(session_, tablet, raw); };
     hooks.before_paint = [this](ui::HostWindow& w) { scene_view(session_).set_scale(w.dpi); };
+    hooks.after_paint = [this](ui::HostWindow& w, const ui::DrawList& list) { images_->views().painted(w, list); };
     hooks.upload = [this](ui::CanvasRenderer& r, bool offscreen) {
         for (const std::uint64_t key : images_->thumbs().take_dropped()) r.textures().forget(key);
         for (const EditorImageProvider::Pending& p : images_->take_pending()) {
@@ -643,12 +647,14 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
             else r.register_image(p.key, p.width, p.height, p.rgba);
         }
         show_annotated_picture(r, false);
+        if (offscreen) images_->views().show(r);
         if (offscreen) show_scene_picture(r, scene_view(session_).shown_picture());
         if (offscreen) show_camera_preview(r, session_);
         if (offscreen && game_view(session_).target().valid()) r.set_external_image(kGameViewImageKey, game_view(session_).target());
     };
     // Game View presented before the windows; SceneView renders at most once per EditorApp::frame across all open windows.
     hooks.in_frame = [this](ui::CanvasRenderer& r) {
+        images_->views().draw(r);
         if (const rhi::TextureHandle t = game_view(session_).target(); t.valid()) r.set_external_image(kGameViewImageKey, t);
         SceneView& view = scene_view(session_);
         if (!view.wanted()) return;
@@ -662,6 +668,7 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
         show_camera_preview(r, session_);
     };
     hooks.before_picture = [this](ui::HostWindow&) {
+        images_->views().picture();
         SceneView& view = scene_view(session_);
         if (view.wanted()) { view.use_device(host_.device()); std::string view_error; if (!view.render_whole(view_error)) core::emit(core::Severity::Warning, "viewport", view_error); }
         GameView& game = game_view(session_);
@@ -724,6 +731,7 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
 
 void EditorApp::make_images() {
     images_ = std::make_shared<EditorImageProvider>(session_, headless_);
+    images_->views().use_device(host_.device());
     host_.painter().set_image_provider(images_);
 }
 
@@ -748,6 +756,7 @@ bool EditorApp::renew_device() {
     game_view(session_).use_device(nullptr, {});
     const bool played = session_.playing();
     if (played) session_.stop();
+    if (images_) images_->views().use_device(nullptr);
     scene_view(session_).use_device(nullptr);
     finish_closed_streams();  // a closed project's too
     end_device_frame(this);  // letting go of the views can have opened one
@@ -786,6 +795,7 @@ bool EditorApp::open_project_beside(std::string_view folder, std::string& error)
 
 void EditorApp::project_changed() {
     JAGE_PROFILE_ZONE("editor.project-changed", "editor");
+    if (images_) images_->views().retain({}, host_.renderer());
     framed_project_ = session_.project_revision();
     rebuild_ = true;
     if (!session_.has_project()) { if (session_.project_opening() == nullptr) session_.created_from.clear(); return; }
@@ -1751,9 +1761,13 @@ void EditorApp::prune_material_previews() {
             c->visit([&](ui::Element& el) {
                 if (el.type() != "Image") return;
                 const std::string src = el.attribute("src");
-                if (const std::size_t colon = src.find(':'); colon != std::string::npos && image_source_registry.find(std::string_view(src).substr(0, colon)) != nullptr) sources.insert(src);
+                if (const std::size_t colon = src.find(':'); colon != std::string::npos) {
+                    const auto scheme = std::string_view(src).substr(0, colon);
+                    if (image_source_registry.find(scheme) || view_source_registry.find(scheme)) sources.insert(src);
+                }
             });
         }
+    images_->views().retain(sources, host_.renderer());
     images_->retain_registered_sources(sources, host_.renderer() != nullptr ? &host_.renderer()->textures() : nullptr);
     std::set<std::uint64_t> active;
     for (const auto& w : host_.windows()) {
@@ -2543,9 +2557,10 @@ bool EditorApp::frame(float dt) {
         bool force = rebuild || playing || scene_stale || game_drawn || previews_ready;
         if (rebuild) build_window(w);
         if (refresh_panels(w, dt)) force = true;
-        window_force[wi] = force;
+        window_force[wi] = force || (!headless_ && images_->views().stale(w));
     }
     prune_material_previews();
+    images_->views().begin_frame();
     scene_rendered_this_frame_ = false;
     bool notice_goes = false;
     for (std::size_t wi = 0; wi < host_.windows().size(); ++wi) {
@@ -2665,6 +2680,7 @@ double EditorApp::idle_wait() const {
     if (session_.version() != framed_version_ || session_.console_revision() != framed_console_ || schema::registration_revision() != framed_schema_ || core::work_revision() != framed_work_) return 0;  // work, a command or schema change from outside a frame
     if (!headless_) {
         const SceneView& scene = scene_view(session_);
+        if (images_) for (const auto& w : host_.windows()) if (images_->views().stale(*w)) return 0;
         if (scene.needs_frames() || scene.pick_waits() || (scene.wanted() && graph_preview(session_).running())) return 0;
     }
     if (const auto* roads = session_.find_command_state("roads")) {

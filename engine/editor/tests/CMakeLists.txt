@@ -21,10 +21,10 @@ target_compile_definitions(jage_editor_tests PRIVATE "JAGE_STANDIN_BLENDER=\"$<T
 target_compile_definitions(jage_editor_tests PRIVATE "JAGE_STANDIN_XCRUN=\"$<TARGET_FILE:jage_standin_xcrun>\"" "JAGE_STANDIN_IOS_BUILD=\"$<TARGET_FILE:jage_standin_ios_build>\""
                            JAGE_XCODE_FIXTURES="${JAGE_ROOT}/engine/build/tests/fixtures/xcode-27.2")
 target_compile_definitions(jage_editor_tests PRIVATE "JAGE_TEST_PARCEL_PLUGIN=\"$<TARGET_FILE:jage_test_parcel_exporter_v1>\"")  # an exporter plug-in the Build panel builds with
-target_sources(jage_editor_tests PRIVATE test_road_window.cpp)
+target_sources(jage_editor_tests PRIVATE test_road_window.cpp test_view_sources.cpp)
 jage_link_whole_archives(jage_editor_tests jage_roads)  # RoadNeeds registers its schema
 jage_link_whole_archives(jage_editor_tests jage_framework_bindings jage_framework)  # the menus of a game register themselves
-foreach(t graph_canvas object_why road_window animation_graph modifier_editor newer_files world_audit asset_files texture_set_editor commands project_paths mcp_reach session files unsaved saves_beside replay mcp arrange csg physics spline ar water navigation new_project gizmo play_keep play_menus play_frame terrain terrain_copy terrain_surface terrain_regions terrain_unsaved terrain_panel localisation)
+foreach(t graph_canvas view_sources object_why road_window animation_graph modifier_editor newer_files world_audit asset_files texture_set_editor commands project_paths mcp_reach session files unsaved saves_beside replay mcp arrange csg physics spline ar water navigation new_project gizmo play_keep play_menus play_frame terrain terrain_copy terrain_surface terrain_regions terrain_unsaved terrain_panel localisation)
     add_test(NAME editor.${t} COMMAND jage_editor_tests ${t})
     set_tests_properties(editor.${t} PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
 endforeach()

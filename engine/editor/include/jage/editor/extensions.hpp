@@ -11,6 +11,8 @@
 #include "jage/editor/mcp.hpp"
 
 // What a library the editor does not link adds to every session, the Window menu and the debug channel (manual 14, "Extensions").
+namespace jage::ecs { class World; }
+namespace jage::renderer { class Renderer; struct RenderSettings; }
 namespace jage::replication { class Session; }
 namespace jage::ui { class Element; }
 
@@ -71,6 +73,27 @@ struct ImageSource {
 };
 extern core::Registry<ImageSource> image_source_registry;
 
+// A view has a stable Image src. Its description costs no draw and does no work beyond reporting the size and revision.
+struct ViewInfo {
+    std::uint32_t width = 0, height = 0;
+    std::uint64_t revision = 0;
+    bool operator==(const ViewInfo&) const = default;
+};
+
+struct ViewFrame {
+    renderer::Renderer& renderer;
+    renderer::RenderSettings& settings;  // set view or frame_camera here
+    bool first, wait;  // first use of this renderer, a picture that asks for finished work
+};
+
+struct ViewSource {
+    std::string_view scheme;
+    ViewInfo (*describe)(Session& session, std::string_view source, bool has_device) = nullptr;
+    // The world and settings.view stay the library's until the end of the frame. Null keeps the previous picture.
+    ecs::World* (*prepare)(Session& session, std::string_view source, ViewFrame frame) = nullptr;
+};
+extern core::Registry<ViewSource> view_source_registry;
+
 // A button the Inspector shows in a component's box: `params` gives the command's parameters, false hides the button.
 struct InspectorAction {
     std::string_view component, id, label, command;
@@ -102,6 +125,7 @@ extern core::Registry<ViewNote> view_note_registry;
 #define JAGE_EDITOR_LAYOUT(...) JAGE_REGISTER(::jage::editor::layout_registry, ::jage::editor::LayoutEntry{__VA_ARGS__})
 #define JAGE_EDITOR_CHANNEL_CLASS(...) JAGE_REGISTER(::jage::editor::channel_class_registry, ::jage::editor::ChannelClassEntry{__VA_ARGS__})
 #define JAGE_EDITOR_IMAGE_SOURCE(...) JAGE_REGISTER(::jage::editor::image_source_registry, ::jage::editor::ImageSource{__VA_ARGS__})
+#define JAGE_EDITOR_VIEW_SOURCE(...) JAGE_REGISTER(::jage::editor::view_source_registry, ::jage::editor::ViewSource{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_ACTION(...) JAGE_REGISTER(::jage::editor::inspector_action_registry, ::jage::editor::InspectorAction{__VA_ARGS__})
 #define JAGE_EDITOR_VIEW_NOTE(...) JAGE_REGISTER(::jage::editor::view_note_registry, ::jage::editor::ViewNote{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_CONTENT(...) JAGE_REGISTER(::jage::editor::inspector_content_registry, ::jage::editor::InspectorContent{__VA_ARGS__})

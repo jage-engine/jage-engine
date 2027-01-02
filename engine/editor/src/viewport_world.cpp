@@ -1,5 +1,6 @@
 // The scene view: the edited scene through the engine's renderer, the id pass, the display pass, picking and the view commands.
 #include "jage/renderer/camera_depth.hpp"
+#include "view_sources.hpp"
 #include "held_prefabs.hpp"
 #include "rewind_desk.hpp"
 #include "jage/editor/edit_systems.hpp"
@@ -610,11 +611,12 @@ namespace {
 struct ClosingStream {
     std::shared_ptr<const void> ended = {};        // of a closed project: its last holder tells that
     std::unique_ptr<rhi::Device> device = {};      // a view's own, after the renderers on it
+    std::unique_ptr<renderer::RendererStart> starting = {};
     std::unique_ptr<renderer::Renderer> renderer = {};
     std::unique_ptr<renderer::StreamedAssets> awaits = {};
     std::unique_ptr<StreamedWorld> world = {};
     bool last = false;                             // of a closed project: the threads of its impostors have ended too
-    [[nodiscard]] bool closed() const { return (awaits == nullptr || awaits->closed()) && (world == nullptr || world->closed()) && (!last || !renderer::ImpostorsBeside::threads_run()); }
+    [[nodiscard]] bool closed() const { return (starting == nullptr || starting->done()) && (awaits == nullptr || awaits->closed()) && (world == nullptr || world->closed()) && (!last || !renderer::ImpostorsBeside::threads_run()); }
 };
 std::vector<ClosingStream>& closing_streams() { static std::vector<ClosingStream> v; return v; }
 
@@ -657,6 +659,11 @@ void tell_when_closed(const std::shared_ptr<std::atomic<bool>>& told) {
     if (!v.empty() || renderer::ImpostorsBeside::threads_run()) v.push_back({.ended = ended, .last = true});
 }
 }  // namespace
+
+void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer) {
+    if (start != nullptr && !start->done()) closing_streams().push_back({.starting = std::move(start)});
+    if (renderer != nullptr && renderer->threaded_jobs_unfinished() != 0) closing_streams().push_back({.renderer = std::move(renderer)});
+}
 
 void finish_closed_streams() {
     const core::BlockingLoad ends(core::BlockingLoad::Why::Teardown);
@@ -2189,6 +2196,26 @@ renderer::Renderer::PostProgram* view_program(renderer::Renderer& renderer, cons
 }
 }  // namespace
 
+void ViewDisplay::make(renderer::Renderer& renderer) {
+    renderer.prepare_upscale(renderer::RenderScaleFilter::Bilinear);
+    program = view_program(renderer, "fsDisplay", error);
+    if (program != nullptr) (void)renderer::Renderer::pipeline_of(*program);
+}
+
+void ViewDisplay::record(renderer::Renderer& renderer, rg::Graph& g, rg::TextureId src, rg::TextureId dst,
+                         std::uint32_t width, std::uint32_t height) const {
+    DisplayParams params{};
+    params.size[0] = static_cast<float>(width); params.size[1] = static_cast<float>(height);
+    params.size[2] = 1.0f / params.size[0]; params.size[3] = 1.0f / params.size[1];
+    const rg::BufferId pb = renderer.frame_constants(g, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&params), sizeof params), "editor-view-display");
+    const std::uint32_t point = renderer.sampler_index(false, false);
+    renderer.add_fullscreen_pass(g, "editor-view-display", program, {src, src, src, src}, dst, width, height, [point](const std::uint32_t* idx, std::uint32_t, std::uint8_t* out) {
+        const std::uint32_t push[5] = {idx[0], idx[1], idx[2], idx[3], point};
+        std::memcpy(out, push, sizeof push);
+        return sizeof push;
+    }, pb);
+}
+
 void ViewPrograms::make(renderer::Renderer& renderer) {
     std::string error;  // the pass that misses one says why
     renderer.prepare_upscale(renderer::RenderScaleFilter::Bilinear);  // a scene without HDR goes into the view's half-float target through it
@@ -3478,16 +3505,7 @@ bool SceneView::render_camera_preview_in_frame(ecs::World& world, std::string& e
     g.begin();
     const rg::TextureId src = g.import_texture(cam_preview_hdr_, cam_preview_hdr_state_, "editor-camera-preview-hdr");
     const rg::TextureId dst = g.import_texture(cam_preview_, cam_preview_state_, "editor-camera-preview");
-    DisplayParams params{};
-    params.size[0] = static_cast<float>(kCameraPreviewWidth); params.size[1] = static_cast<float>(kCameraPreviewHeight);
-    params.size[2] = 1.0f / params.size[0]; params.size[3] = 1.0f / params.size[1];
-    const rg::BufferId pb = renderer_->frame_constants(g, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&params), sizeof params), "editor-camera-preview-display");
-    const std::uint32_t point = renderer_->sampler_index(false, false);
-    renderer_->add_fullscreen_pass(g, "editor-camera-preview-display", program, {src, src, src, src}, dst, kCameraPreviewWidth, kCameraPreviewHeight, [point](const std::uint32_t* idx, std::uint32_t, std::uint8_t* out) {
-        const std::uint32_t push[5] = {idx[0], idx[1], idx[2], idx[3], point};
-        std::memcpy(out, push, sizeof push);
-        return sizeof push;
-    }, pb);
+    ViewDisplay{program, {}}.record(*renderer_, g, src, dst, kCameraPreviewWidth, kCameraPreviewHeight);
     g.export_resource(src, r::ResourceState::ShaderRead);
     g.export_resource(dst, r::ResourceState::ShaderRead);
     if (!g.compile()) { error = "camera preview display graph did not compile"; g.release(); return false; }
