@@ -59,6 +59,7 @@ constexpr std::uint64_t kMaxReadBytes = std::uint64_t{16} << 20;
 
 // a path below the package: runtime/<path> or exporter/<host>/<file> of an export package, engine/<path> of an engine package; no empty, `.` or `..` part, no backslash, a name Windows can hold
 bool package_path(std::string_view kind, std::string_view path) {
+    if (kind == kKindEditor) return path == "tools.dll";
     const bool engine = kind == kKindEngine;
     const bool runtime = !engine && path.starts_with(std::string(kExportRuntimeFolder) + "/"), plugin = !engine && path.starts_with(std::string(kExportPluginFolder) + "/");
     const bool files = engine && path.starts_with(std::string(kEngineFolder) + "/");
@@ -596,6 +597,7 @@ std::string write_export_manifest(const ExportManifest& m) {
         for (const std::string& name : m.modules) modules.emplace_back(name);
         o.emplace_back("modules", Value(std::move(modules)));
     }
+    if (m.kind == kKindEditor) o.emplace_back("editor_version", Value(m.editor_version));
     if (m.kind == kKindEngine) {
         o.emplace_back("system", Value(m.system));
         o.emplace_back("components", Value(std::move(components)));
@@ -631,7 +633,8 @@ bool read_export_manifest(std::string_view text, ExportManifest& m, std::string&
     if (!detail::string_member(v, "kind", where, m.kind, error)) return false;
     if (version == kPackageFormat && m.kind == kKindPackage) { error = where + " is a project package (format version 2): jage package reads it, jage export and jage engine do not"; return false; }
     if (version != kExportFormat) { error = where + " is format version " + std::to_string(version) + ", this engine reads version " + std::to_string(kExportFormat); return false; }
-    if (m.kind != kKindExport && m.kind != kKindEngine) { error = where + " is of the kind " + m.kind + ", neither export nor engine"; return false; }
+    if (m.kind != kKindExport && m.kind != kKindEngine && m.kind != kKindEditor) { error = where + " is of the kind " + m.kind + ", expected editor, export or engine"; return false; }
+    if (m.kind == kKindEditor && !detail::string_member(v, "editor_version", where, m.editor_version, error)) return false;
     const bool engine_kind = m.kind == kKindEngine;
     const Value* engine = v.find("engine");
     if (!detail::string_member(v, "platform", where, m.platform, error) || !detail::string_member(v, "display_name", where, m.display_name, error) ||
@@ -651,7 +654,7 @@ bool read_export_manifest(std::string_view text, ExportManifest& m, std::string&
             return false;
         }
     }
-    if (!plain_name(m.platform) || (!engine_kind && m.platform == kEngineFolder)) { error = where + " names the platform " + m.platform + ", which is no plain name of a platform"; return false; }
+    if (!plain_name(m.platform) || (!engine_kind && m.platform == kEngineFolder) || (m.kind == kKindExport && m.platform == "extensions")) { error = where + " names the platform " + m.platform + ", which is no plain name of a platform"; return false; }
     if (!plain_name(m.engine_commit)) { error = where + " names the engine commit " + m.engine_commit + ", which is no plain name"; return false; }
     if (!valid_access_class(m.access, error) || !detail::module_names(v, where, m.modules, error)) return false;
     const Value* list = nullptr;

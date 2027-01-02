@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <set>
 #include "jage/build/zip.hpp"
+#include "jage/build/editor_packages.hpp"
+#include <map>
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/mcp_caller.hpp"
@@ -56,7 +58,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 struct Step {
-    std::string name, cache;
+    std::string name, command, cache, assembly, key;
     std::vector<std::string> inputs, outputs;
     std::vector<Bytes> results;
     platform::ScopedTempDir work{"bake-step"};
@@ -163,7 +165,7 @@ bool cached(const scene::Project& project, Step& step) {
 
 bool run(const std::string& assembly, Step& step, bool compare, std::string& error) {
     const platform::ScopedTempDir dir("bake-result");
-    if (!worker(dir, assembly, Value(Array{Value(step.name)}), step.work.path(), error)) return false;
+    if (!worker(dir, assembly, Value(Array{Value(step.command)}), step.work.path(), error)) return false;
     for (std::size_t i = 0; i < step.outputs.size(); ++i) {
         Bytes bytes;
         if (!platform::read_file(dir.child("output-" + std::to_string(i)), bytes)) { error = "missing output " + step.outputs[i]; return false; }
@@ -209,26 +211,62 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
         }
     }
     core::Work work("Prepare bake steps");
-    const platform::ScopedTempDir dir("bake-code");
-    std::string assembly, key;
-    if (!prepare(project, dir, assembly, key, error) || !worker(dir, assembly, *commands, {}, error)) return false;
-    std::string text;
-    Value rows;
-    core::json::ParseError why;
-    if (!platform::read_text(dir.child("result.json"), text) || !core::json::parse(text, rows, why) ||
-        rows.type() != Type::Array || rows.as_array().size() != names.size()) { error = "missing bake declarations. Rebuild the editor code."; return false; }
+    struct Unit {
+        platform::ScopedTempDir dir{"bake-code"};
+        std::string assembly, key;
+        Array calls;
+        std::vector<std::size_t> indices;
+    };
+    std::map<std::string, Unit> units;
     std::vector<Step> steps;
-    std::set<std::string> written;
-    for (const auto& row : rows.as_array()) {
+    for (const auto& item : commands->as_array()) {
         auto& step = steps.emplace_back();
-        step.name = commands->as_array()[steps.size() - 1].as_string();
+        step.name = item.as_string();
+        const auto colon = step.name.find(':');
+        const auto pin = colon == step.name.npos ? std::string() : step.name.substr(0, colon);
+        step.command = colon == step.name.npos ? step.name : step.name.substr(colon + 1);
+        if (colon == 0 || step.command.empty()) { error = "expected name/version:command in bake_steps"; return false; }
+        auto& unit = units[pin];
+        unit.calls.emplace_back(step.command);
+        unit.indices.push_back(steps.size() - 1);
+    }
+    Array declarations(steps.size());
+    for (auto& [pin, unit] : units) {
+        if (pin.empty()) {
+            if (!prepare(project, unit.dir, unit.assembly, unit.key, error)) return false;
+        } else {
+            const auto at = pin.find('/');
+            if (at == pin.npos || at + 1 == pin.size()) { error = "pin the bake package as name/version:command"; return false; }
+            const auto package = editor_package(pin.substr(0, at), pin.substr(at + 1));
+            if (!package.error.empty()) { error = "Bake needs " + pin + ". " + package.error; return false; }
+            unit.assembly = unit.dir.child("tools.dll");
+            if (unit.dir.path().empty() || !platform::write_file(unit.assembly, package.bytes)) { error = "cannot stage " + pin; return false; }
+            unit.key = core::sha256(pin + "/" + std::string(core::fp_config_id()) + "/" + core::sha256(package.bytes).hex()).hex();
+        }
+        if (!worker(unit.dir, unit.assembly, Value(unit.calls), {}, error)) { if (!pin.empty()) error = pin + ": " + error; return false; }
+        std::string text;
+        Value rows;
+        core::json::ParseError why;
+        if (!platform::read_text(unit.dir.child("result.json"), text) || !core::json::parse(text, rows, why) ||
+            rows.type() != Type::Array || rows.as_array().size() != unit.calls.size()) { error = "missing bake declarations. Rebuild the editor code."; return false; }
+        for (std::size_t i = 0; i < unit.indices.size(); ++i) {
+            const auto index = unit.indices[i];
+            steps[index].assembly = unit.assembly;
+            steps[index].key = unit.key;
+            declarations[index] = std::move(rows.as_array()[i]);
+        }
+    }
+    std::set<std::string> written;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        auto& step = steps[i];
+        const auto& row = declarations[i];
         if (!paths(row.find("inputs"), step.inputs, error) || !paths(row.find("outputs"), step.outputs, error)) { error = step.name + ": " + error; return false; }
         if (step.outputs.empty()) { error = step.name + ": declare at least one output in Outputs"; return false; }
         for (auto name : step.outputs) {
             for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
             if (!written.insert(name).second) { error = step.name + ": two bake outputs name '" + name + "'"; return false; }
         }
-        if (!inputs(project, key, step, error)) { error = step.name + ": " + error; return false; }
+        if (!inputs(project, step.key, step, error)) { error = step.name + ": " + error; return false; }
     }
     for (const auto& path : written)
         for (auto at = path.find('/'); at != path.npos; at = path.find('/', at + 1))
@@ -236,12 +274,12 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
     for (auto& step : steps) {
         work.step("Bake " + step.name);
         step.hit = !options.verify_bake && !options.clean && cached(project, step);
-        if (!step.hit && !run(assembly, step, false, error)) { error = step.name + ": " + error; return false; }
+        if (!step.hit && !run(step.assembly, step, false, error)) { error = step.name + ": " + error; return false; }
     }
     if (options.verify_bake) {
         for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
             work.step("Verify " + it->name);
-            if (!run(assembly, *it, true, error)) { error = it->name + ": " + error; return false; }
+            if (!run(it->assembly, *it, true, error)) { error = it->name + ": " + error; return false; }
         }
     }
     for (auto& step : steps) {

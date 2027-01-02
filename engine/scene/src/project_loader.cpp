@@ -55,6 +55,9 @@ JAGE_PROJECT_LOADER("localization", kLocalization, static_cast<std::uint8_t>(Pro
 constexpr std::string_view kView[] = {"view"};
 JAGE_PROJECT_LOADER("view", kView, static_cast<std::uint8_t>(ProjectHost::Editor),
                     "the Scene view of a new project starts in 2D or 3D with it; a run of the project has no Scene view", nullptr, nullptr);
+constexpr std::string_view kEditorExtensions[] = {"editor_extensions"};
+JAGE_PROJECT_LOADER("editor_extensions", kEditorExtensions, static_cast<std::uint8_t>(ProjectHost::Editor),
+                    "the editor checks required tools on project open", nullptr, nullptr);
 constexpr std::string_view kLicence[] = {"default_licence"};
 JAGE_PROJECT_LOADER("default_licence", kLicence, 0, "nothing reads it while a project runs", nullptr, nullptr);
 

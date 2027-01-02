@@ -66,6 +66,38 @@ Each invocation runs in a fresh child of the editor profile. It starts no extens
 
 `--verify-bake` always runs twice, the second time in reverse order, and reports the step and file on a byte difference. Only after every step succeeds does the build publish cache entries and include the files in the layout. Cancellation ends the worker with its parent. Test `cli.bake_steps` checks the same bytes on every host and keeps the previous layout through failures and cancellation.
 
+### Editor packages
+
+An editor package carries one C# editor assembly. It uses the export feed, its signing keys and the same check of a signed manifest and every file. Its kind is `editor`. The manifest and feed index carry the package name in `platform` and its version in `editor_version`. The engine commit must match.
+
+A package named `beds` installs under `<home>/<commit>/extensions/beds/` with the signed manifest and `tools.dll`. The home is the export home, set with `JAGE_EXPORT_HOME`.
+
+Compile the tools in the `editor` folder of a C# project with `jage script build . --editor`. Take the `editor` file from the result. It may reference Jage.Editor, Jage.Runtime and .NET. Pack checks its assembly references. Install and open check them again. To publish version 1.2.0 in a folder feed, use the following commands with your paths.
+
+```sh
+jage edit extension.pack name=beds version=1.2.0 assembly=/path/to/Garden.Editor.dll feed=/path/to/tools
+jage export feeds add tools /path/to/tools
+jage edit extension.install name=beds version=1.2.0 feed=tools
+```
+
+Choose a lower-case name starting with a letter. Digits, hyphens and underscores may follow. Use a package version such as `1.2.0`. The default class is `public`. Set `class=licensed` for a licensed feed.
+
+For one file, use `out=beds.jageexport` in place of the pack command's feed and `archive=beds.jageexport` on install. Without a feed or archive, install looks in the user's configured feeds. It checks the signed index, archive and assembly before replacing the previous folder. Only one version per name is installed. Reopen the project to start the tool with the usual editor permission.
+
+A project that needs this tool adds a member to `settings` in `project.json`. Give the purpose in the words the user should see in the [Packages window](14-editor.md#editor-packages).
+
+```json
+"editor_extensions": [
+  {"name": "beds", "version": "1.2.0", "purpose": "Place plant beds"}
+]
+```
+
+This requires exactly 1.2.0. Add `"below": "2.0.0"` to accept versions from 1.2.0 up to but excluding 2.0.0. The proposed installation uses the lower bound. Run `jage doctor --project .` to check the requirements.
+
+A build ignores editor packages unless a [bake step](28-build.md#bake-steps-in-c) names one. For example, put `"bake_steps": ["beds/1.2.0:bed.count"]` in `settings.build`. This always needs the exact version, including on a build machine.
+
+A plain command name still refers to the project's own assembly. Use `--trust-extensions` and `--verify-bake` as for project steps. The worker receives only the selected assembly. Its cache key includes the pin, assembly digest and floating-point configuration. The player gets the baked data. Neither the editor assembly nor the requirements list goes into the player.
+
 ### Full-screen passes
 
 Give each pass a shader path relative to the folder holding `project.json`. You can keep `shaders/tint.slang` beside your other project folders or put it under `assets/` and use `assets/shaders/tint.slang`. Run `jage assets scan` for new files under `assets/`.

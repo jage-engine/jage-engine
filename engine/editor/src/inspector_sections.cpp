@@ -161,7 +161,7 @@ void build_inspector_sections(Session& s, ui::Element& card, std::string_view ty
                               std::span<const scene::LocalId> selection, Array* sections) {
     if (!s.active() || selection.empty() || !s.extensions_allowed()) return;
     auto& code = editor_code(s);
-    if (!code.active) return;
+    if (code.entries.empty()) return;
     std::vector<std::pair<std::string, std::string>> names;
     for (const auto& entry : code.entries) {
         if (entry.find("kind")->as_string() == "inspector" && entry.find("target")->as_string() == type && entry.find("state")->as_string() != "disabled")

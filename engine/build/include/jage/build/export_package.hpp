@@ -38,6 +38,7 @@ inline constexpr std::string_view kPartDxil = "dxil";              // DXC, which
 inline constexpr std::string_view kPartLld = "lld";                // the linker of a Linux client's C# on macOS
 inline constexpr std::string_view kPartPlayer = "player";          // this system's player runtime
 inline constexpr std::string_view kPartRuntimes = "runtimes";      // other platforms' runtimes in the full package; an export package is their archive
+inline constexpr std::string_view kKindEditor = "editor";
 inline constexpr std::string_view kKindExport = "export";
 inline constexpr std::string_view kKindEngine = "engine";
 inline constexpr std::string_view kKindPackage = "package";  // a project package (manual 45), format version 2
@@ -74,6 +75,7 @@ struct ExportManifest {
     std::vector<std::pair<std::string, std::string>> plugins;  // per host system its plug-in module, exporter/<host>/<file>
     std::vector<ExportFile> files;                          // sorted by path
     std::map<std::string, std::int64_t> derivations;        // engine packages only: kind -> version
+    std::string editor_version = {};
 };
 [[nodiscard]] std::string write_export_manifest(const ExportManifest& m);
 // Every member present and of its type, every path inside the package; `error` names the member.
@@ -125,6 +127,7 @@ struct FeedEntry {
     std::string part;                      // of an engine package in parts: core, or the component the archive holds; its platform is <system>-<part>
     std::vector<std::string> modules;      // of an engine with engine modules and its export packages: their names, sorted
     std::map<std::string, std::int64_t> derivations;  // engine packages only: kind -> version
+    std::string editor_version = {};
 };
 // What a write with --keep took out of a feed, and what it left there past the kept number: released versions and kept commits.
 struct FeedPruned {

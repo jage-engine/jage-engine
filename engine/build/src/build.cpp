@@ -1563,8 +1563,9 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
             Value* settings = parsed ? doc.find("settings") : nullptr;
             Value* build = settings ? settings->find("build") : nullptr;
             const bool bakes = build && build->find("bake_steps");
-            if (parsed && (left_out || own_members || bakes)) {
+            if (parsed && (left_out || own_members || bakes || (settings && settings->find("editor_extensions")))) {
                 if (bakes) build->erase("bake_steps");
+                if (settings) settings->erase("editor_extensions");
                 if (left_out) {
                     if (Value* docs = doc.find("documents"); docs != nullptr && docs->type() == Type::Array) {
                         std::erase_if(docs->as_array(), [&](const Value& entry) {

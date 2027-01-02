@@ -1291,8 +1291,16 @@ class Session:
         "Disable Editor Extension: stops an editor extension, keeping it off across reloads (editor command extension.disable)"
     def extension_enable(self, *, name: str) -> dict[str, Any]:
         "Enable Editor Extension: starts a disabled editor extension, keeping the choice for this project (editor command extension.enable)"
+    def extension_install(self, *, name: str, version: str, feed: str | None = None, archive: str | None = None) -> dict[str, Any]:
+        "Install Editor Tools: install a signed package for this user, effective on the next trusted open (editor command extension.install)"
     def extension_list(self) -> dict[str, Any]:
         "List Editor Extensions: editor tools with state, fault, calls, time and managed bytes, and the unit's load and collection record (editor command extension.list)"
+    def extension_pack(self, *, name: str, version: str, assembly: str, feed: str | None = None, out: str | None = None, class_: str | None = None) -> dict[str, Any]:
+        "Pack Editor Tools: sign an editor assembly for this engine and write an archive or a feed (editor command extension.pack)"
+    def extension_remove(self, *, name: str) -> dict[str, Any]:
+        "Remove Editor Tools: stop an editor package and remove it for this user (editor command extension.remove)"
+    def extension_required(self) -> dict[str, Any]:
+        "Required Editor Tools: list required editor packages with versions, purpose and install commands (editor command extension.required)"
     def extension_trust(self, *, allow: bool | None = None) -> dict[str, Any]:
         "Trust Editor Extensions: remembers whether to compile and run this folder's editor extensions (editor command extension.trust)"
     def game_configure(self, *, preset: str | None = None, zoom: str | None = None, source: str | None = None, statistics: bool | None = None, select: bool | None = None, interact: bool | None = None, profile: str | None = None, tier: str | None = None, show_on_play: bool | None = None, focus_on_play: bool | None = None, pan_x: float | None = None, pan_y: float | None = None) -> dict[str, Any]:

@@ -183,6 +183,28 @@ JAGE_TEST(panels, a_project_with_a_file_of_a_missing_tool_module_opens_and_plays
     (void)s.run("play.stop");
 }
 
+JAGE_TEST(panels, the_packages_page_offers_missing_editor_tools_by_name_and_purpose) {
+    const NoBatch no_batch;
+    PackageWorld w("editor-requirements");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(w.game, "Game", error));
+    jage::scene::Project project;
+    JAGE_CHECK(project.open(w.game, error));
+    project.settings().set("editor_extensions", j::Value(j::Array{obj({{"name", j::Value("beds")}, {"version", j::Value("1.2.0")}, {"purpose", j::Value("Place plant beds")}})}));
+    JAGE_CHECK(project.save(error));
+    ed::Session s;
+    s.frame_loop = s.open_world_in_background = true;
+    JAGE_CHECK(s.open_project(w.game, error));
+    Page page(s);
+    auto& view = page.rebuild();
+    JAGE_CHECK(text_at(view, "extension-need-beds").contains("Place plant beds"));
+    JAGE_CHECK(text_at(view, "extension-install-beds") == "Install 1.2.0");
+    JAGE_CHECK(click(view, "extension-install-beds") && s.background_running("editor-package"));
+    s.finish_background();
+    JAGE_CHECK(!s.extensions_allowed() && s.run("extension.required").value.find("missing")->as_string().contains("beds"));
+    s.frame_loop = false;
+}
+
 JAGE_TEST(panels, the_packages_page_adds_updates_and_restores_from_a_stand_in_feed) {
     const NoBatch no_batch;
     PackageWorld w("packages-page");

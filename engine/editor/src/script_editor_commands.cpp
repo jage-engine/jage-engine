@@ -8,6 +8,7 @@
 #include "jage/editor/session.hpp"
 #include "jage/player/player.hpp"
 #include "script_reload.hpp"
+#include "editor_code.hpp"
 
 namespace jage::editor {
 namespace {
@@ -349,6 +350,8 @@ CommandResult extension_trust(Session& s, const CommandArgs& a) {
     const bool allow = a.flag("allow", true);
     std::string error;
     if (!s.trust_extensions(allow, error)) return CommandResult::fail(error);
+    if (allow) editor_code(s).start_packages(s);
+    else editor_code(s).stop_packages(s);
     s.cancel_schema_build();
     if (allow && scripting::project_has_editor_code(s.project_folder())) return script_schemas(s, CommandArgs{});
     if (!s.no_extensions) s.refresh_edit_schemas_beside_frame();

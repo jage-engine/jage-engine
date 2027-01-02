@@ -127,6 +127,11 @@ def fixtures(jage):
         else:
             pj_file = pinned_proj / "project.json"
             pj_data = json.loads(pj_file.read_text(encoding="utf-8"))
+            pj_data.setdefault("settings", {})["editor_extensions"] = [{"name": "garden", "version": "1.0.0", "purpose": "Plant beds"}]
+            pj_file.write_text(json.dumps(pj_data), encoding="utf-8")
+            needed = run(jage, ["--offline", *own, "--project", str(pinned_proj)], base)
+            expect("project.extensions", needed, "project.extensions", ["error"], "jage edit extension.install name=garden version=1.0.0")
+            del pj_data["settings"]["editor_extensions"]
             pj_data["engine"] = {"version": "0.1.0-dev", "commit": "111122223333", "revision": 1}
             pj_file.write_text(json.dumps(pj_data, indent=2) + "\n", encoding="utf-8")
             found_pin = run(jage, ["--offline", *own, "--project", str(pinned_proj)], base)

@@ -314,6 +314,17 @@ Open **Window > Profiler** and choose **Extensions**. Find Welcome, click **Disa
 
 To get from an object back to its code, click **Edit in VS Code** on the component's card in the Inspector. Your code editor opens the file at the line that declares the component. The button names the editor chosen under **Edit > Code Editor**. To keep the Inspector on one object while you select others, click the lock at the end of its tab strip (**Lock Inspector**).
 
+### Use Welcome in another project
+
+Build Welcome in its own project. Use the path named `editor` in the output of `jage script build . --editor` for the assembly below.
+
+```sh
+jage edit extension.pack name=welcome version=1.0.0 assembly=/path/to/Tools.Editor.dll out=welcome.jageexport
+jage edit extension.install name=welcome version=1.0.0 archive=welcome.jageexport
+```
+
+Open another project you trust. Allow editor extensions and look for the project's folder name in the Console. Open **Window > Profiler > Extensions** to see Welcome. Open **Window > Packages** and click **Remove** next to welcome when you finish. See [Editor packages](../manual/28-build.md#editor-packages) for sharing a tool through a feed.
+
 ### Make copies of a prefab
 
 A prefab is an object that your game makes many times, such as a coin. Select an object, choose **Entity > Prefab > Create Prefab** and type a name, for example `Coin`. Your code then makes copies of it.

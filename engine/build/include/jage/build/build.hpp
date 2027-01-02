@@ -300,6 +300,7 @@ struct AssemblyImports {
     // "Namespace.Name", "Name<,>" for a generic one (a comma per further type parameter, nothing else between the brackets); empty: none
     std::string type;
     std::vector<std::string> modules;  // the module names its P/Invokes import (ImplMap), each once, in table order
+    std::vector<std::string> references;
     bool uses_editor = false;  // Jage.Editor itself or an assembly that references it
 };
 // The type as the generated entry writes it after its alias: each part with '@' (a keyword is a legal type name), every non-ASCII

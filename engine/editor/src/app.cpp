@@ -795,7 +795,7 @@ void EditorApp::project_changed() {
     if (first) layout_.reset_default();
     else if (!session_.layout.is_null()) (void)layout_.from_json(session_.layout);
     // packages the reader refused: the Packages page with its prompt to resolve and restore them or to open without them
-    if (!session_.package_refusal().empty()) session_.window_request = "show:packages";
+    if (!session_.package_refusal().empty() || !editor_code(session_).installed.missing().empty()) session_.window_request = "show:packages";
     std::string error;
     // a world the preferences open is checked in the background: its open makes its document active
     {
@@ -2617,7 +2617,7 @@ void EditorApp::bind_questions() {
         return platform::message_box(box);
     };
     session_.ask_extensions = [ask](const std::string& folder) {
-        return ask("Trust editor extensions?", "Allow JAGE to compile and run the C# tools in this project's editor folder?\n\n" + folder +
+        return ask("Trust editor extensions?", "Allow JAGE to run your installed editor tools and compile and run this project's editor folder?\n\n" + folder +
                    "\n\nOpen only projects from people you trust. You can change this later in Tools.", platform::MessageButtons::YesNo) == platform::MessageResult::Yes;
     };
     session_.ask_unsaved = [ask](const std::string& what) {

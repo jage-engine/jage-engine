@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "jage/build/build.hpp"
+#include "jage/build/editor_packages.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/http.hpp"
 #include "jage/assets/packages.hpp"
@@ -458,6 +459,18 @@ void check_project(const DoctorScope& s, std::vector<Finding>& out) {
     const core::json::Value* name = doc.find("name");
     out.push_back(make("project.file", Severity::Ok, "project " + (name != nullptr && name->type() == core::json::Type::String ? name->as_string() : std::string("without a name")),
                        std::string(file) + (scripting::project_has_code(s.project) ? ", C# in source/" : "")));
+    if (const auto* settings = doc.find("settings"); settings && settings->find("editor_extensions")) {
+        const auto tools = editor_packages(*settings, false);
+        if (!tools.error.empty()) out.push_back(make("project.extensions", Severity::Error, tools.error, file, "Repair settings.editor_extensions in project.json."));
+        std::string problems, fixes;
+        for (const auto& r : tools.required) if (!r.problem.empty()) {
+            if (!problems.empty()) { problems += ". "; fixes += " "; }
+            problems += r.problem + " (" + r.purpose + ")";
+            fixes += "Run " + r.install() + ".";
+        }
+        if (!problems.empty()) out.push_back(make("project.extensions", Severity::Error, problems, file, fixes));
+        else if (tools.error.empty()) out.push_back(make("project.extensions", Severity::Ok, "The required editor packages are installed."));
+    }
     core::EnginePin pin;
     std::string pin_error;
     if (!core::parse_engine_pin(doc, pin, pin_error)) {

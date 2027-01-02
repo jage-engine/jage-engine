@@ -301,6 +301,7 @@ A loader is one row, `JAGE_PROJECT_LOADER(name, covers, hosts, note, load, effec
 | `framework`, `achievements`, `telemetry` | their sections | play, built, server | the framework's menus, its achievements, its privacy service |
 | `localization` | `localization` | editor | the folder of the Localisation window |
 | `view` | `view` | editor | whether the Scene view opens in 2D or 3D |
+| `editor_extensions` | `editor_extensions` | editor | which [editor packages](28-build.md#editor-packages) a project needs |
 | `build`, `default_licence` | `build`, `cache`, `default_licence` | none | the packager and the derivation cache |
 
 A new key of `project.json` gets its `JAGE_SETTINGS_SECTION` entry (above) and a row that covers it, or stands in the keys of a row that is there. `uncovered_project_settings()` names a registered key that no row covers.

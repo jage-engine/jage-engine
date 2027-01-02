@@ -74,6 +74,7 @@ Value feed_json(std::string_view access, std::uint64_t generation, const std::ve
     for (const FeedEntry& e : entries) {
         Object o{{"file", Value(e.file)}, {"kind", Value(e.kind)}, {"platform", Value(e.platform)}, {"class", Value(e.access)}, {"engine", Value(e.engine_version)}, {"commit", Value(e.engine_commit)}};
         if (!e.compatible_from.empty()) o.emplace_back("compatible", Value(Object{{"from", Value(e.compatible_from)}, {"below", Value(e.compatible_below)}}));
+        if (e.kind == kKindEditor) o.emplace_back("editor_version", Value(e.editor_version));
         if (!e.part.empty()) o.emplace_back("part", Value(e.part));
         if (!e.modules.empty()) {
             Array modules;
@@ -123,7 +124,8 @@ bool feed_entries(const Value& v, const std::string& where, std::int64_t& versio
                 e.derivations[k] = dv.as_int();
             }
         }
-        if (e.kind != kKindExport && e.kind != kKindEngine) { error = at + " is of the kind " + e.kind + ", neither export nor engine"; return false; }
+        if (e.kind == kKindEditor && !detail::string_member(p, "editor_version", at, e.editor_version, error)) return false;
+        if (e.kind != kKindExport && e.kind != kKindEngine && e.kind != kKindEditor) { error = at + " is of the kind " + e.kind + ", expected editor, export or engine"; return false; }
         if (!feed_file_name_valid(e.file)) { error = at + " names the file " + e.file + ", which is not in the feed's folder"; return false; }
         if (!hex64(e.sha256)) { error = at + " has no SHA-256 of 64 hex digits"; return false; }
         out.push_back(std::move(e));
@@ -330,6 +332,7 @@ bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const 
 
 std::string feed_file_name(const ExportManifest& m, std::string_view part) {
     const std::string tail = m.engine_version + "+" + m.engine_commit + std::string(kArchiveNames.export_ending);
+    if (m.kind == kKindEditor) return "editor-" + m.platform + "-" + m.editor_version + "-" + tail;
     return m.kind == kKindEngine ? "engine-" + m.system + "-" + (part.empty() ? std::string() : std::string(part) + "-") + tail : m.platform + "-" + tail;
 }
 
@@ -431,7 +434,7 @@ bool feed_put(const std::string& feed, const std::string& file, const ExportMani
         gone.insert(e.file);
         return true;
     });
-    added = FeedEntry{file, m.kind, of, m.access, m.engine_version, m.engine_commit, m.compatible_from, m.compatible_below, sha256, size, sequence + 1, std::string(part), m.modules, m.derivations};
+    added = FeedEntry{file, m.kind, of, m.access, m.engine_version, m.engine_commit, m.compatible_from, m.compatible_below, sha256, size, sequence + 1, std::string(part), m.modules, m.derivations, m.editor_version};
     entries.push_back(added);
     std::vector<std::string> commits(keep_commits.begin(), keep_commits.end());
     std::string unread;

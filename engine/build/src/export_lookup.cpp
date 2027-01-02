@@ -38,6 +38,7 @@ namespace detail {
 
 // an export package installs into this engine: bound to it or in its range, an exporter of the engine or a plug-in of this interface version, this host
 bool export_installs_here(const ExportManifest& m, std::string& error) {
+    if (m.kind == kKindEditor) { error = "install editor packages with jage edit extension.install"; return false; }
     if (m.kind != kKindExport) { error = "this is an engine package of " + m.system + ": install it with jage engine install"; return false; }
     if (!package_admits_engine(m, error)) return false;
     // the engine's own exporter, or the package's plug-in of this interface version; a package never replaces an exporter of the engine

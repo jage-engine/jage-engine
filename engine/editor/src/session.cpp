@@ -188,6 +188,7 @@ Session::~Session() {
     if (playing()) { closing_project_ = true; stop(); }
     operations_.reset();
     unload_edit_schemas();
+    editor_code(*this).stop_packages(*this);
     if (pending_save_ != nullptr) pending_save_->stop.store(true, std::memory_order_release);
     stop_leftovers();
     session_ends->store(true, std::memory_order_release);
@@ -927,6 +928,7 @@ struct Session::Opening {
     std::string file_text;                          // of the project.json it was read from
     std::optional<bool> trust;
     core::json::Array extensions_off;
+    build::EditorPackages tools;
     bool extensions = false, watches = false, editor_present = false, source_present = false;
     std::vector<std::string> scripts;
     std::string editor;
@@ -1335,6 +1337,12 @@ void Session::Opening::read(bool batch, bool beside) {
         for (const auto& name : off->as_array()) if (name.type() == core::json::Type::String) extensions_off.push_back(name);
     const std::string root(project->folder());
     if (types) trust = build::extension_choice(root);
+    tools = build::editor_packages(project->settings());
+    if (extensions && !gone() && std::ranges::any_of(tools.packages, [](const auto& p) { return p.error.empty(); })) {
+        std::string why;
+        if (!scripting::clr_start(scripting::default_gc_profile(), why) || !prepare_editor_code(why))
+            for (auto& package : tools.packages) if (package.error.empty()) package.error = why;
+    }
     if (watches) scripts = script_files(root, extensions, editor_present, source_present);
     else if (extensions) editor_present = scripting::project_has_editor_code(root);
     if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr);
@@ -1514,8 +1522,9 @@ bool Session::take_opening(Opening& o, std::string& error) {
     ++packages_revision_;
     assets_ = std::move(o.assets);
     index_retry_ns_ = index_pause_ns_ = 0;
-    if (!o.package_refusal.empty() && platform::batch_mode()) {
-        error = o.package_refusal;
+    const auto missing = o.tools.missing();
+    if ((!o.package_refusal.empty() && platform::batch_mode()) || (!missing.empty() && !in_window())) {
+        error = missing.empty() ? o.package_refusal : missing;
         if (o.reloading) close_project_logs(*project_);
         if (shaders::project_root() == project_->folder()) shaders::set_project_root({});
         project_.reset();
@@ -1570,6 +1579,10 @@ bool Session::take_opening(Opening& o, std::string& error) {
     tools.revision = revision + 1;
     tools.windows_revision = windows_revision + 1;
     tools.disabled = std::move(o.extensions_off);
+    tools.installed = std::move(o.tools);
+    if (!missing.empty()) log(core::Severity::Warning, "extension", missing);
+    for (const auto& p : tools.installed.packages)
+        if (!p.error.empty()) log(core::Severity::Error, "extension", p.name + ": " + p.error);
     watch_code_ = o.watches;
     source_present_ = o.source_present;
     scripts_saved_ = false;
@@ -1581,7 +1594,8 @@ bool Session::take_opening(Opening& o, std::string& error) {
         std::string why;
         if (!trust_extensions(true, why)) log(core::Severity::Error, "extension", why);
     }
-    if (o.extensions && editor_present_) offer_extensions();
+    if (o.extensions && (editor_present_ || std::ranges::any_of(tools.installed.packages, [](const auto& p) { return p.error.empty(); }))) offer_extensions();
+    tools.start_packages(*this);
     schema_error_.clear();
     if (project_code && !project_code_open()) {
         unload_edit_schemas();
@@ -1754,6 +1768,8 @@ void Session::close_for_opening(Opening* next) {
     stop_audition(*this);
     closing_project_ = false;
     unload_edit_schemas();
+    editor_code(*this).stop_packages(*this);
+    editor_code(*this).installed = {};
     refresh_next_.reset();
     schemas_next_.clear();
     schema_error_.clear();

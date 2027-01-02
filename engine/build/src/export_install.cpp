@@ -275,7 +275,7 @@ bool verify_export(std::string_view home, std::string_view platform_name, Instal
     mismatches.clear();
     const std::string h = detail::package_home(home);
     const std::string folder = platform::join(commit_folder(h), std::string(platform_name));
-    if (!plain_name(platform_name) || platform_name == kEngineFolder || !platform::is_directory(folder)) {
+    if (!plain_name(platform_name) || platform_name == kEngineFolder || platform_name == "extensions" || !platform::is_directory(folder)) {
         error = "no export package of " + std::string(platform_name) + " is installed for engine " + engine_full_name() + " in " + h;
         return false;
     }
@@ -291,7 +291,7 @@ bool list_exports(std::string_view home, std::vector<InstalledExport>& out, std:
     if (!platform::is_directory(base)) return true;
     if (!platform::list_directory(base, entries)) { error = "cannot list " + base; return false; }
     for (const platform::FileInfo& e : entries) {
-        if (!e.directory || e.name.starts_with(".") || e.name == kEngineFolder) continue;
+        if (!e.directory || e.name.starts_with(".") || e.name == kEngineFolder || e.name == "extensions") continue;
         InstalledExport x;
         std::vector<std::string> unused;
         std::string why;
@@ -310,7 +310,7 @@ bool remove_export(std::string_view home, std::string_view platform_name, std::s
     const std::string h = detail::package_home(home);
     const std::string folder = platform::join(commit_folder(h), std::string(platform_name));
     if (plain_name(platform_name) && platform_name != kEngineFolder) sweep_leftovers(folder);
-    if (!plain_name(platform_name) || platform_name == kEngineFolder || !(platform::is_directory(folder) || platform::is_link(folder))) {
+    if (!plain_name(platform_name) || platform_name == kEngineFolder || platform_name == "extensions" || !(platform::is_directory(folder) || platform::is_link(folder))) {
         error = "no export package of " + std::string(platform_name) + " is installed for engine " + engine_full_name() + " in " + h;
         return false;
     }

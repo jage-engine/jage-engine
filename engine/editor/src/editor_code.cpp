@@ -2,6 +2,7 @@
 #include "editor_code.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include "jage/core/profiler.hpp"
 #include "jage/editor/gizmos.hpp"
@@ -27,23 +28,25 @@ struct Exchange {
     std::int32_t length;
     void* user;
     void (*answer)(void*, const char*, std::int32_t);
+    const std::uint8_t* assembly;
+    std::int32_t size;
 };
 
 void receive(void* user, const char* answer, std::int32_t length) {
     if (length > 0) static_cast<std::string*>(user)->assign(answer, static_cast<std::size_t>(length));
 }
 
-bool dispatch(const Value& request, Value& response, std::string& error) {
+bool dispatch(const Value& request, Value& response, std::string& error, std::span<const std::uint8_t> bytes = {}) {
     const std::string text = core::json::write(request);
     if (text.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
         error = "the editor extension request is too large";
         return false;
     }
     std::string answer;
-    const Exchange exchange{text.data(), static_cast<std::int32_t>(text.size()), &answer, &receive};
-    const std::string_view bytes(reinterpret_cast<const char*>(&exchange), sizeof(exchange));
+    const Exchange exchange{text.data(), static_cast<std::int32_t>(text.size()), &answer, &receive, bytes.data(), static_cast<std::int32_t>(bytes.size())};
+    const std::string_view input(reinterpret_cast<const char*>(&exchange), sizeof(exchange));
     std::int32_t result = 0;
-    if (!scripting::clr_call(editor_assembly(), kHost, "Run", bytes, result, error)) return false;
+    if (!scripting::clr_call(editor_assembly(), kHost, "Run", input, result, error)) return false;
     if (result != 1) { error = "Cannot run editor extensions: " + answer; return false; }
     core::json::ParseError why;
     if (core::json::parse(answer, response, why) && response.find("extensions") && response.find("error")) return true;
@@ -147,17 +150,51 @@ void EditorCode::update_commands(Session& s) {
     if (had || !commands.empty()) s.commands_changed();
 }
 
-CommandResult EditorCode::invoke(Session& s, std::string_view action, Object args) {
-    if (!active || s.edit_schemas().empty() || s.edit_schemas().front().clr != active)
+EditorCode::Package* EditorCode::package(std::int32_t handle) {
+    for (auto& p : packages) if (p.handle == handle && p.loaded) return &p;
+    return nullptr;
+}
+
+void EditorCode::merge_entries() {
+    entries.clear();
+    for (const auto& p : packages) if (p.loaded) entries.insert(entries.end(), p.entries.begin(), p.entries.end());
+    entries.insert(entries.end(), project_entries.begin(), project_entries.end());
+}
+
+void EditorCode::rebuild(Session& s) {
+    merge_entries();
+    sections.clear();
+    update_commands(s);
+    update_windows(s);
+    update_drawers(s);
+    ++revision;
+}
+
+CommandResult EditorCode::invoke(Session& s, std::string_view action, Object args, std::int32_t handle, std::span<const std::uint8_t> bytes) {
+    if (!handle) {
+        const auto name = std::ranges::find(args, "name", &Object::value_type::first);
+        if (name != args.end()) for (const auto& row : entries)
+            if (row.find("name")->as_string() == name->second.as_string()) handle = static_cast<std::int32_t>(row.find("unit")->as_int());
+    }
+    auto* p = package(handle);
+    if (!p && (!active || handle != active || s.edit_schemas().empty() || s.edit_schemas().front().clr != active))
         return CommandResult::fail("No editor extensions are loaded. Check extension.trust and build the scripts.");
     if (action != "stop" && !s.extensions_allowed()) return CommandResult::fail("Enable editor extensions for this project first.");
-    const auto& unit = s.edit_schemas().front();
-    const scripting::UnitScope scope(0, platform::file_name(unit.path), unit.steps_owner);
-    args.emplace_back("handle", Value(active));
+    const scripting::UnitScope scope(0, p ? std::string_view(p->name) : platform::file_name(path), p ? 0 : s.edit_schemas().front().steps_owner);
+    if (action == "start") {
+        Object taken;
+        for (const auto& row : entries)
+            taken.emplace_back(row.find("name")->as_string(), *row.find("source"));
+        args.emplace_back("taken", Value(std::move(taken)));
+        args.emplace_back("source", Value(p ? p->name : "editor/"));
+        args.emplace_back("folder", Value(platform::absolute_path(s.project_folder())));
+        args.emplace_back("disabled", Value(disabled));
+    }
+    args.emplace_back("handle", Value(handle));
     args.emplace_back("action", Value(action));
     Value response;
     std::string error;
-    if (!dispatch(Value(std::move(args)), response, error)) return CommandResult::fail(std::move(error));
+    if (!dispatch(Value(std::move(args)), response, error, bytes)) return CommandResult::fail(std::move(error));
     auto& rows = response.find("extensions")->as_array();
     bool reported = false;
     for (auto& row : rows) {
@@ -167,10 +204,13 @@ CommandResult EditorCode::invoke(Session& s, std::string_view action, Object arg
             s.log(core::Severity::Error, "extension", row.find("name")->as_string() + " stopped. Fix the script and rebuild.\n" + row.find("fault")->as_string());
         }
         row.erase("report");
+        row.set("unit", Value(handle));
+        row.set("scope", Value(p ? "editor" : "project"));
+        row.set("source", Value(p ? p->name : "editor/"));
     }
-    entries = std::move(rows);
+    (p ? p->entries : project_entries) = std::move(rows);
+    merge_entries();
     response.erase("extensions");
-    if (action == "start") { update_commands(s); update_windows(s); }
     ++revision;
     if (action != "inspect" && action != "panel") s.touch("profiler");
     if (const auto& why = response.find("error")->as_string(); !why.empty()) return reported ? CommandResult::refusal(why) : CommandResult::fail(why);
@@ -191,28 +231,33 @@ struct EditorCode::Drawer {
     std::string name, component;
     Draw draw;
     std::int32_t unit, slot;
+    std::size_t index;
     bool failed = false;
 
     static void run(const GizmoChunk& input, GizmoWriter& output) {
         auto& self = *static_cast<Drawer*>(input.context);
         auto& s = self.session;
         auto& code = editor_code(s);
-        if (code.active != self.unit || !s.extensions_allowed() || s.edit_schemas().empty()) {
+        auto* p = code.package(self.unit);
+        if ((!p && (code.active != self.unit || s.edit_schemas().empty())) || !s.extensions_allowed() || self.index >= code.entries.size()) {
             self.failed = true;
             return;
         }
-        const auto& unit = s.edit_schemas().front();
-        const scripting::UnitScope scope(0, platform::file_name(unit.path), unit.steps_owner);
+        const scripting::UnitScope scope(0, p ? std::string_view(p->name) : platform::file_name(code.path), p ? 0 : s.edit_schemas().front().steps_owner);
         Call call{&input, &output, self.unit, self.slot};
         if (!scripting::managed_call(self.draw, &call)) {
             self.failed = true;
             (void)code.invoke(s, "reject", {{"name", Value(self.name)}, {"reason", Value("Drawer unavailable. Rebuild the editor project.")}});
             return;
         }
-        auto& row = code.entries[static_cast<std::size_t>(self.slot)];
+        auto& row = code.entries[self.index];
         *row.find("calls") = Value(call.calls);
         *row.find("time_ns") = Value(call.ns);
         *row.find("bytes") = Value(call.bytes);
+        auto& saved = (p ? p->entries : code.project_entries)[static_cast<std::size_t>(self.slot)];
+        *saved.find("calls") = Value(call.calls);
+        *saved.find("time_ns") = Value(call.ns);
+        *saved.find("bytes") = Value(call.bytes);
         count(row);
     }
 };
@@ -222,8 +267,11 @@ void EditorCode::update_drawers(Session& s) {
     std::vector<GizmoDrawer> registrations;
     Drawer::Draw draw = nullptr;
     auto layout = kGizmoLayout;
+    std::map<std::int32_t, std::int32_t> slots;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto& row = entries[i];
+        const auto handle = static_cast<std::int32_t>(row.find("unit")->as_int());
+        const auto slot = slots[handle]++;
         if (row.find("kind")->as_string() != "gizmo" || row.find("state")->as_string() != "enabled") continue;
         layout = row.find("layout")->as_uint();
         if (layout != kGizmoLayout) break;
@@ -236,7 +284,7 @@ void EditorCode::update_drawers(Session& s) {
                 return;
             }
         }
-        auto& d = *next.emplace_back(std::make_shared<Drawer>(s, row.find("name")->as_string(), row.find("target")->as_string(), draw, active, static_cast<std::int32_t>(i)));
+        auto& d = *next.emplace_back(std::make_shared<Drawer>(s, row.find("name")->as_string(), row.find("target")->as_string(), draw, handle, slot, i));
         registrations.push_back({d.name, d.component, Drawer::run, static_cast<float>(row.find("distance")->as_double()),
                                  row.find("volatile")->as_bool(), loads, &d, &d.failed});
     }
@@ -253,34 +301,95 @@ void Session::call_extensions(bool start) {
         code.path = unit.path;
         code.active = unit.clr;
         ++code.loads;
-        const auto result = code.invoke(*this, "start", {{"folder", Value(platform::absolute_path(project_folder()))}, {"disabled", Value(code.disabled)}});
+        const auto result = code.invoke(*this, "start", {}, code.active);
+        code.conflict = result.error;
         if (!result.ok) log(core::Severity::Error, "extension", result.error);
-        else code.update_drawers(*this);
     } else {
-        const auto result = code.invoke(*this, "stop", {});
+        const auto result = code.invoke(*this, "stop", {}, code.active);
         if (!result.ok) log(core::Severity::Error, "extension", result.error);
         code.previous = std::exchange(code.active, 0);
         code.collected.reset();
-        code.entries.clear();
-        code.update_drawers(*this);
-        code.sections.clear();
-        code.update_windows(*this);
-        code.update_commands(*this);
-        ++code.revision;
+        code.project_entries.clear();
+        code.conflict.clear();
     }
+    code.rebuild(*this);
+}
+
+namespace {
+void collect(Session& s, std::int32_t handle) {
+    const auto done = std::make_shared<bool>(false);
+    auto work = [handle, done] {
+        Value reply;
+        std::string why;
+        if (dispatch(Value(Object{{"handle", Value(handle)}, {"action", Value("collect")}}), reply, why))
+            *done = reply.find("collected")->as_bool();
+    };
+    auto finish = [done, handle](Session& session) { editor_code(session).collection(handle, *done); };
+    if (!s.frame_loop) { work(); finish(s); return; }
+    std::string error;
+    if (!s.start_background("extension-leave" + std::to_string(handle), {}, work, finish, error, Session::JobPanels::Leave))
+        s.log(core::Severity::Error, "extension", error);
+}
+}  // namespace
+
+void EditorCode::start_packages(Session& s) {
+    if (!s.extensions_allowed()) return;
+    static std::atomic<std::int32_t> next{-1};
+    for (const auto& tool : installed.packages) {
+        if (tool.bytes.empty() || !tool.error.empty() || std::ranges::any_of(packages, [&](const Package& p) { return p.loaded && p.name == tool.name; })) continue;
+        auto& p = packages.emplace_back();
+        p.name = tool.name;
+        p.version = tool.version;
+        p.path = tool.path;
+        p.handle = next.fetch_sub(1);
+        p.loaded = true;
+        const auto result = invoke(s, "start", {}, p.handle, tool.bytes);
+        if (!result.ok) {
+            p.error = result.error;
+            p.loaded = false;
+            s.log(core::Severity::Error, "extension", p.name + ": " + p.error);
+            collect(s, p.handle);
+        }
+    }
+    if (!packages.empty()) rebuild(s);
+}
+
+void EditorCode::stop_packages(Session& s, std::string_view name) {
+    bool changed = false;
+    for (auto& p : packages) {
+        if (!p.loaded || (!name.empty() && p.name != name)) continue;
+        const auto result = invoke(s, "stop", {}, p.handle);
+        if (!result.ok) s.log(core::Severity::Error, "extension", result.error);
+        p.loaded = false;
+        p.entries.clear();
+        changed = true;
+        collect(s, p.handle);
+    }
+    if (changed) rebuild(s);
 }
 
 void EditorCode::collection(std::int32_t handle, bool done) {
+    if (handle < 0) for (auto& p : packages) if (p.handle == handle) p.collected = done;
     if (handle == previous && handle != 0) collected = done;
 }
 
 Value EditorCode::list(const Session& s) const {
     Array units;
+    for (const auto& p : packages)
+        units.emplace_back(Object{{"scope", Value("editor")}, {"name", Value(p.name)}, {"version", Value(p.version)}, {"path", Value(p.path)},
+                                  {"unit", Value(p.handle)}, {"loaded", Value(p.loaded)}, {"error", Value(p.error)},
+                                  {"collected", p.collected ? Value(*p.collected) : Value()}});
+    for (const auto& tool : installed.packages) {
+        if (std::ranges::any_of(packages, [&](const Package& p) { return p.name == tool.name && p.version == tool.version; })) continue;
+        units.emplace_back(Object{{"scope", Value("editor")}, {"name", Value(tool.name)}, {"version", Value(tool.version)},
+                                  {"path", Value(tool.path)}, {"loaded", Value(false)}, {"error", Value(tool.error)}});
+    }
     if (!path.empty()) {
-        units.emplace_back(Object{{"path", Value(path)}, {"loaded", Value(active != 0)}, {"loads", Value(loads)}, {"reload_ns", Value(reload_ns)},
+        units.emplace_back(Object{{"scope", Value("project")}, {"error", Value(conflict)}, {"path", Value(path)}, {"loaded", Value(active != 0)}, {"loads", Value(loads)}, {"reload_ns", Value(reload_ns)},
                                   {"collected", collected ? Value(*collected) : Value()}});
     }
     Object out{{"units", Value(std::move(units))}, {"extensions", Value(entries)}, {"allowed", Value(s.extensions_allowed())}};
+    out.emplace_back("required", requirements());
     if (const auto reason = s.extension_build_reason(); !reason.empty()) out.emplace_back("reason", Value(std::string(reason)));
     else if (!s.extensions_allowed()) {
         const char* why = s.no_extensions || !s.project_code_open() ? "Editor extensions are off for this session."

@@ -299,7 +299,10 @@ bool read_assembly_imports(std::span<const std::uint8_t> b, AssemblyImports& out
     };
     const auto editor = [&](std::size_t pos) { return same_file_name(text(read(pos, str)), "Jage.Editor"); };
     out.uses_editor = rows[0x20] != 0 && editor(row(0x20, 1) + 16 + blob);
-    for (std::uint32_t i = 1; i <= rows[0x23] && !out.uses_editor; ++i) out.uses_editor = editor(row(0x23, i) + 12 + blob);
+    for (std::uint32_t i = 1; i <= rows[0x23]; ++i) {
+        const auto& name = out.references.emplace_back(text(read(row(0x23, i) + 12 + blob, str)));
+        if (same_file_name(name, "Jage.Editor")) out.uses_editor = true;
+    }
     const auto full_name = [&](std::size_t name_at) { const std::string space = text(read(name_at + str, str)); return (space.empty() ? "" : space + ".") + text(read(name_at, str)); };
     // types the compiler warns about or refuses in a typeof: [Obsolete] and [Experimental]
     std::vector<bool> marked(static_cast<std::size_t>(rows[0x02]) + 1, false);

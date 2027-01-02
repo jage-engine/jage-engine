@@ -2,6 +2,9 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Runtime.Loader;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -145,23 +148,73 @@ namespace Jage.Editor
             return entry.Fault.Length == 0 ? "" : name + " failed: " + entry.Fault;
         }
 
-        private static void Dispatch(JsonElement request, Utf8JsonWriter json)
+        private AssemblyLoadContext? _package;
+        private static readonly ConcurrentDictionary<int, WeakReference> Leaving = new();
+
+        private unsafe void RegisterPackage(Exchange* exchange)
+        {
+            _package = new AssemblyLoadContext("Editor package", isCollectible: true);
+            using var stream = new UnmanagedMemoryStream(exchange->Assembly, exchange->Size);
+            var assembly = _package.LoadFromStream(stream);
+            var register = assembly.GetType("Jage.Generated.EditorEntries")?.GetMethod("Register");
+            if (register == null) throw new InvalidOperationException("Rebuild the editor package with the JAGE editor generator.");
+            register.CreateDelegate<Action<object>>()(this);
+        }
+
+        private void Leave(int handle)
+        {
+            if (_package == null) return;
+            Leaving[handle] = new WeakReference(_package);
+            _package.Unload();
+            _package = null;
+        }
+
+        private static bool CollectPackage(int handle)
+        {
+            if (!Leaving.TryRemove(handle, out var weak)) return false;
+            for (int i = 0; i < 8 && weak.IsAlive; ++i)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            return !weak.IsAlive;
+        }
+
+        private static unsafe void Dispatch(JsonElement request, Utf8JsonWriter json, Exchange* exchange)
         {
             int handle = request.GetProperty("handle").GetInt32();
             string action = request.GetProperty("action").GetString()!;
             string error = "";
             json.WriteStartObject();
             EditorRegistration? unit;
-            if (action == "start")
+            if (action == "collect")
+            {
+                unit = null;
+                json.WriteBoolean("collected", CollectPackage(handle));
+            }
+            else if (action == "start")
             {
                 unit = new EditorRegistration(request.GetProperty("folder").GetString()!);
-                Hosting.Host.RegisterEditor(handle, unit);
-                Units.Add(handle, unit);
-                unit.Start(request.GetProperty("disabled"));
+                try
+                {
+                    if (handle < 0) unit.RegisterPackage(exchange);
+                    else Hosting.Host.RegisterEditor(handle, unit);
+                    var taken = request.GetProperty("taken");
+                    foreach (var entry in unit._entries)
+                        if (taken.TryGetProperty(entry.Name, out var owner))
+                            throw new InvalidOperationException($"{entry.Name} is declared by both {owner.GetString()} and {request.GetProperty("source").GetString()}. Choose a distinct name.");
+                    unit.Start(request.GetProperty("disabled"));
+                    Units.Add(handle, unit);
+                }
+                catch
+                {
+                    unit.Leave(handle);
+                    throw;
+                }
             }
             else if (action == "stop")
             {
-                if (Units.Remove(handle, out unit)) unit.Stop();
+                if (Units.Remove(handle, out unit)) { unit.Stop(); unit.Leave(handle); }
             }
             else if (Units.TryGetValue(handle, out unit)) error = unit.Invoke(action, request, json);
             else error = "Editor tools are not loaded. Build Scripts first.";
@@ -181,6 +234,8 @@ namespace Jage.Editor
             public int Length;
             public void* User;
             public delegate* unmanaged[Cdecl]<void*, byte*, int, void> Answer;
+            public byte* Assembly;
+            public int Size;
         }
 
         /// <summary>Native entry to the editor assembly. A call without a request reports the number of loaded units.</summary>
@@ -194,7 +249,7 @@ namespace Jage.Editor
             {
                 using var input = JsonDocument.Parse(Encoding.UTF8.GetString(exchange->Data, exchange->Length));
                 var output = new ArrayBufferWriter<byte>();
-                using (var json = new Utf8JsonWriter(output)) Dispatch(input.RootElement, json);
+                using (var json = new Utf8JsonWriter(output)) Dispatch(input.RootElement, json, exchange);
                 fixed (byte* answer = output.WrittenSpan) exchange->Answer(exchange->User, answer, output.WrittenCount);
                 return 1;
             }

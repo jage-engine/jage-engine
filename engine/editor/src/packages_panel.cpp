@@ -14,6 +14,7 @@
 #include "jage/build/package_resolve.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/editor/commands.hpp"
+#include "editor_code.hpp"
 #include "jage/editor/held_read.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
@@ -511,6 +512,31 @@ public:
         if (const Value* e = list_.find("error")) { add_child(root, "Label", "packages-error", "jage-console--error", e->as_string()); return; }
         // below the toolbar the page scrolls: a long closure, the detail and the Available rows all stay reachable
         ui::Element& page = add_child(root, "ScrollView", "packages-page", "jage-grow");
+        const auto& code = editor_code(s);
+        const auto& tools = code.installed;
+        if (!code.package_notice.empty()) add_child(page, "Label", "", "jage-hint", code.package_notice);
+        if (!tools.error.empty()) add_child(page, "Label", "", "jage-console--error", tools.error);
+        if (!tools.required.empty() || !tools.packages.empty()) add_child(page, "Label", "", "jage-title", "Editor tools for this user");
+        for (const auto& r : tools.required) {
+            auto& row = add_child(page, "VisualElement", "", "jage-row");
+            const auto need = r.problem.empty() ? r.name + " " + r.installed : r.problem;
+            add_child(row, "Label", "extension-need-" + r.name, "jage-grow", need + " - " + r.purpose);
+            if (r.problem.empty()) continue;
+            auto& install = add_child(row, "Button", "extension-install-" + r.name, "", "Install " + r.version);
+            install.set_attribute("tooltip", r.install() + ". Reopen the project to use the tools.");
+            install.on_click = [this, &s, name = r.name, version = r.version](ui::Element&) {
+                act(s, "extension.install", Value(Object{{"name", Value(name)}, {"version", Value(version)}}));
+            };
+        }
+        for (const auto& tool : tools.packages) {
+            if (tool.version.empty()) continue;
+            auto& row = add_child(page, "VisualElement", "", "jage-row");
+            add_child(row, "Label", "", "jage-grow", tool.name + " " + tool.version + (tool.bytes.empty() ? " - reopen to use" : ""));
+            auto& remove = add_child(row, "Button", "extension-remove-" + tool.name, "", "Remove");
+            remove.on_click = [this, &s, name = tool.name](ui::Element&) {
+                act(s, "extension.remove", Value(Object{{"name", Value(name)}}));
+            };
+        }
         show_banner(s, page);
         show_project(page);
         show_detail(s, page);

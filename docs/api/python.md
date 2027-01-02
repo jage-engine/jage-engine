@@ -6667,7 +6667,11 @@ No fields (a tag).
 | `export_remove` | `export.remove` | `platform` (string), `key` (string) | removes a platform's installed export package (jage export remove <platform>) |
 | `extension_disable` | `extension.disable` | `name` (string, required) | stops an editor extension, keeping it off across reloads |
 | `extension_enable` | `extension.enable` | `name` (string, required) | starts a disabled editor extension, keeping the choice for this project |
+| `extension_install` | `extension.install` | `name` (string, required), `version` (string, required), `feed` (string), `archive` (string) | install a signed package for this user, effective on the next trusted open |
 | `extension_list` | `extension.list` |  | editor tools with state, fault, calls, time and managed bytes, and the unit's load and collection record |
+| `extension_pack` | `extension.pack` | `name` (string, required), `version` (string, required), `assembly` (string, required), `feed` (string), `out` (string), `class` (string) | sign an editor assembly for this engine and write an archive or a feed |
+| `extension_remove` | `extension.remove` | `name` (string, required) | stop an editor package and remove it for this user |
+| `extension_required` | `extension.required` |  | list required editor packages with versions, purpose and install commands |
 | `extension_trust` | `extension.trust` | `allow` (bool) | remembers whether to compile and run this folder's editor extensions |
 | `game_configure` | `game.configure` | `preset` (string), `zoom` (string), `source` (string), `statistics` (bool), `select` (bool), `interact` (bool), `profile` (string), `tier` (string), `show_on_play` (bool), `focus_on_play` (bool), `pan_x` (number), `pan_y` (number) | sets the Game View's preset, zoom, source, statistics, Select, Interact (Edit Mode: keys, text and the pointer in the image reach the UI documents; Escape ends it), profile, tier and whether Play shows it and gives it play focus; returns game.status |
 | `game_cut_camera` | `game.cut_camera` |  | draws the Game View's next frame as a camera cut: it takes nothing from the frame before (temporal anti-aliasing, occlusion culling) |

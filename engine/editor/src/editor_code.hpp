@@ -1,5 +1,6 @@
 #pragma once
 #include <set>
+#include "jage/build/editor_packages.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/ui/stylesheet.hpp"
@@ -14,7 +15,23 @@ struct EditorCode final : CommandState {
     std::int64_t reload_ns = 0;
     std::int32_t active = 0, previous = 0;
     std::optional<bool> collected;
-    core::json::Array entries, disabled;
+    struct Package {
+        std::string name, version, path, error;
+        std::int32_t handle = 0;
+        bool loaded = false;
+        std::optional<bool> collected;
+        core::json::Array entries;
+    };
+    build::EditorPackages installed;
+    std::vector<Package> packages;
+    std::string conflict, package_notice;
+    core::json::Array entries, disabled, project_entries;
+    void start_packages(Session& s);
+    void stop_packages(Session& s, std::string_view name = {});
+    void rebuild(Session& s);
+    void merge_entries();
+    [[nodiscard]] Package* package(std::int32_t handle);
+    [[nodiscard]] core::json::Value requirements() const;
     struct Command {
         core::json::Value schema;
         std::vector<CommandParam> params;
@@ -51,7 +68,7 @@ struct EditorCode final : CommandState {
     std::uint64_t windows_revision = 0;
     void update_windows(Session& s);
     bool show_corner(Session& s, std::string_view id, bool show);
-    [[nodiscard]] CommandResult invoke(Session& s, std::string_view action, core::json::Object args);
+    [[nodiscard]] CommandResult invoke(Session& s, std::string_view action, core::json::Object args, std::int32_t handle = 0, std::span<const std::uint8_t> bytes = {});
     [[nodiscard]] core::json::Value list(const Session& s) const;
     void collection(std::int32_t handle, bool done);
 };
