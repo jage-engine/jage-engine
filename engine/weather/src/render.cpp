@@ -3056,19 +3056,35 @@ private:
     void update_relief(rn::Renderer& r, bool live);
     void update_cloud_map(rn::Renderer& r, WeatherMapInputs in, double x, double z, bool live, bool for_layer);
     [[nodiscard]] bool map_jumped(double x, double z) const;
-    // mean_sun_transmittance, kept while the stepped weather and the sun's elevation in 1/256 stand; live, the last one until a new seed's plan is there
+    // Adjacent elevations in the plan always have opposite parity.
     float mean_sunlight(const ResolvedWeather& w, Vec3 sun, bool volumetric, bool live) {
         if (w.cloud_form != CloudForm::Field && (mean_plan_.rgba.empty() || mean_plan_seed_ != w.seed) && !take_mean_plan(w.seed, live)) {
             unsettled_ = stats_.shaft_sunlight_pending = true;
             return mean_shown_;
         }
-        const float up = std::round(sun.y * 256.0f) / 256.0f;
-        const std::array<float, 14> key{w.cloud_coverage, w.cloud_density, w.cloud_altitude, w.cloud_thickness, w.cloud_type, static_cast<float>(w.seed), up, volumetric ? 1.0f : 0.0f, static_cast<float>(w.cloud_form),
+        const std::array<float, 13> key{w.cloud_coverage, w.cloud_density, w.cloud_altitude, w.cloud_thickness, w.cloud_type, static_cast<float>(w.seed), volumetric ? 1.0f : 0.0f, static_cast<float>(w.cloud_form),
                                         w.second_coverage, w.second_density, w.second_altitude, w.second_thickness, w.second_type};
-        if (key != mean_light_key_) {
-            mean_light_ = mean_sun_transmittance(w, up, volumetric, mean_plan_);
+        const float y = sun.y * 256.0f;
+        if (key != mean_light_key_ || mean_cut_ != sky_cuts_ || (mean_rows_[0] == -1 && mean_rows_[1] == -1)) {
+            mean_rows_[0] = mean_rows_[1] = -1;
             mean_light_key_ = key;
+            mean_cut_ = sky_cuts_;
+            mean_first_ = y;
         }
+        const auto sample = [&](int row) {
+            const int slot = row & 1;
+            if (mean_rows_[slot] != row) {
+                mean_values_[slot] = mean_sun_transmittance(w, static_cast<float>(row) / 256.0f, volumetric, mean_plan_);
+                mean_rows_[slot] = row;
+            }
+            return mean_values_[slot];
+        };
+        const float rest = std::max(0.0f, 1.0f - std::abs(y - mean_first_));
+        const float at = std::clamp(y + (std::round(mean_first_) - mean_first_) * rest, 0.0f, 256.0f);
+        const int low = static_cast<int>(at);
+        const float t = at - static_cast<float>(low);
+        mean_light_ = sample(low);
+        if (t > 0) mean_light_ += (sample(low + 1) - mean_light_) * t;
         if (!live) mean_share_ = 1;
         if (mean_share_ >= 1) return mean_shown_ = mean_light_;
         // the plan's mean comes in over the last one by the wall clock, a tenth of the way in a frame at most
@@ -3096,7 +3112,10 @@ private:
         mean_plan_seed_ = seed;
         return true;
     }
-    std::array<float, 14> mean_light_key_{};
+    std::array<float, 13> mean_light_key_{};
+    int mean_rows_[2] = {-1, -1};
+    float mean_values_[2]{}, mean_first_ = 0;
+    std::uint32_t mean_cut_ = 0;
     WeatherMap mean_plan_;  // mean_sun_plan of the seed
     std::shared_ptr<MapJob> mean_job_;
     std::uint32_t mean_plan_seed_ = 0;

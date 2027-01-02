@@ -1521,6 +1521,12 @@ JAGE_TEST(cloud_deck, overhead_light_follows_the_sun_between_sky_keys) {
     });
 }
 
+JAGE_TEST(cloud_deck, shaft_light_follows_the_sun_between_plan_samples) {
+    check_sunset_light("shaft-mean", [](rn::Renderer& renderer) {
+        return static_cast<double>(wk::render_stats(renderer).shaft_sunlight);
+    }, false, true);
+}
+
 JAGE_TEST(cloud_deck, measure_the_shadow_pass_on_alternate_turns) {
     std::string file;
     if (!platform::get_env("JAGE_SUN_GPU", file) || file.empty()) return;

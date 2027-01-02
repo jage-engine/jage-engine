@@ -17536,6 +17536,8 @@ ticket's evidence folder retain each run and its conditions.
 The light that enters a cloud from above comes from the zenith at cloud height. The weather
 presenter evaluates that one direction as the sun moves, independently of the bake that lights
 the ground (chapter 38, "Lighting and the history").
+The air also needs the mean sunlight through the clouds. For shafts the presenter interpolates
+the two plan samples on either side of the light's current height (chapter 38, "Light shafts").
 
 A feature can darken the main light where clouds stand between it and a surface. Its `prepare` hands `Renderer::set_cloud_shadow`
 the map (`Renderer::CloudShadow`): the texture of optical depths, its centre relative to the render origin and the square-root warp
