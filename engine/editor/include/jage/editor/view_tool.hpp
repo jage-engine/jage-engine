@@ -91,6 +91,8 @@ struct ViewTool {
     void (*hover)(Session& session, const ToolInput* input) = nullptr;
     // The right button pressed with Shift or Ctrl held is this tool's too: press, drag and release hear of it as of the left one. Refused, or without this, it is the camera's.
     bool right_button = false;
+    // False: while the tool is chosen the selection stands without its outline, so what the tool changes is seen up to the object's edge.
+    bool outline = true;
 };
 extern core::Registry<ViewTool> view_tool_registry;
 

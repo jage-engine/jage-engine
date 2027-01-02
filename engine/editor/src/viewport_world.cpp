@@ -858,6 +858,7 @@ SceneView::Key SceneView::key() const {
     k.overlay = overlay_changes_;
     k.gizmos = s_.helpers.revision * 2 + (s_.component_icons ? 1u : 0u);
     k.overlays = overlays_shown();
+    k.outline = outline_shown();
     k.mode_2d = c.mode_2d;
     k.game_pixels = game_pixels_active(s_);
     k.game_pixels_preset = s_.view_game_pixels_preset;
@@ -2641,6 +2642,12 @@ scene::LocalId SceneView::owner_of(std::uint64_t world_entity) {
 }
 
 // The selected entities and the render children of the greyboxes among them, sorted.
+bool SceneView::outline_shown() const {
+    const ViewTools* const tools = find_view_tools(const_cast<Session&>(s_));
+    const ViewTool* const tool = tools != nullptr ? tools->active() : nullptr;
+    return tool == nullptr || tool->outline;
+}
+
 std::vector<std::uint64_t> SceneView::outlined() {
     std::vector<std::uint64_t> out(selected_.begin(), selected_.end());
     if (picked_ != nullptr) out.insert(out.end(), picked_hits_.entities.begin(), picked_hits_.entities.end());
@@ -3649,7 +3656,7 @@ void SceneView::record_ids(renderer::FeatureFrame& f) {
         std::sort(locked.begin(), locked.end());
     }
     std::string error;
-    id_pass_->record(f, outlined(), locked, ids_partial_, overlays_shown(), ground_, ground_scale_, stats_, error, observe ? &s_ : nullptr);
+    id_pass_->record(f, outline_shown() ? outlined() : std::vector<std::uint64_t>{}, locked, ids_partial_, overlays_shown(), ground_, ground_scale_, stats_, error, observe ? &s_ : nullptr);
     if (!error.empty() && renderer_error_.empty()) s_.log(core::Severity::Error, "viewport", error);
     mask_ = id_pass_->mask_;
     depth_ = id_pass_->depth_;

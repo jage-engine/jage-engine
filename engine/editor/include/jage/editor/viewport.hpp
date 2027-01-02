@@ -334,6 +334,7 @@ public:
     [[nodiscard]] float moving_scale() const noexcept;
     [[nodiscard]] float frame_scale() const noexcept;
     [[nodiscard]] bool overlays_shown() const noexcept;
+    [[nodiscard]] bool outline_shown() const;  // false while a library's tool that wants none is chosen
     [[nodiscard]] bool resting() const noexcept;  // Auto's camera and scene are the last frame's, and a 1:1 frame is affordable
     [[nodiscard]] std::uint64_t content_sequence() const;  // moves with every edit of what the view draws, a drag's steps among them
     [[nodiscard]] std::uint64_t full_set_bytes() const noexcept;  // the 1:1 frame's targets, estimated from the pixels and the sample count
@@ -453,7 +454,7 @@ private:
         std::uint64_t holds = 0, clock = 0, globals = 0, texts = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
-        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false, overlay_tiles = true, dim_other_layers = false;
+        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, outline = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false, overlay_tiles = true, dim_other_layers = false;
         std::uint32_t active_tile_layer = 0;
         std::uint64_t tileset_rev = 0;
         int game_pixels_zoom = 0;

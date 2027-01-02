@@ -6072,7 +6072,7 @@ JAGE_EDITOR_VIEW_TOOL(.id = "test.lamp", .title = "Test Lamp", .offered = [](con
                           const float by = drag.inputs.back().x - std::exchange(g_lamp.from, drag.inputs.back().x);
                           JAGE_CHECK(s.run("view.light", obj({{"turn", j::Value(static_cast<double>(s.view_neutral_light.turn + by / 2))}})).ok);
                       },
-                      .release = [](ed::Session& s) { g_lamp.released = ed::tool_button(s); }, .right_button = true);
+                      .release = [](ed::Session& s) { g_lamp.released = ed::tool_button(s); }, .right_button = true, .outline = false);
 }  // namespace
 
 // Acceptance: the right button with Shift reaches a tool that asks for it with every point and its name, and is the camera's for any other tool and without the key.
@@ -6117,6 +6117,24 @@ JAGE_TEST(view_tool, the_right_button_with_shift_is_the_tools_that_asks_for_it_a
     const ed::CommandResult dragged = v.s.run("tool.drag", obj({{"points", points}, {"button", j::Value("right")}, {"shift", j::Value(true)}}));
     JAGE_CHECK(dragged.ok && dragged.value.find("taken")->as_bool() && dragged.value.find("steps")->as_int() == 0 && v.s.view_neutral_light.turn == 35);
     JAGE_CHECK(!v.s.run("tool.drag", obj({{"points", points}, {"button", j::Value("right")}})).ok);
+    g_lamp = {};
+}
+
+// Acceptance: a tool that wants no outline draws none around the selection, which stays, and the next tool brings it back.
+JAGE_TEST(view_tool, a_tool_without_an_outline_hides_that_of_the_selection_while_it_is_chosen) {
+    if (!jage::test::require_native_backend("a tool without an outline in the Scene view")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    g_lamp = {};
+    g_lamp.on = true;
+    JAGE_CHECK(v.s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(v.f.red.str())})}})).ok);
+    const auto outlined = [&](const char* tool) {
+        JAGE_CHECK(v.s.run("tool.scene", obj({{"tool", j::Value(tool)}})).ok);
+        (void)v.pixel(0, 0.5f, 0.8f);
+        return ed::scene_view(v.s).stats().selected_slots;
+    };
+    const std::uint32_t with = outlined("test.sheet");
+    JAGE_CHECK(with > 0 && outlined("test.lamp") == 0 && v.s.primary() == v.f.red && outlined("test.sheet") == with);
     g_lamp = {};
 }
 
