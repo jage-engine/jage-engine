@@ -403,10 +403,13 @@ The command log records the name and arguments for replay. MCP offers one tool p
 Add `[InspectorSection(typeof(Fruit))]` to a class derived from `InspectorSection`. In `Build(InspectorBuilder inspector)`, arrange the rows. The [first Inspector guide](../guides/03-csharp-scripting.md#make-your-first-inspector) has a working example.
 
 - `Field("ripe")` moves the normal field into the section. A dotted path reaches a nested field. The widget keeps its range, mixed value and override mark. A drag on a logarithmic slider is still one undo step. Edits use `property.set`.
+
 - `Hide("debug")` removes one row. Fields the section leaves alone stay on the card.
+
 - `Info(v => ...)` reads the primary entity's component as JSON. `v.Count` is the number selected and `v.Entity` is the primary entity's id. Session changes refresh the text.
 
 - `Button(title, command, args)` runs a named command. Pass a `JsonObject` with its arguments. `inspector.Entity` gives you the id at build time. A disabled command leaves its button grey with a reason.
+
 - `Group(title, build)` puts the rows of `build` under one heading. `Add(element)` takes a detached `Jage.UI` tree for display. It keeps names, classes, text, tooltips, enabled state and children. The editor releases detached elements left over when `Build` ends, including on failure. Put actions on command buttons.
 
 - `StyleSheet("Fruit.uss")` takes a path relative to `editor`, for example `UI/Fruit.uss`. The project folder can contain a `#`. Use the editor's [style tokens](13-ui.md#styles-for-editor-extensions). The sheet applies only within this section.
@@ -656,9 +659,15 @@ The MCP server sends a command's pictures as image content: when a result holds 
 Choose a project's panel by title in **Window** or the command palette. A window is a tab like the Inspector. Drag it to an edge, detach it or maximise it. Follow [Make your first window](../guides/03-csharp-scripting.md#make-your-first-window) for a wave planner with an action on the scene.
 
 - Mark an `EditorPanel` class with `[EditorPanel("waves.planner", "Wave Planner")]`. The id is also its extension name. JAGE0029 means to give the id a project prefix, check it is unique and use a valid corner.
+
 - In `Build(Element root)`, add groups, labels and buttons to the root. Use `CommandButton(title, command, args)` for a button. It runs a named command with a JSON object of arguments. Place changes to the scene in the command. Use `StyleSheet("Waves.uss")` for a sheet of [editor tokens](13-ui.md#styles-for-editor-extensions).
-- Keep references to controls. `Refresh()` runs once after Build and again when the session changes, with the current `Selection`. An idle window needs no calls or paint. Keep view data in `State`, a JSON object. For example, set `State["last"] = Selection[0]` when a selection exists and read `State["last"]?.GetValue<string>()` in Build. On a successful script reload the same id gets its state and dock position back. An unloaded panel leaves the menu and the dock.
+
+- Keep references to controls. `Refresh()` runs once after Build and again when the session changes, with the current `Selection`. An idle window needs no calls or paint.
+
+- Keep view data in `State`, a JSON object. For example, set `State["last"] = Selection[0]` when a selection exists and read `State["last"]?.GetValue<string>()` in Build. On a successful script reload the same id gets its state and dock position back. An unloaded panel leaves the menu and the dock.
+
 - For a Scene view overlay give the attribute a third argument, `PanelCorner.TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. Open and close it in Window. View > Overlays hides them together.
+
 - Run `window.show panel=waves.planner`, `window.dock panel=waves.planner beside=inspector edge=left` or `window.close panel=waves.planner`. Docking applies to tabs. `panel.read panel=waves.planner` gives the same tree, including button commands and arguments, plus state, title and corner. It works in MCP and with `jage edit` even with the tab closed.
 
 ## Docking and layouts
