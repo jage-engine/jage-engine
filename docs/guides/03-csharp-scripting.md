@@ -397,6 +397,88 @@ jage edit inspector.read --project . --scene main entity=aaaaab
 
 Look for `25% ripe` and then `100% ripe` in the answers. See [Inspector sections](../manual/14-editor.md#inspector-sections) for grouping more fields and styling a section.
 
+### Make your first window
+
+Build a wave planner that lays out three encounters. A button adds the three markers to your scene in one undo step. Make the `editor` folder next to `source` if you have yet to make it.
+
+Save this as `editor/WavePlanner.cs`.
+
+```csharp
+using Jage.Editor;
+using Jage.UI;
+
+[EditorPanel("waves.planner", "Wave Planner")]
+public sealed class WavePlanner : EditorPanel
+{
+    private static readonly string[] Waves = { "Scouts", "Ambush", "The last stand" };
+    private static readonly string[] Details = {
+        "00:00     4 runners", "00:20     6 runners, 2 archers", "00:45     2 guards, 1 captain"
+    };
+    private Label selection = null!;
+
+    public override void Build(Element root)
+    {
+        StyleSheet("Waves.uss");
+        root.Add(new Label("River crossing") { Name = "mission" });
+        root.Add(new Label("3 waves    /    15 enemies") { Name = "summary" });
+        for (int i = 0; i < Waves.Length; ++i)
+        {
+            var row = new Element();
+            row.AddClass("wave");
+            row.Add(new Label($"0{i + 1}     {Waves[i]}"));
+            var details = new Label(Details[i]);
+            details.AddClass("details");
+            row.Add(details);
+            root.Add(row);
+        }
+        root.Add(CommandButton("Add wave markers", "waves.place"));
+        selection = new Label();
+        root.Add(selection);
+    }
+
+    public override void Refresh()
+        => selection.Text = $"Selected objects   {Selection.Count}";
+
+    [EditorCommand("waves.place", "Add Wave Markers")]
+    public static void Place(EditorContext context)
+    {
+        foreach (var wave in Waves)
+            context.Apply(SceneEdit.Create(wave));
+    }
+}
+```
+
+Save this as `editor/Waves.uss`.
+
+```css
+#mission { font-size: var(--type-m); color: var(--fg-strong); }
+#summary { color: var(--accent-fg); margin-bottom: var(--space-4); }
+.wave {
+    background-color: var(--bg-2);
+    border-radius: var(--radius-md);
+    border-left-width: var(--edge);
+    border-color: var(--accent);
+    padding: var(--space-5);
+    margin-bottom: var(--space-4);
+}
+.details { color: var(--fg-dim); margin-top: var(--space-3); }
+```
+
+1. Open the **main** scene. Allow the project's editor tools when asked.
+2. Choose **Window > Wave Planner**. Drag its tab to the right edge of the Scene view until the docking preview appears. Release it there, beside the Inspector.
+3. Choose **Add wave markers**. Find **Scouts**, **Ambush** and **The last stand** in the Hierarchy. Select two of them and check the count in the window. Undo once to remove all three.
+4. Change **River crossing** in the script and save. The tab stays beside the Inspector and shows the new title inside.
+
+To try the same commands in a terminal, start in the project folder. Use `--trust-extensions` on your first edit if you have yet to make the choice.
+
+```sh
+jage script build . --editor
+jage edit panel.read --project . --scene main panel=waves.planner
+jage edit waves.place --project . --scene main
+```
+
+The first answer after the build includes the labels, button and command name. The last reports three edits. To put the planner over the Scene view instead, add `PanelCorner.TopLeft` after the title in the attribute and choose the window again. See [Project windows](../manual/14-editor.md#project-windows) for saving view state.
+
 ## Step 9: Run the tests
 
 The template has seven tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.

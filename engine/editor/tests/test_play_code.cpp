@@ -2098,7 +2098,7 @@ public sealed class Tools : EditorExtension {
         JAGE_CHECK(jage::scripting::clr_call(jage::scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", {}, count, error));
         return count;
     };
-    JAGE_CHECK(s.open_scene("main", error) && s.run("entity.create").ok && s.run("component.add", obj({{"type", j::Value("RowData")}})).ok);
+    JAGE_CHECK(s.open_scene("main", error) && s.run("entity.create", obj({{"name", j::Value("List")}})).ok && s.run("component.add", obj({{"type", j::Value("RowData")}})).ok);
     const auto handles = jage::scripting::bindings::ui_element_handles();
     const std::size_t kept = jage::scripting::kept_code();
     for (std::size_t i = 1; i <= 50; ++i) {
@@ -2689,5 +2689,102 @@ public sealed class RawStyle : InspectorSection {
     JAGE_CHECK(s.run("extension.disable", obj({{"name", j::Value("CropInspector")}})).ok && j::write(read()).contains("\"debug\""));
     s.unload_edit_schemas();
     JAGE_CHECK(!console_count(s, "was not collected"));
+    s.shutdown();
+}
+
+JAGE_TEST(script_extensions, a_window_and_scene_overlay_keep_state_and_place_without_painting_while_idle) {
+    const jage::test::TempDir dir("project-windows", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Planner.cs"), R"(using Jage.Editor;
+using Jage.UI;
+using System.Text.Json.Nodes;
+
+[EditorPanel("waves.plan", "Wave Planner")]
+public sealed class Planner : EditorPanel {
+    private Label summary = null!;
+    public override void Build(Element root) {
+        State["builds"] = (State["builds"]?.GetValue<int>() ?? 0) + 1;
+        summary = new Label { Name = "wave-count" };
+        root.Add(summary);
+        var button = CommandButton("Place marker", "entity.create", new JsonObject { ["name"] = "Runner" });
+        button.Name = "place-marker";
+        root.Add(button);
+    }
+    public override void Refresh() => summary.Text = "Selected " + Selection.Count;
+}
+[EditorPanel("waves.count", "Waves", PanelCorner.BottomLeft)]
+public sealed class Counter : EditorPanel {
+    public override void Build(Element root) => root.Add(new Label("Three waves") { Name = "in-corner" });
+}
+[EditorPanel("waves.fault")]
+public sealed class Failed : EditorPanel {
+    public override void Build(Element root) {
+        root.Add(new Label("Incomplete"));
+        throw new System.Exception("wave build stopped");
+    }
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto built = s.run("script.schemas");
+    if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
+    JAGE_CHECK(built.ok && built.value.find("editor"));
+    if (!built.ok || !built.value.find("editor")) return;
+    const auto handles = jage::scripting::bindings::ui_element_handles();
+    const auto args = [](const char* id) { return obj({{"panel", j::Value(id)}}); };
+    const auto read = [&](const char* id) { return s.run("panel.read", args(id)); };
+    JAGE_CHECK(read("waves.fault").value.find("error") && read("waves.fault").value.find("error"));
+    JAGE_CHECK(console_count(s, "wave build stopped") == 1 && jage::scripting::bindings::ui_element_handles() == handles);
+    {
+        ed::EditorApp app(s, true);
+        if (!app.init(error) || !s.open_scene("main", error) || !app.frame(0.016f)) {
+            std::printf("    opening the planner: %s\n", error.c_str());
+            JAGE_CHECK(false);
+            return;
+        }
+        const auto frame = [&] { JAGE_CHECK(app.frame(0.016f)); };
+        const auto find = [&](std::string_view name) { return app.main_window().doc->root().find(name); };
+        const auto menu = ed::menu_items(s, app.layout(), "Window", {});
+        JAGE_CHECK(std::ranges::any_of(menu, [](const auto& item) { return item.text == "Wave Planner"; }));
+        JAGE_CHECK(s.run("window.dock", obj({{"panel", j::Value("waves.plan")}, {"beside", j::Value("inspector")}, {"edge", j::Value("left")}})).ok);
+        frame();
+        JAGE_CHECK(app.layout().contains("waves.plan") && find("place-marker") && find("wave-count"));
+        if (!find("place-marker") || !find("place-marker")->on_click) return;
+        const auto place = app.layout().text();
+        JAGE_CHECK(s.run("window.show", args("waves.count")).ok);
+        frame();
+        JAGE_CHECK(find("corner-BottomLeft") && find("in-corner") && !app.layout().contains("waves.count"));
+        const auto before = s.undo_mark();
+        find("place-marker")->on_click(*find("place-marker"));
+        frame();
+        JAGE_CHECK(s.undo_mark() == before + 1 && find("wave-count") && find("wave-count")->text() == "Selected 1");
+        const auto view = read("waves.plan");
+        JAGE_CHECK(view.ok && view.value.find("state") && view.value.find("state")->find("builds") && view.value.find("state")->find("builds")->as_int() == 1 &&
+                   j::write(view.value).contains("Selected 1") && j::write(view.value).contains("entity.create"));
+        JAGE_CHECK(s.run("edit.undo").ok);
+        for (int i = 0; i < 10; ++i) frame();
+        const auto paints = app.repaints();
+        const auto kept = j::write(s.run("extension.list").value);
+        for (int i = 0; i < 5; ++i) frame();
+        JAGE_CHECK(app.repaints() == paints && j::write(s.run("extension.list").value) == kept);
+        s.unload_edit_schemas();
+        JAGE_CHECK(jage::scripting::bindings::ui_element_handles() == handles && s.refresh_edit_schemas_from_disk(&error));
+        frame();
+        const auto again = read("waves.plan");
+        JAGE_CHECK(again.ok && again.value.find("state") && again.value.find("state")->find("builds") && again.value.find("state")->find("builds")->as_int() == 2);
+        JAGE_CHECK(app.layout().text() == place && find("place-marker") && find("in-corner"));
+        JAGE_CHECK(s.run("window.close", args("waves.count")).ok);
+        frame();
+        JAGE_CHECK(!find("in-corner"));
+        s.unload_edit_schemas();
+        frame();
+        JAGE_CHECK(!read("waves.plan").ok && !find("place-marker") && !app.layout().contains("waves.plan"));
+        JAGE_CHECK(jage::scripting::bindings::ui_element_handles() == handles);
+    }
     s.shutdown();
 }

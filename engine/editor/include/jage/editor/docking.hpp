@@ -48,9 +48,11 @@ struct DockDropTarget {
                                                     std::string_view target_panel, bool single_tab_self);
 void place_floating_on_displays(FloatingGroup& group, std::span<const platform::DisplayInfo> displays);
 
+class Session;
 class DockLayout {
 public:
     DockLayout();
+    explicit DockLayout(const Session& session);
     [[nodiscard]] DockNode& root() noexcept JAGE_LIFETIMEBOUND { return *root_; }
     [[nodiscard]] const DockNode& root() const noexcept JAGE_LIFETIMEBOUND { return *root_; }
     [[nodiscard]] std::vector<FloatingGroup>& floating() noexcept JAGE_LIFETIMEBOUND { return floating_; }
@@ -85,6 +87,7 @@ private:
     std::vector<FloatingGroup> floating_;
     std::string maximised_;
     std::uint32_t ids_ = 0;
+    const Session* session_ = nullptr;
 };
 
 // Per-user named layouts (editor-layouts.json beside editor-state.json; JAGE_EDITOR_LAYOUTS overrides for tests).
@@ -97,7 +100,7 @@ private:
 // Panel descriptors: the shell instantiates panels by id.
 struct PanelInfo { std::string_view id, title; std::string_view shortcut; bool singleton = true; bool overlay = false; };  // overlay: centred over the layout, never docked
 [[nodiscard]] std::span<const PanelInfo> panel_infos() noexcept;
-[[nodiscard]] const PanelInfo* panel_info(std::string_view id) noexcept;
+[[nodiscard]] const PanelInfo* panel_info(std::string_view id, const Session* session = nullptr) noexcept;
 [[nodiscard]] std::vector<const PanelInfo*> window_panel_infos();  // the attribute windows of the registered types (manual 14, "Inspector attributes")
 
 }  // namespace jage::editor

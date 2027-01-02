@@ -1017,6 +1017,9 @@ CODE_BUILD_CASE(editor_classes_report_the_constructor_rule_at_the_declaration, K
     CodeResult result;
     std::string error;
     CB_CHECK(p::write_text(p::join(dir.path(), "editor/Classes.cs"), R"(using Jage.Editor;
+[EditorPanel("nodot")] public class MissingPrefix : EditorPanel {
+    public override void Build(Jage.UI.Element root) {}
+}
 [EditorExtension("Missing")] public abstract class AbstractTool : EditorExtension {}
 [EditorExtension("Arg")] public class WithArg : EditorExtension { public WithArg(int n) {} }
 [InspectorSection(typeof(int))] public class PlainClass {}
@@ -1028,6 +1031,7 @@ public class Container {
 )"));
     CB_CHECK(timed_build(b, result, error) && result.editor_error.contains("Classes.cs(") && result.editor_error.contains("JAGE0028"));
     for (const char* name : {"AbstractTool", "WithArg", "PlainClass", "Hidden"}) CB_CHECK(result.editor_error.contains(name));
+    CB_CHECK(result.editor_error.contains("JAGE0029") && result.editor_error.contains("nodot"));
     CB_CHECK(!result.editor_error.contains("EditorEntries.g.cs"));
 }
 

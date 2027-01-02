@@ -4,6 +4,7 @@
 #include "jage/editor/edit_systems.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/menus.hpp"
+#include "editor_code.hpp"
 #include "jage/editor/preferences.hpp"
 
 #include <algorithm>
@@ -417,6 +418,14 @@ struct Builder {
         const std::vector<const PanelInfo*> windows = window_panel_infos();
         if (!windows.empty()) out.push_back(ui::MenuItem::line());
         for (const PanelInfo* p : windows) out.push_back(panel(*p));
+        const auto& code = editor_code(s);
+        if (!code.windows.empty()) out.push_back(ui::MenuItem::line());
+        for (const auto& [id, window] : code.windows) {
+            if (window.info.overlay && code.corners.contains(id)) {
+                out.push_back(item("window.close", Value(Object{{"panel", Value(id)}}), window.title, id));
+                out.back().checked = true;
+            } else out.push_back(panel(window.info));
+        }
     }
     // the open ones first, the active one checked
     void scenes(std::vector<ui::MenuItem>& out, std::string_view command) const {

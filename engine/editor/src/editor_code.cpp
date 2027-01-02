@@ -168,9 +168,9 @@ CommandResult EditorCode::invoke(Session& s, std::string_view action, Object arg
     }
     entries = std::move(rows);
     response.erase("extensions");
-    if (action == "start") update_commands(s);
+    if (action == "start") { update_commands(s); update_windows(s); }
     ++revision;
-    if (action != "inspect") s.touch("profiler");
+    if (action != "inspect" && action != "panel") s.touch("profiler");
     if (const auto& why = response.find("error")->as_string(); !why.empty()) return reported ? CommandResult::refusal(why) : CommandResult::fail(why);
     response.erase("error");
     return CommandResult::success(std::move(response));
@@ -193,6 +193,7 @@ void Session::call_extensions(bool start) {
         code.collected.reset();
         code.entries.clear();
         code.sections.clear();
+        code.update_windows(*this);
         code.update_commands(*this);
         ++code.revision;
     }
@@ -232,6 +233,7 @@ CommandResult switch_extension(Session& s, const CommandArgs& a) {
     if (!result.ok) return result;
     if (changed) code.update_commands(s);
     code.sections.erase(name);
+    code.update_windows(s);
     std::erase_if(code.disabled, [&name](const Value& item) { return item.as_string() == name; });
     if (!enable) code.disabled.emplace_back(name);
     s.save_preferences_beside();

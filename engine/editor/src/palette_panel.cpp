@@ -6,6 +6,7 @@
 
 #include "jage/editor/commands.hpp"
 #include "jage/editor/menus.hpp"
+#include "editor_code.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/preferences.hpp"
@@ -161,6 +162,9 @@ protected:
         for (const PanelInfo& p : panel_infos())
             if (const int score = p.overlay ? -1 : palette_score(query, p.title, p.id, "Window"); score >= 0)
                 rows.push_back(OverlayRow{score, "palette-panel-" + std::string(p.id), std::string(p.title), "Window", shortcut_label(p.shortcut), {}, "window.show", Value(Object{{"panel", Value(std::string(p.id))}})});
+        for (const auto& [id, w] : editor_code(s).windows)
+            if (const int score = palette_score(query, w.title, id, "Window"); score >= 0)
+                rows.push_back(OverlayRow{score, "palette-panel-" + id, w.title, "Window", {}, {}, "window.show", Value(Object{{"panel", Value(id)}})});
         for (const DrawModeInfo& m : scene_draw_modes())
             if (const int score = palette_score(query, "Draw Mode: " + std::string(m.title), m.id, "View"); score >= 0)
                 rows.push_back(OverlayRow{score, "palette-draw-mode-" + std::string(m.id), "Draw Mode: " + std::string(m.title), "View", {}, {}, "view.draw_mode", Value(Object{{"mode", Value(std::string(m.id))}})});
@@ -265,11 +269,12 @@ protected:
             for (const scene::DocumentEntry& e : s.project()->documents()) if (e.kind != "world") add(e.path, e.name, e.kind);
         } else if (command == "window.show") {
             for (const PanelInfo& p : panel_infos()) if (!p.overlay) add(std::string(p.id), std::string(p.title));
+            for (const auto& [id, w] : editor_code(s).windows) add(id, w.title);
         } else if (command == "window.dock") {
             // any panel docks; it goes beside one that is open
             const bool beside = ask->param == std::string_view("beside");
             if (s.sync_layout_hook) s.sync_layout_hook();
-            DockLayout open;
+            DockLayout open(s);
             if (!s.layout.is_null()) (void)open.from_json(s.layout);
             const Value kept = given();
             const Value* const moved = kept.find("panel");
@@ -278,6 +283,7 @@ protected:
             };
             for (const PanelInfo& p : panel_infos()) offer(p);
             for (const PanelInfo* p : window_panel_infos()) offer(*p);
+            for (const auto& [id, w] : editor_code(s).windows) offer(w.info);
         } else if (command == "layout.load") {
             add("Default", "Default", s.active_layout == "Default" ? "active" : "");
             for (const std::string& n : saved_layout_names()) add(n, n, s.active_layout == n ? "active" : "");

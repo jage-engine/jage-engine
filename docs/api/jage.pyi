@@ -1527,6 +1527,8 @@ class Session:
         "Thin Out Painted Objects: leaves fewer painted objects, as evenly spread, along points or in an area; one undo step (editor command paint.thin)"
     def panel_maximise(self, *, panel: str | None = None, maximised: bool | None = None) -> dict[str, Any]:
         "Maximise Panel: toggles maximised view on the hovered, active or named panel and restores the layout on repeat (editor command panel.maximise)"
+    def panel_read(self, *, panel: str) -> dict[str, Any]:
+        "Read Project Window: reads a project window or Scene view overlay with its tree, commands and state (editor command panel.read)"
     def physics_body_add(self, *, id: str | None = None, motion: str | None = None, mass: float | None = None, shape: str | None = None) -> dict[str, Any]:
         "Add Rigid Body: makes the entity a physics body (RigidBody) with a collider fitted to what it draws when it has none (manual 35) (editor command physics.body.add)"
     def physics_collider_add(self, *, id: str | None = None, shape: str | None = None, size: list[Any] | None = None, center: list[Any] | None = None, trigger: bool | None = None, layer: float | None = None) -> dict[str, Any]:

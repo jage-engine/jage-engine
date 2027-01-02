@@ -6,13 +6,11 @@
 #include <set>
 
 namespace jage::editor {
-namespace {
 using core::json::Array;
 using core::json::Object;
 using core::json::Value;
-using Section = EditorCode::Section;
 
-std::string read_styles(Section& section, const Array& styles) {
+std::string read_panel_styles(EditorCode::Section& section, const core::json::Array& styles) {
     section.styles.clear();
     for (const auto& style : styles) {
         const auto& file = style.find("name")->as_string();
@@ -28,6 +26,18 @@ std::string read_styles(Section& section, const Array& styles) {
     return {};
 }
 
+void attach_panel_styles(ui::Element& root, const EditorCode::Section& section) {
+    auto* doc = root.document();
+    if (!doc || section.styles.empty()) return;
+    std::vector<std::string> installed;
+    for (const auto& sheet : section.styles) { doc->add_stylesheet(sheet); installed.emplace_back(sheet.name()); }
+    root.on_detach_from_panel = [installed = std::move(installed)](ui::Element&, ui::Document& owner) {
+        for (const auto& file : installed) owner.remove_stylesheet(file);
+    };
+}
+
+namespace {
+using Section = EditorCode::Section;
 void add_tree(ui::Element& parent, const Value& tree) {
     auto& e = add_child(parent, tree.find("type")->as_string(), tree.find("name")->as_string(),
                         tree.find("classes")->as_string(), tree.find("text")->as_string());
@@ -87,7 +97,7 @@ std::string refresh(Session& s, const std::string& name, const schema::Type& typ
     if (build) {
         std::set<std::string> paths;
         auto why = check_rows(s, rows, type, paths);
-        if (why.empty()) why = read_styles(section, layout->find("styles")->as_array());
+        if (why.empty()) why = read_panel_styles(section, layout->find("styles")->as_array());
         if (!why.empty()) {
             (void)code.invoke(s, "reject", {{"name", Value(name)}, {"reason", Value(why)}});
             return why;
@@ -183,13 +193,7 @@ void build_inspector_sections(Session& s, ui::Element& card, std::string_view ty
             rows.emplace_back(Object{{"kind", Value("error")}, {"text", Value(name + ": " + fault.substr(0, fault.find('\n')))}});
         } else {
             rows = section.rows;
-            if (auto* doc = root.document(); doc && !section.styles.empty()) {
-                std::vector<std::string> installed;
-                for (const auto& sheet : section.styles) { doc->add_stylesheet(sheet); installed.emplace_back(sheet.name()); }
-                root.on_detach_from_panel = [installed = std::move(installed)](ui::Element&, ui::Document& owner) {
-                    for (const auto& file : installed) owner.remove_stylesheet(file);
-                };
-            }
+            attach_panel_styles(root, section);
         }
         Card{s, card, "field-" + std::string(type) + "-", section.scope}.place(root, rows);
         if (sections) sections->emplace_back(Object{{"name", Value(name)}, {"rows", Value(std::move(rows))}});

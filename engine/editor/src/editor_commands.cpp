@@ -31,6 +31,7 @@
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/preferences.hpp"
 #include "jage/editor/commands.hpp"
+#include "editor_code.hpp"
 #include "jage/editor/asset_create.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/game_view.hpp"
@@ -2442,7 +2443,13 @@ CommandResult inspector_fold(Session& s, const CommandArgs& a) {
     Object o; o.emplace_back("type", Value(type)); o.emplace_back("folded", Value(folded)); o.emplace_back("collapsed", Value(std::move(arr)));
     return CommandResult::success(Value(std::move(o)));
 }
-CommandResult window_show(Session& s, const CommandArgs& a) { s.window_request = "show:" + a.str("panel"); s.touch("window"); return CommandResult::success(); }
+CommandResult window_show(Session& s, const CommandArgs& a) {
+    const auto id = a.str("panel");
+    if (editor_code(s).show_corner(s, id, true)) return CommandResult::success();
+    s.window_request = "show:" + id;
+    s.touch("window");
+    return CommandResult::success();
+}
 CommandResult window_menu(Session& s, const CommandArgs& a) {
     const std::string menu = a.str("menu");
     const std::string_view top = std::string_view(menu).substr(0, menu.find('/'));
@@ -2452,7 +2459,13 @@ CommandResult window_menu(Session& s, const CommandArgs& a) {
     return CommandResult::success();
 }
 CommandResult window_undock(Session& s, const CommandArgs& a) { s.window_request = "undock:" + a.str("panel"); s.touch("window"); return CommandResult::success(); }
-CommandResult window_close(Session& s, const CommandArgs& a) { s.window_request = "close:" + a.str("panel"); s.touch("window"); return CommandResult::success(); }
+CommandResult window_close(Session& s, const CommandArgs& a) {
+    const auto id = a.str("panel");
+    if (editor_code(s).show_corner(s, id, false)) return CommandResult::success();
+    s.window_request = "close:" + id;
+    s.touch("window");
+    return CommandResult::success();
+}
 CommandResult window_reset(Session& s, const CommandArgs&) { return s.run("layout.reset"); }
 CommandResult window_quit(Session& s, const CommandArgs& a) {
     // an agent gets the refusal here: the question would wait for a person; discard=true settles even without a window

@@ -1,11 +1,13 @@
 #pragma once
+#include <set>
 #include "jage/editor/session.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/ui/stylesheet.hpp"
+#include "jage/ui/element.hpp"
 
 namespace jage::editor {
 
-// The last answer of the managed table. Reading a panel or listing tools never enters project code.
+// The last managed table. Listing tools needs no call into project code.
 struct EditorCode final : CommandState {
     std::string path;
     std::uint64_t loads = 0, revision = 0;
@@ -33,6 +35,19 @@ struct EditorCode final : CommandState {
         std::vector<ui::Stylesheet> styles;
     };
     std::map<std::string, Section> sections;
+    struct Window {
+        std::string title, corner, fault;
+        PanelInfo info{};
+        Section style;
+        core::json::Value view;
+        std::uint64_t version = 0;
+    };
+    std::map<std::string, Window, std::less<>> windows;
+    std::map<std::string, core::json::Value> window_states;
+    std::set<std::string, std::less<>> corners;
+    std::uint64_t windows_revision = 0;
+    void update_windows(Session& s);
+    bool show_corner(Session& s, std::string_view id, bool show);
     [[nodiscard]] CommandResult invoke(Session& s, std::string_view action, core::json::Object args);
     [[nodiscard]] core::json::Value list(const Session& s) const;
     void collection(std::int32_t handle, bool done);
@@ -40,5 +55,10 @@ struct EditorCode final : CommandState {
 
 EditorCode& editor_code(Session& s);
 bool prepare_editor_code(std::string& error);
+class Panel;
+std::unique_ptr<Panel> make_project_panel(Session& s, std::string_view id);
+void build_project_overlays(Session& s, ui::Element& stage);
+std::string read_panel_styles(EditorCode::Section& section, const core::json::Array& styles);
+void attach_panel_styles(ui::Element& root, const EditorCode::Section& section);
 
 }  // namespace jage::editor

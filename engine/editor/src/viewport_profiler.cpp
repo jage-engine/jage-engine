@@ -197,10 +197,12 @@ void build_look(Session& s, ui::Element& bar) {
 }
 
 class ViewportPanel : public Panel {
+    bool has_project_overlay_ = false;
 public:
     std::string_view id() const noexcept override { return "viewport"; }
-    bool shows_values() const noexcept override { return false; }
+    bool shows_values() const noexcept override { return has_project_overlay_; }
     void build(Session& s, ui::Element& root) override {
+        has_project_overlay_ = s.overlays && !editor_code(s).corners.empty();
         if (road_window::scene(s, root)) return;
         // the scene toolbar: the tools as one segmented group, the handle position and space, frame selected
         ui::Element& bar = add_child(root, "VisualElement", "scene-toolbar", "jage-panelbar");
@@ -561,6 +563,7 @@ public:
         proj.set_attribute("tooltip", command_tooltip("view.projection"));
         proj.on_click = [&s](ui::Element&) { (void)s.run("view.projection", obj({{"toggle", Value(true)}})); };
         build_camera_preview_overlay(s, stage);
+        if (has_project_overlay_) build_project_overlays(s, stage);
         if (ann_st.active) proj.set_inline_property("display", "none");  // the picture does not turn
         show_annotate(s, root);
     }

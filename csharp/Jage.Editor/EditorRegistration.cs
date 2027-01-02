@@ -52,6 +52,7 @@ namespace Jage.Editor
                 Report = true;
                 Instance = null;
                 Inspector = null;
+                ClosePanel();
                 return false;
             }
 
@@ -68,6 +69,7 @@ namespace Jage.Editor
                     if (Instance is EditorExtension tool) Enter(() => tool.Stop(context));
                     Instance = null;
                     Inspector = null;
+                    ClosePanel();
                     Enabled = false;
                 }
             }
@@ -79,6 +81,7 @@ namespace Jage.Editor
                 json.WriteString("kind", Kind);
                 json.WriteString("target", Target);
                 WriteCommand(json);
+                if (CreatePanel != null) json.WriteString("corner", Corner.ToString());
                 json.WriteString("state", Fault.Length != 0 ? "faulted" : Enabled ? "enabled" : "disabled");
                 json.WriteString("fault", Fault);
                 json.WriteBoolean("report", Report);
@@ -128,6 +131,7 @@ namespace Jage.Editor
             string name = request.GetProperty("name").GetString()!;
             if (!_names.TryGetValue(name, out Entry? entry)) return "No editor extension named " + name + ". See extension.list.";
             if (entry.Fault.Length != 0) return name + " is faulted. Reload the scripts before using it again.";
+            if (action == "panel") return ReadPanel(entry, request, json);
             if (action == "inspect") return Inspect(entry, request, json);
             if (action == "reject")
             {

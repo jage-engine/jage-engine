@@ -94,12 +94,18 @@ namespace Jage.Editor
             }
         }
 
-        private static JsonObject Tree(Element e)
+        internal static JsonObject Tree(Element e)
         {
             var children = new JsonArray();
             foreach (var child in e.Children) children.Add(Tree(child));
-            return new JsonObject { ["type"] = e.Type, ["name"] = e.Name, ["text"] = e.ReadText(), ["tooltip"] = e.Tooltip,
+            var tree = new JsonObject { ["type"] = e.Type, ["name"] = e.Name, ["text"] = e.ReadText(), ["tooltip"] = e.Tooltip,
                 ["classes"] = string.Join(" ", e.Classes), ["enabled"] = e.EnabledSelf, ["children"] = children };
+            if (e is EditorPanel.ActionButton action)
+            {
+                tree["command"] = action.Command;
+                tree["args"] = action.Arguments.DeepClone();
+            }
+            return tree;
         }
 
         /// <summary>Use a token stylesheet from the editor folder. The compiler includes its text with the section.</summary>
@@ -129,6 +135,7 @@ namespace Jage.Editor
         private readonly List<Element>? _previous = Ui.Building;
         private readonly List<Element> _created = new();
 
+        internal Element? Keep;
         internal BuiltElements() => Ui.Building = _created;
 
         public unsafe void Dispose()
@@ -136,7 +143,7 @@ namespace Jage.Editor
             Ui.Building = _previous;
             foreach (var e in _created)
             {
-                if (e.RawHandle == 0 || e.Parent != null || e.Document != null) continue;
+                if (e == Keep || e.RawHandle == 0 || e.Parent != null || e.Document != null) continue;
                 Engine.Api->ui_element_release(e.Handle);
                 e.Gone();
             }

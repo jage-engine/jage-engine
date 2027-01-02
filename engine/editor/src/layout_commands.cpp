@@ -53,7 +53,7 @@ bool write_layouts_doc(const Value& doc, std::string& error) {
 
 DockLayout current_layout_of(Session& s) {
     if (s.sync_layout_hook) s.sync_layout_hook();
-    DockLayout l;
+    DockLayout l(s);
     if (!s.layout.is_null()) (void)l.from_json(s.layout);
     return l;
 }
@@ -123,7 +123,7 @@ CommandResult cmd_layout_load(Session& s, const CommandArgs& a) {
     } else {
         std::string error;
         if (!load_named_layout(name, loaded, error)) return CommandResult::fail(error);
-        DockLayout check;
+        DockLayout check(s);
         if (!check.from_json(loaded)) return CommandResult::fail("saved layout '" + name + "' is malformed");
         loaded = check.to_json();
     }
@@ -175,7 +175,7 @@ CommandResult cmd_panel_maximise(Session& s, const CommandArgs& a) {
             }
         }
         if (target.empty()) return CommandResult::fail("no panel to maximise");
-        if (panel_info(target) == nullptr) return CommandResult::fail("unknown panel: " + target);
+        if (panel_info(target, &s) == nullptr) return CommandResult::fail("unknown panel: " + target);
         if (!l.contains(target)) return CommandResult::fail("panel is not open: " + target);
         if (want_v != nullptr && want_v->as_bool()) {
             if (l.maximised() != target && !l.maximise(target)) return CommandResult::fail("cannot maximise " + target);
@@ -196,7 +196,7 @@ CommandResult cmd_window_dock(Session& s, const CommandArgs& a) {
     const std::string panel = a.str("panel"), beside = a.str("beside");
     std::string edge = a.str("edge");
     if (edge.empty()) edge = "tab";
-    const PanelInfo* info = panel_info(panel);
+    const PanelInfo* info = panel_info(panel, &s);
     if (info == nullptr || info->overlay) return CommandResult::fail("unknown panel: " + panel);
     DockLayout l = current_layout_of(s);
     if (panel == beside) return CommandResult::fail("panel and beside name the same panel");

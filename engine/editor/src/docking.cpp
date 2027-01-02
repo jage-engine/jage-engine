@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "editor_code.hpp"
 #include "inspector_attributes.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/editor/extensions.hpp"
@@ -31,7 +32,7 @@ using core::json::Value;
 std::unique_ptr<DockNode> leaf(DockLayout& l, std::initializer_list<const char*> tabs) { auto n = std::make_unique<DockNode>(); n->id = l.next_id(); for (const char* t : tabs) n->tabs.emplace_back(t); return n; }
 std::unique_ptr<DockNode> split(DockLayout& l, DockSplit s, float ratio, std::unique_ptr<DockNode> a, std::unique_ptr<DockNode> b) { auto n = std::make_unique<DockNode>(); n->id = l.next_id(); n->split = s; n->ratio = ratio; n->first = std::move(a); n->second = std::move(b); return n; }
 
-bool dockable(std::string_view panel) { const PanelInfo* p = panel_info(panel); return p != nullptr && !p->overlay; }
+bool dockable(std::string_view panel, const Session* session) { const PanelInfo* p = panel_info(panel, session); return p != nullptr && !p->overlay; }
 
 DockNode* find_in(DockNode* node, std::string_view panel, DockNode* parent, DockNode** parent_out) {
     if (node == nullptr) return nullptr;
@@ -47,19 +48,19 @@ Value node_json(const DockNode& n) {
     else { o.emplace_back("split", Value(n.split == DockSplit::Horizontal ? "horizontal" : "vertical")); o.emplace_back("ratio", Value(static_cast<double>(n.ratio))); o.emplace_back("first", node_json(*n.first)); o.emplace_back("second", node_json(*n.second)); }
     return Value(std::move(o));
 }
-std::unique_ptr<DockNode> node_from(const Value& v, std::uint32_t& max_id) {
+std::unique_ptr<DockNode> node_from(const Value& v, std::uint32_t& max_id, const Session* session) {
     auto n = std::make_unique<DockNode>();
     if (const Value* id = v.find("id")) n->id = static_cast<std::uint32_t>(id->as_int());
     max_id = std::max(max_id, n->id);
-    if (const Value* tabs = v.find("tabs")) { for (const Value& t : tabs->as_array()) if (dockable(t.as_string())) n->tabs.push_back(t.as_string()); if (const Value* a = v.find("active")) n->active = static_cast<std::size_t>(a->as_int()); if (n->active >= n->tabs.size()) n->active = 0; return n; }
+    if (const Value* tabs = v.find("tabs")) { for (const Value& t : tabs->as_array()) if (dockable(t.as_string(), session)) n->tabs.push_back(t.as_string()); if (const Value* a = v.find("active")) n->active = static_cast<std::size_t>(a->as_int()); if (n->active >= n->tabs.size()) n->active = 0; return n; }
     const Value* s = v.find("split");
     n->split = s != nullptr && s->as_string() == "vertical" ? DockSplit::Vertical : DockSplit::Horizontal;
     if (const Value* r = v.find("ratio")) n->ratio = std::clamp(static_cast<float>(r->as_double()), 0.05f, 0.95f);
     const Value* f = v.find("first");
     const Value* sec = v.find("second");
     if (f == nullptr || sec == nullptr) { n->split = DockSplit::None; return n; }
-    n->first = node_from(*f, max_id);
-    n->second = node_from(*sec, max_id);
+    n->first = node_from(*f, max_id, session);
+    n->second = node_from(*sec, max_id, session);
     return n;
 }
 }  // namespace
@@ -89,7 +90,11 @@ std::span<const PanelInfo> panel_infos() noexcept {
     }();
     return all;
 }
-const PanelInfo* panel_info(std::string_view id) noexcept {
+const PanelInfo* panel_info(std::string_view id, const Session* session) noexcept {
+    if (session) if (const auto* code = static_cast<const EditorCode*>(session->find_command_state("editor-code"))) {
+        const auto it = code->windows.find(id);
+        if (it != code->windows.end()) return &it->second.info;
+    }
     for (const PanelInfo& p : panel_infos()) if (p.id == id) return &p;
     if (!id.starts_with("window:")) return nullptr;
     for (const PanelInfo* p : window_panel_infos()) if (p->id == id) return p;
@@ -113,6 +118,7 @@ std::vector<const PanelInfo*> window_panel_infos() {
 }
 
 DockLayout::DockLayout() { reset_default(); }
+DockLayout::DockLayout(const Session& session) : session_(&session) { reset_default(); }
 
 void DockLayout::reset_default() {
     floating_.clear();
@@ -164,7 +170,7 @@ bool DockLayout::close(std::string_view panel) {
 }
 
 bool DockLayout::dock(std::string_view panel, std::string_view target_panel, DockEdge edge) {
-    if (!dockable(panel) || panel == target_panel) return false;
+    if (!dockable(panel, session_) || panel == target_panel) return false;
     maximised_.clear();  // a panel maximised over the group would hide the one it takes in
     (void)close(panel);
     DockNode* target = find_panel(target_panel);
@@ -189,7 +195,7 @@ bool DockLayout::dock(std::string_view panel, std::string_view target_panel, Doc
 
 bool DockLayout::dock_tab(std::string_view panel, std::string_view target_panel, std::size_t index) {
     const std::string moved(panel), beside(target_panel);  // the views may point into the tabs that move
-    if (!dockable(moved) || moved == beside) return false;
+    if (!dockable(moved, session_) || moved == beside) return false;
     DockNode* target = find_panel(beside);
     if (target == nullptr) return false;
     if (const auto at = std::find(target->tabs.begin(), target->tabs.end(), moved); at != target->tabs.end()) {
@@ -207,7 +213,7 @@ bool DockLayout::dock_tab(std::string_view panel, std::string_view target_panel,
 }
 
 bool DockLayout::dock_root(std::string_view panel, DockEdge edge) {
-    if (!dockable(panel)) return false;
+    if (!dockable(panel, session_)) return false;
     (void)close(panel);
     auto fresh = std::make_unique<DockNode>();
     fresh->id = next_id();
@@ -226,7 +232,7 @@ bool DockLayout::dock_root(std::string_view panel, DockEdge edge) {
 }
 
 bool DockLayout::undock(std::string_view panel, float x, float y, float width, float height, std::string_view display) {
-    if (!dockable(panel)) return false;
+    if (!dockable(panel, session_)) return false;
     (void)close(panel);
     FloatingGroup f;
     f.x = x; f.y = y; f.width = std::max(240.0f, width); f.height = std::max(180.0f, height);
@@ -240,7 +246,7 @@ bool DockLayout::undock(std::string_view panel, float x, float y, float width, f
 }
 
 bool DockLayout::reopen(std::string_view panel) {
-    if (!dockable(panel)) return false;
+    if (!dockable(panel, session_)) return false;
     if (!maximised_.empty() && maximised_ != panel) maximised_.clear();
     if (contains(panel)) return activate(panel);
     auto tab_with = [&](std::initializer_list<const char*> siblings) -> bool {
@@ -265,7 +271,7 @@ bool DockLayout::reopen(std::string_view panel) {
 }
 
 bool DockLayout::maximise(std::string_view panel) {
-    if (!dockable(panel) || !contains(panel)) return false;
+    if (!dockable(panel, session_) || !contains(panel)) return false;
     if (maximised_ == panel) { maximised_.clear(); return true; }
     (void)activate(panel);
     maximised_ = std::string(panel);
@@ -395,14 +401,14 @@ bool DockLayout::from_json(const Value& v) {
     const Value* r = v.find("root");
     if (r == nullptr) return false;
     std::uint32_t max_id = 0;
-    std::unique_ptr<DockNode> root = node_from(*r, max_id);
+    std::unique_ptr<DockNode> root = node_from(*r, max_id, session_);
     std::vector<FloatingGroup> fl;
     if (const Value* f = v.find("floating")) for (const Value& g : f->as_array()) {
         FloatingGroup fg;
         auto num = [&](const char* k, float& out) { if (const Value* x = g.find(k)) out = static_cast<float>(x->as_double()); };
         num("x", fg.x); num("y", fg.y); num("width", fg.width); num("height", fg.height);
         if (const Value* disp = g.find("display"); disp != nullptr && disp->type() == core::json::Type::String) fg.display = disp->as_string();
-        if (const Value* gr = g.find("root")) fg.root = node_from(*gr, max_id);
+        if (const Value* gr = g.find("root")) fg.root = node_from(*gr, max_id, session_);
         if (fg.root != nullptr) fl.push_back(std::move(fg));
     }
     root_ = std::move(root);

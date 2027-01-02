@@ -1536,7 +1536,8 @@ The `scripting.diagnostic_ids` test matches every descriptor in `Jage.Analyzers`
 | JAGE0025 | error | `[Component]`, `[SharedComponent]`, `[SchemaStruct]`, `[SchemaEnum]`, `[Event]`, `[TelemetryEvent]`, `[Migration]` or `[SequenceAction]` in the editor folder | `scripting.code_build` |
 | JAGE0026 | error | editor code starts a thread, timer, task or async callback, creates a file watcher or process, or subscribes to a static, `AppDomain` or `AssemblyLoadContext` event. Keep work and event handlers within the unit lifetime | `scripting.code_build` |
 | JAGE0027 | error | invalid editor command name or signature. See [Editor commands in C#](14-editor.md#editor-commands-in-c) | `scripting.code_build` |
-| JAGE0028 | error | the editor cannot construct an extension or Inspector section (chapter 14, "Editor code") | `scripting.code_build` |
+| JAGE0028 | error | the editor cannot construct an extension, Inspector section or window (chapter 14, "Editor code") | `scripting.code_build` |
+| JAGE0029 | error | invalid project window id or corner. See [Project windows](14-editor.md#project-windows) | `scripting.code_build` |
 
 #### Members that started at 0 before
 

@@ -1577,8 +1577,10 @@ bool Session::take_opening(Opening& o, std::string& error) {
     extension_trust_ = o.trust;
     auto& tools = editor_code(*this);
     const auto revision = tools.revision;
+    const auto windows_revision = tools.windows_revision;
     tools = EditorCode{};
     tools.revision = revision + 1;
+    tools.windows_revision = windows_revision + 1;
     tools.disabled = std::move(o.extensions_off);
     watch_code_ = o.watches;
     source_present_ = o.source_present;

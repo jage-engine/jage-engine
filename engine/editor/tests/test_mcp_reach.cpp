@@ -888,7 +888,7 @@ JAGE_TEST(mcp_reach, a_git_source_is_checked_as_the_path_git_opens_through_mcp) 
 // Every editor command states whether it runs project code; one that does belongs in this list and in manual 14, "Project code".
 JAGE_TEST(mcp_reach, code_running_tools_are_exactly_the_declared_list) {
     const std::vector<std::string_view> declared = {
-        "build.and-run", "build.run", "extension.disable", "extension.enable", "extension.trust", "inspector.invoke", "inspector.read", "net.client", "net.play", "play.debug_code", "play.from_view", "play.scene", "play.start", "play.start_anyway", "play.step", "project.update", "run.record", "run.replay",
+        "build.and-run", "build.run", "extension.disable", "extension.enable", "extension.trust", "inspector.invoke", "inspector.read", "net.client", "net.play", "panel.read", "play.debug_code", "play.from_view", "play.scene", "play.start", "play.start_anyway", "play.step", "project.update", "run.record", "run.replay",
         "run.seek", "run.verify", "script.build", "script.load", "script.reload", "script.schemas", "sim.run", "sim.step", "tool.stroke", "tools.list", "tools.menu", "tools.run",
         "world.determinism", "world.fork"};
     std::vector<std::string_view> runs;

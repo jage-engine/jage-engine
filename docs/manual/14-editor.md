@@ -340,7 +340,7 @@ namespace MyGame.Editor
 
 `jage script build . --editor` compiles it after the game's code. If `player.assemblies` names prebuilt game code, the editor skips this folder and explains why in the Console and `extension.list`. The first build writes `editor/<Name>.Editor.csproj` with a reference to the game's project; keep the file in your repository. A fault in the editor code names its file and line, and the game's own code is built all the same.
 
-JAGE0028 points to a class the editor cannot construct. Use a public or internal class derived from `EditorExtension` or `InspectorSection`, without type parameters or `abstract`. Give it a public or internal parameterless constructor.
+JAGE0028 points to a class the editor cannot construct. Use a public or internal class derived from `EditorExtension`, `InspectorSection` or `EditorPanel`, without type parameters or `abstract`. Give it a public or internal parameterless constructor.
 
 **Run your tools.** Open only projects from people you trust. Only a person can grant permission. MCP calls and command log replay cannot grant it. The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. New Project and `jage new` remember Yes for an engine template in a folder without editor code. An earlier No stays in effect.
 
@@ -648,6 +648,16 @@ A library the editor does not link adds to every session through `jage/editor/ex
 `JAGE_EDITOR_IMAGE_SOURCE(scheme, revision, render)` registers a scheme for the `src` of an Image element, so a panel draws a picture that follows its document without a file. Each source text has its own slot and texture, so two Images of one scheme never draw over each other. Both functions run on the frame thread: `revision(session, source, wait)` returns at once the revision of the picture ready for that source and, when what the picture shows has moved, starts the work for a newer one off the frame (with `wait`, as screenshots and tests ask, it finishes that work first); `render(session, source, width, height, rgba)` copies the ready picture out and is called only when the revision differs from the one the slot shows. The editor asks every source on screen in its idle wait and its frame, so a finished picture draws in the next frame without a panel build, and a source no panel shows any more gives back its texture. `JAGE_EDITOR_INSPECTOR_ACTION(component, id, label, command, params)` adds a button to a component's box in the Inspector (`inspector-actions-<component>`, each `inspector-action-<id>`); `params` decides for the selected entity whether the button shows and with which parameters its command runs.
 
 The MCP server sends a command's pictures as image content: when a result holds `images`, a list of project-relative `.png` paths, each file (at most 16 MiB, read below the project folder, and at most 32 MiB for the images of one answer together) follows the result's text as `{"type": "image", "data": <base64>, "mimeType": "image/png"}`, so an agent sees the result of a command. A file left out is named with its reason in a last text item, `Images left out: <path>: <reason>`.
+
+## Project windows
+
+Choose a project's panel by title in **Window** or the command palette. A window is a tab like the Inspector. Drag it to an edge, detach it or maximise it. Follow [Make your first window](../guides/03-csharp-scripting.md#make-your-first-window) for a wave planner with an action on the scene.
+
+- Mark an `EditorPanel` class with `[EditorPanel("waves.planner", "Wave Planner")]`. The id is also its extension name. JAGE0029 means to give the id a project prefix, check it is unique and use a valid corner.
+- In `Build(Element root)`, add groups, labels and buttons to the root. Use `CommandButton(title, command, args)` for a button. It runs a named command with a JSON object of arguments. Place changes to the scene in the command. Use `StyleSheet("Waves.uss")` for a sheet of [editor tokens](13-ui.md#styles-for-editor-extensions).
+- Keep references to controls. `Refresh()` runs once after Build and again when the session changes, with the current `Selection`. An idle window needs no calls or paint. Keep view data in `State`, a JSON object. For example, set `State["last"] = Selection[0]` when a selection exists and read `State["last"]?.GetValue<string>()` in Build. On a successful script reload the same id gets its state and dock position back. An unloaded panel leaves the menu and the dock.
+- For a Scene view overlay give the attribute a third argument, `PanelCorner.TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. Open and close it in Window. View > Overlays hides them together.
+- Run `window.show panel=waves.planner`, `window.dock panel=waves.planner beside=inspector edge=left` or `window.close panel=waves.planner`. Docking applies to tabs. `panel.read panel=waves.planner` gives the same tree, including button commands and arguments, plus state, title and corner. It works in MCP and with `jage edit` even with the tab closed.
 
 ## Docking and layouts
 

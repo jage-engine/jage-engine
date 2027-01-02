@@ -241,7 +241,9 @@ private:
     bool work_open_ = false;  // the list of everything that runs stands above the bar
     void fill_window(ui::HostWindow& w);  // the window's elements into its emptied root
     std::uint64_t status_revision_ = 0;  // the console revision the status bar shows
-    DockLayout layout_;
+    DockLayout layout_{session_};
+    std::uint64_t windows_revision_ = 0;
+    std::vector<std::string> project_panels_;
     std::string theme_path_;
     std::uint64_t menu_preferences_ = 0;
     std::string settings_shortcut_;

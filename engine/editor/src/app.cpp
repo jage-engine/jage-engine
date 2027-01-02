@@ -8,6 +8,7 @@
 #include "jage/editor/entity_menu.hpp"
 #include "jage/editor/scene_gizmos.hpp"
 #include "jage/editor/app.hpp"
+#include "editor_code.hpp"
 
 #include "profile_memory.hpp"
 #include "vfx_graph_preview.hpp"
@@ -713,6 +714,7 @@ Panel* EditorApp::panel(std::string_view id) JAGE_LIFETIMEBOUND {
     auto it = panels_.find(std::string(id));
     if (it != panels_.end()) return it->second.get();
     std::unique_ptr<Panel> p = make_panel(id);
+    if (!p) p = make_project_panel(session_, id);
     if (p == nullptr) return nullptr;
     Panel* raw = p.get();
     raw->choose = [this](std::string_view command, const Value& params) { choice_ = std::make_unique<Choice>(Choice{std::string(command), params}); };
@@ -914,7 +916,7 @@ void EditorApp::build_tab_group(ui::HostWindow& w, ui::Element& parent, DockNode
     ui::Element& tabs = add_child(group, "VisualElement", "", "jage-tabs");
     ui::HostWindow* win_ptr = &w;
     for (std::size_t i = 0; i < node.tabs.size(); ++i) {
-        const PanelInfo* info = panel_info(node.tabs[i]);
+        const PanelInfo* info = panel_info(node.tabs[i], &session_);
         ui::Element& tab = add_child(tabs, "Button", "tab-" + node.tabs[i], i == node.active ? "jage-tab jage-tab--active" : "jage-tab", info != nullptr ? std::string(info->title) : node.tabs[i]);
         const std::string pid = node.tabs[i];
         tab.on_click = [this, pid](ui::Element&) { (void)layout_.activate(pid); rebuild_ = true; };
@@ -1339,7 +1341,7 @@ bool EditorApp::install_system_menus() {
 // A choice in a menu or the palette: the palette lists it first while its field is empty.
 void EditorApp::choose(std::string_view command, const Value& params) {
     const Value* shown = command == "window.show" ? params.find("panel") : nullptr;
-    const PanelInfo* info = shown != nullptr && shown->type() == core::json::Type::String ? panel_info(shown->as_string()) : nullptr;
+    const PanelInfo* info = shown != nullptr && shown->type() == core::json::Type::String ? panel_info(shown->as_string(), &session_) : nullptr;
     const auto* entry = find_editor_command(session_, command);
     const bool incomplete = entry && entry->extension && command_ask(session_, command, params);
     if (!incomplete && command != "edit.undo" && command != "edit.redo" && (info == nullptr || !info->overlay)) {
@@ -1654,7 +1656,8 @@ void EditorApp::sync_schema_panels() {
 }
 
 bool EditorApp::show_panel(std::string_view id) {
-    const PanelInfo* info = panel_info(id);
+    if (editor_code(session_).show_corner(session_, id, true)) return true;
+    const PanelInfo* info = panel_info(id, &session_);
     if (info == nullptr) return false;
     if (info->overlay) return show_palette({});
     if (!layout_.contains(id) && id == "preferences" && layout_.contains("viewport")) {
@@ -1761,7 +1764,7 @@ void EditorApp::sync_floating_windows() {
         FloatingGroup& f = layout_.floating()[i];
         place_floating_on_displays(f, screens);
         std::string title(core::kProductName);
-        if (f.root->leaf() && !f.root->tabs.empty()) if (const PanelInfo* info = panel_info(f.root->tabs[0])) title += " - " + std::string(info->title);
+        if (f.root->leaf() && !f.root->tabs.empty()) if (const PanelInfo* info = panel_info(f.root->tabs[0], &session_)) title += " - " + std::string(info->title);
         ui::HostWindow& hw = host_.open_window(title, static_cast<std::uint32_t>(f.width), static_cast<std::uint32_t>(f.height),
                                                true, core::saturate_cast<std::int32_t>(std::round(f.x)), core::saturate_cast<std::int32_t>(std::round(f.y)));
         hw.tag = f.window;
@@ -2269,6 +2272,17 @@ bool EditorApp::frame(float dt) {
     }
     // the one place a project changes, whatever opened or closed it
     if (session_.project_revision() != framed_project_) project_changed();
+    const auto& project_code = editor_code(session_);
+    if (std::exchange(windows_revision_, project_code.windows_revision) != project_code.windows_revision) {
+        for (const auto& id : project_panels_) {
+            if (const auto it = project_code.windows.find(id); it != project_code.windows.end() && !it->second.info.overlay) continue;
+            if (layout_.close(id)) session_.layout = layout_.to_json();
+            panels_.erase(id);
+        }
+        project_panels_.clear();
+        for (const auto& [id, window] : project_code.windows) if (!window.info.overlay) project_panels_.push_back(id);
+        rebuild_ = true;
+    }
     if (const scene::Project* const opening = session_.project_opening(); std::exchange(shown_opening_, opening) != opening) rebuild_ = true;
     if (system_menus_ && menu_preferences_ != user_preferences_revision(session_)) {
         menu_preferences_ = user_preferences_revision(session_);

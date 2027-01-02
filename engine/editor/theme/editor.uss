@@ -146,6 +146,13 @@
 .jage-drop-preview--bar > .jage-drop-preview__badge { display: none; }
 .jage-drop-preview--float { background-color: var(--drop-float); border-color: var(--play); }
 .jage-drop-preview__badge { background-color: var(--bg-2); color: var(--fg-strong); border-width: var(--border); border-color: var(--line-strong); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-4); font-size: var(--type-s); }
+.jage-project-stack { position: absolute; width: var(--w-cam-preview); max-width: 46%; max-height: 46%; }
+.jage-project-TopLeft { top: var(--space-4); left: var(--space-4); }
+.jage-project-TopRight { top: var(--space-4); right: var(--space-4); }
+.jage-project-BottomLeft { bottom: var(--space-4); left: var(--space-4); }
+.jage-project-BottomRight { bottom: var(--space-4); right: var(--space-4); }
+.jage-project-overlay { background-color: var(--bg-1); border-radius: var(--radius-md); border-color: var(--line-strong); border-width: var(--border); overflow: hidden; margin-top: var(--space-2); }
+.jage-project-content { padding: var(--space-4); }
 .jage-panel { flex-direction: column; padding: var(--space-2); overflow: hidden; min-width: var(--space-0); min-height: var(--space-0); }
 /* panel bars: the 28px strip a panel's search, filters and actions sit on, edge to edge under the tabs */
 .jage-panelbar { flex-direction: row; align-items: center; min-height: var(--bar-h); background-color: var(--bg-2); border-bottom-width: var(--border); border-color: var(--line); margin: var(--space-n2) var(--space-n2) var(--space-2) var(--space-n2); padding: var(--space-0) var(--space-2); flex-shrink: 0; }
