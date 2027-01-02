@@ -1343,6 +1343,12 @@ bool sun_series(const json::Value& run, const json::Array& hours) {
     if (!rig.open("sun-series")) return false;
     e::World world;
     const auto sky = sunset(world, !run.find("dry") || !run.find("dry")->as_bool());
+    if (run.find("ambient") || run.find("reflection")) {
+        const auto entity = world.create<rn::Environment>();
+        auto& env = *world.get<rn::Environment>(entity);
+        if (const auto* v = run.find("ambient")) env.ambient_intensity = v->as_bool() ? 1.0f : 0.0f;
+        if (const auto* v = run.find("reflection")) env.reflection_intensity = v->as_bool() ? 1.0f : 0.0f;
+    }
     rn::RenderSettings s = quality.settings;
     s.width = width;
     s.height = height;
@@ -1437,6 +1443,87 @@ JAGE_TEST(cloud_deck, the_sun_in_the_air_and_on_the_water_moves_with_the_disc) {
         std::printf("cloud shadow on %s: %zu stale frames in 44, worst error %.4f degrees\n", surfaces ? "air and sea" : "air", stale, 360 * std::asin(worst / 2) / kPi);
         JAGE_CHECK(stale == 0);
     }
+}
+
+JAGE_TEST(cloud_deck, a_moving_sun_lights_the_sea_between_complete_decks) {
+    Rig rig;
+    if (!rig.open("sea-deck-light")) return;
+    e::World world;
+    const auto sky = sunset(world, true);
+    auto s = settings(144, 256, Tier::High);
+    s.cloud_shadows = true;
+    s.fixed_frames = true;
+    s.sim_base_hz = 60;
+    std::vector<float> pixels;
+    std::uint32_t changes = 0, arrivals = 0, decks = 0;
+    double previous = 0, largest = 0, start = 0;
+    for (std::uint32_t i = 0; i < 80; ++i) {
+        s.sim_step = i + 1;
+        s.time_seconds = static_cast<double>(s.sim_step) / 60;
+        world.get<wk::Sky>(sky)->time_of_day = 15.0f + static_cast<float>(std::clamp(i, 8u, 48u) - 8u) * 0.05f;
+        if (!draw(rig, world, s, pixels)) { JAGE_CHECK(false); return; }
+        const auto count = wk::render_stats(*rig.rnd).sky_decks;
+        const double light = static_cast<double>(rig.rnd->ambient_probe()[7]);
+        if (i == 8) start = light;
+        if (i > 8) {
+            if (count != decks) ++arrivals;
+            if (std::abs(light - previous) > 1e-6) ++changes;
+            largest = std::max(largest, std::abs(light - previous));
+        }
+        decks = count;
+        previous = light;
+    }
+    std::printf("sea: %u decks, %u changes, largest %.6f over %.6f to %.6f\n", arrivals, changes, largest, start, previous);
+    JAGE_CHECK(arrivals >= 4 && changes >= 32 && largest < std::abs(start - previous) * 0.1);
+    JAGE_CHECK(!rig.rnd->environment_behind());
+}
+
+JAGE_TEST(cloud_deck, measure_the_shadow_pass_on_alternate_turns) {
+    std::string file;
+    if (!platform::get_env("JAGE_SUN_GPU", file) || file.empty()) return;
+    Rig rig;
+    if (!rig.open("sun-pass")) return;
+    e::World world;
+    const auto sky = sunset(world, false);
+    auto s = settings(270, 480, Tier::Medium);
+    s.fixed_frames = true;
+    s.sim_base_hz = 60;
+    s.cloud_shadows = true;
+    auto& dev = *rig.dev;
+    jage::rhi::TextureDesc td;
+    td.width = s.width;
+    td.height = s.height;
+    td.format = jage::rhi::Format::RGBA16Float;
+    td.usage = jage::rhi::TextureUsage::CopyDest | jage::rhi::TextureUsage::CopySource;
+    td.name = "sun-pass-target";
+    const auto target = dev.create_texture(td);
+    if (!target.valid()) { JAGE_CHECK(false); return; }
+    rg::Graph graph(dev);
+    graph.set_gpu_timing(rg::GpuTiming::On);
+    std::string csv = "tick,turn,shadow_ns,overlap_ns\n";
+    const std::uint32_t lag = std::max(1u, dev.frames_in_flight());
+    for (std::uint32_t i = 0; i < 660 + lag; ++i) {
+        s.sim_step = i + 1;
+        s.time_seconds = static_cast<double>(s.sim_step) / 60;
+        world.get<wk::Sky>(sky)->time_of_day = 17.48f + static_cast<float>(i / 2) * 0.00048f;
+        dev.begin_frame();
+        graph.begin();
+        const auto id = graph.import_texture(target, jage::rhi::ResourceState::Common, td.name);
+        rig.rnd->render(world, graph, id, s);
+        graph.export_resource(id, jage::rhi::ResourceState::Common);
+        if (!graph.compile()) { dev.end_frame(); JAGE_CHECK(false); break; }
+        graph.execute();
+        dev.end_frame();
+        const auto& data = graph.frame_data();
+        if (i < 60 + lag || data.timed_frame + lag != data.frame) continue;
+        for (const auto& p : data.timed) if (p.name == "weather-clouds-shadow-map" && p.gpu_ns > 0) {
+            csv += std::to_string(i - lag) + "," + std::to_string(1 - (i - lag) % 2) + "," + std::to_string(p.gpu_ns) + "," + std::to_string(p.beside_ns) + "\n";
+        }
+    }
+    dev.wait_idle();
+    graph.release();
+    dev.destroy(target);
+    JAGE_CHECK(platform::write_text(file, csv));
 }
 
 JAGE_TEST(cloud_deck, the_deck_over_the_sea_follows_the_frame_exposure) {

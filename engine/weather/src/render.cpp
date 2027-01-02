@@ -762,6 +762,7 @@ public:
     [[nodiscard]] std::uint64_t deck_key() const noexcept { return deck_key_; }  // what the deck the bake may read was drawn for, 0 without one
     [[nodiscard]] r::TextureHandle deck() const noexcept { return deck_[deck_front_]; }
     [[nodiscard]] float deck_ev100() const noexcept { return deck_ev_[deck_front_]; }
+    [[nodiscard]] std::uint32_t deck_fade() const noexcept { return deck_turn_ ? kDeckBands : 0u; }
     void drop_deck() {
         for (r::TextureHandle& t : deck_) {
             if (device_ != nullptr && t.valid()) device_->destroy(t);
@@ -1011,6 +1012,8 @@ private:
     std::uint32_t deck_front_ = 0, deck_band_ = 0;
     std::uint64_t deck_key_ = 0, deck_next_ = 0;
     float deck_ev_[2] = {15, 15};
+    float deck_sun_[2][3]{};
+    bool deck_turn_ = false;
     double deck_from_[3] = {0, 0, 0};
     std::unique_ptr<rg::Graph> deck_graph_;  // the deck's own, ahead of the frame's bake
     r::TextureHandle noise_, detail_, cells_;  // cells_: the closed deck's cells from the shape noise (manual 38, "The closed deck")
@@ -1709,9 +1712,9 @@ void CloudFeature::record_shadow(rn::FeatureFrame& f) {
 void CloudFeature::advance_deck(rn::Renderer& r) {
     const Shared& s = *shared_;
     const bool first = deck_key_ == 0;
+    if (s.deck_key == deck_key_) { deck_next_ = 0; return; }
     const std::uint32_t back = first ? deck_front_ : deck_front_ ^ 1u;
     if (deck_next_ != 0 && deck_ev_[back] != s.table_ev100) deck_next_ = 0;  // its bands would differ in their units
-    if (deck_next_ == 0 && s.deck_key == deck_key_) return;
     if (!ready(r) || !noise_ready(r.device())) return;
     r::Device& dev = r.device();
     r.submit_texture_uploads();  // the tables this frame made
@@ -1727,6 +1730,7 @@ void CloudFeature::advance_deck(rn::Renderer& r) {
         deck_next_ = s.deck_key;  // a deck in flight is finished before the newest key starts
         deck_band_ = 0;
         deck_ev_[back] = s.table_ev100;
+        std::copy(std::begin(s.sun_direction), std::end(s.sun_direction), deck_sun_[back]);
         std::copy(std::begin(s.deck_spot), std::end(s.deck_spot), deck_from_);
     }
     JAGE_PROFILE_ZONE("weather.render.sky_deck", "weather");
@@ -1759,6 +1763,9 @@ void CloudFeature::advance_deck(rn::Renderer& r) {
     deck_state_[back] = r::ResourceState::ShaderRead;
     deck_band_ += rows / kDeckRows;
     if (deck_band_ < kDeckBands) return;
+    // Compare the first bands too: the sun can stop before the last band arrives.
+    deck_turn_ = !first && (!std::equal(std::begin(deck_sun_[back]), std::end(deck_sun_[back]), deck_sun_[deck_front_]) ||
+                            !std::equal(std::begin(s.sun_direction), std::end(s.sun_direction), deck_sun_[back]));
     deck_front_ = back;
     deck_key_ = deck_next_;
     deck_next_ = 0;
@@ -4003,6 +4010,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     fx.mist->retire_maps(r.frame_index());
     fx.clouds->active = fx.shadows->active = fx.rain->active = fx.mist->active = mist_->on = false;
     r.set_sky_deck({});
+    o.sky_fade_frames = 0;
     o.ambient_scale = 1;
     if (sky_ptr == nullptr && !has_regions(world)) gpu_bake_ = false;
     const rn::ViewEffects& shown_effects = settings.effects;
@@ -4868,6 +4876,8 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         fx.clouds->advance_deck(r);
         if (fx.clouds->deck_key() != 0) {
             o.sky_key = fx.clouds->deck_key();
+            o.sky_fade_frames = fx.clouds->deck_fade();
+            unsettled_ = unsettled_ || o.sky_key != sh.deck_key;
             sh.deck_shown = true;
             r.set_sky_deck({fx.clouds->deck(), f.display / display_scale(fx.clouds->deck_ev100())});
         }

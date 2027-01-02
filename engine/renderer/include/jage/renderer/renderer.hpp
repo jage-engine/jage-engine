@@ -5262,6 +5262,7 @@ private:
         PostProgram* program = nullptr;
         float from[7][4] = {}, to[7][4] = {};              // the probes it runs between
         std::uint32_t left = 0;                            // its frames left, the switch among them
+        std::uint32_t frames = 0;                          // the interval of the sky the bake took
         bool flight_presented = false, shown_presented = false;  // the bake in flight and the shown one are a presented sky's
         std::uint32_t flight_cuts = 0, shown_cuts = 0;     // FrameOverride::sky_cuts of the two
         bool stand = false;                                // stand_environment() for the next frame

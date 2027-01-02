@@ -1050,8 +1050,11 @@ void Renderer::bake_environment(const RenderSettings& settings) {
     stats_.environment_bake_started = stats_.environment_baked && env_baked_start_;
     stats_.environment_bake_left = env_stage_ == 1 ? static_cast<std::uint32_t>(env_parts_.size()) - env_part_ : 0;
     stats_.environment_switched = env_switched_at_ == frame_;
-    const bool spread = (settings.environment_amortised || beside) && env_valid_ && !env_fade_.whole;
     const bool whole = !settings.environment_amortised;
+    const bool follows = env_presented_ && env_fade_.shown_presented && frame_override_.sky_cuts == env_fade_.shown_cuts;
+    const bool turning = follows && ((env_stage_ != 0 && env_fade_.frames != 0 && env_flight_whole_) ||
+                                    (env_dirty_ && frame_override_.sky_fade_frames > 1 && env_sky_hash_ != env_flight_sky_hash_));
+    const bool spread = (settings.environment_amortised || beside || turning) && env_valid_ && !env_fade_.whole;
     // a spread bake, and a presented sky's (its terms follow each view's camera), belong to the owner: other views read what is at the front
     const bool presented = env_presented_;
     if (!env_owner_ && (spread || (presented && env_valid_))) return;
@@ -1123,6 +1126,7 @@ void Renderer::bake_environment(const RenderSettings& settings) {
         list_environment_bake();
         env_part_ = 0;
         env_flight_whole_ = whole;
+        env_fade_.frames = whole ? (turning ? frame_override_.sky_fade_frames : 0u) : kEnvironmentFadeFrames;
         env_stage_ = 1;
         env_stage_frame_ = env_frame_ - 1;
     }
@@ -1172,12 +1176,12 @@ void Renderer::switch_environment() {
         } else {
             (void)read_ambient_probe(true);
         }
-        // a sky that follows from the shown one fades in; an authored environment, a jump, a sky a cover waits for and a whole bake stand at once
+        // A cover or a cut needs the new sky at once.
         const bool follows = env_fade_.flight_cuts == env_fade_.shown_cuts && env_fade_.flight_cuts == frame_override_.sky_cuts;
-        if (env_fade_.flight_presented && env_fade_.shown_presented && follows && !env_fade_.stand && !env_flight_whole_) {
+        if (env_fade_.flight_presented && env_fade_.shown_presented && follows && !env_fade_.stand && env_fade_.frames > 1) {
             std::memcpy(env_fade_.to, ambient_sh_, sizeof env_fade_.to);
             std::memcpy(ambient_sh_, env_fade_.from, sizeof ambient_sh_);
-            env_fade_.left = kEnvironmentFadeFrames;
+            env_fade_.left = env_fade_.frames;
             env_stage_ = 3;
             return;
         }
@@ -1199,7 +1203,7 @@ void Renderer::fade_environment() {
     env_stage_frame_ = env_frame_;
     const float step = 1.0f / static_cast<float>(env_fade_.left);
     --env_fade_.left;
-    const float t = 1.0f - static_cast<float>(env_fade_.left) / static_cast<float>(kEnvironmentFadeFrames);
+    const float t = 1.0f - static_cast<float>(env_fade_.left) / static_cast<float>(env_fade_.frames);
     for (std::size_t i = 0; i < 7; ++i) for (std::size_t c = 0; c < 4; ++c) ambient_sh_[i][c] = env_fade_.from[i][c] + (env_fade_.to[i][c] - env_fade_.from[i][c]) * t;
     const std::uint32_t front = env_front_, back = front ^ 1u;
     rg::Graph& graph = next_camera_graph();
@@ -1343,7 +1347,7 @@ void Renderer::meet_first_environment(const RenderSettings& settings) {
 
 void Renderer::note_environment(const RenderSettings& settings) {
     if (capturing_) return;
-    const bool comes = settings.environment_beside && (env_sky_waits_ || ambient_read_.buffer.valid() || (env_flight_whole_ && env_stage_ == 2));
+    const bool comes = settings.environment_beside && (env_sky_waits_ || ambient_read_.buffer.valid() || (env_flight_whole_ && (env_stage_ == 2 || env_stage_ == 3)));
     env_unlit_ = env_unlit_ || (comes && env_shown_change_ == 0);
     env_comes_.store(!comes ? EnvironmentComes::None : env_shown_change_ == 0 ? EnvironmentComes::First : EnvironmentComes::Change, std::memory_order_release);
 }
