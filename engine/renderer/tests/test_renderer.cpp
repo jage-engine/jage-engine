@@ -13,6 +13,7 @@
 #include <limits>
 #include <initializer_list>
 #include <map>
+#include <span>
 #include <string_view>
 #include <mutex>
 #include <unordered_map>
@@ -383,6 +384,36 @@ JAGE_TEST(extract, presented_visibility_invalidates_cached_rows_and_composes_wit
     JAGE_CHECK(extract().instances == 1 && instances.front().entity == actor && lights.size() == 1 && camera.valid);
     extractor.set_held_entities(nullptr, 2);
     JAGE_CHECK(extract().instances == 2 && jage::ecs::world_hash(world) == hash);
+}
+
+// The slots after a hidden one, or after one without a material, count back to the row of slot 0 as it stands; without that row each stands alone.
+JAGE_TEST(extract, the_slots_beside_a_hidden_one_find_the_row_of_the_first) {
+    rn::link_renderer_components();
+    jage::scene::link_builtin_components();
+    jage::ecs::World world;
+    const auto bench = world.create<jage::scene::Transform, rn::MeshRenderer>();
+    auto& mesh = *world.get<rn::MeshRenderer>(bench);
+    mesh.mesh.id = 1;
+    mesh.material.id = 11;
+    for (const std::uint64_t material : {std::uint64_t{11}, std::uint64_t{12}, std::uint64_t{0}, std::uint64_t{14}, std::uint64_t{15}}) mesh.materials.push_back({material});
+    world.advance_tick();
+    const auto rows = [&](std::span<const rn::HeldPart> hidden) {
+        rn::Extractor extractor;
+        extractor.set_held_parts(hidden);
+        std::vector<rn::ExtractedInstance> instances;
+        std::vector<rn::ExtractedLight> lights;
+        rn::ExtractedCamera camera;
+        (void)extractor.extract(world, instances, lights, camera);
+        std::vector<std::array<std::uint32_t, 2>> out;
+        for (const auto& x : instances) out.push_back({x.part, x.part_offset});
+        return out;
+    };
+    using Rows = std::vector<std::array<std::uint32_t, 2>>;
+    const rn::HeldPart second{bench.id(), 1};
+    const rn::HeldPart first{bench.id(), 0};
+    JAGE_CHECK(rows({}) == Rows({{0, 0}, {1, 1}, {3, 2}, {4, 3}}));
+    JAGE_CHECK(rows({&second, 1}) == Rows({{0, 0}, {3, 1}, {4, 2}}));
+    JAGE_CHECK(rows({&first, 1}) == Rows({{1, 0}, {3, 0}, {4, 0}}));
 }
 
 JAGE_TEST(extract, change_versions_skip_unchanged_chunks_and_hierarchies_compose) {
