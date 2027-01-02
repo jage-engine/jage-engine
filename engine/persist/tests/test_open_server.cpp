@@ -71,8 +71,9 @@ struct Log {
 
 struct OpenRig {
     std::unique_ptr<replication::Session> server;
-    OpenRig() {
+    explicit OpenRig(std::uint32_t places = replication::SessionOptions{}.max_clients) {
         replication::SessionOptions so;
+        so.max_clients = places;
         so.role = replication::NetRole::Server;
         so.name = "coop";
         server = std::make_unique<replication::Session>(so);
@@ -86,7 +87,7 @@ struct OpenRig {
         check(core::json::parse(text, v, pe), "the settings parse");
         return attach_hosted(*server, v, error);
     }
-    void join(replication::Session& client, replication::NetTicket ticket) {
+    void join(replication::Session& client, replication::NetTicket ticket, std::uint32_t timeout_seconds = net::kSilenceSeconds) {
         install_harbour(client);
         std::array<std::uint8_t, net::kConnectTokenBytes> token{};
         const net::Address at = server->listen_address();
@@ -95,6 +96,7 @@ struct OpenRig {
         req.now_unix = static_cast<std::uint64_t>(platform::wall_ns() / 1'000'000'000);
         req.servers = std::span<const net::Address>(&at, 1);
         req.key_id = replication::kLocalKeyId;
+        req.timeout_seconds = timeout_seconds;
         replication::write_ticket(ticket, req.user_data);
         std::string error;
         check(net::issue_connect_token(replication::local_token_key(), req, token) && client.connect_udp(token, error), "the client connects: " + error);
@@ -257,6 +259,28 @@ JAGE_TEST(hosted, a_body_of_the_open_server_lingers_is_taken_back_and_leaves) {
     second.disconnect();
     check(r.run({&second}, [&] { return !w.alive(body); }) && hosted->bodies().empty(), "a body told to leave at once does");
     check(log.count("carry ZoneRecord") == 1, "the warning comes once");
+}
+
+// A player whose client fell silent comes back to a full server: the older connection is closed with its reason, and the new one has the body.
+JAGE_TEST(hosted, a_player_comes_back_to_a_full_open_server) {
+    OpenRig r(1);
+    install_harbour(*r.server);
+    std::string error;
+    check(r.host(R"({"name": "coop", "linger": 600, "spawn": [0, 2, 0]})", error), "the open server attaches: " + error);
+    if (HostedServer::of(r.world()) == nullptr) return;
+    ecs::World& w = r.world();
+    replication::Session lost(client_options()), other(client_options()), back(client_options());
+    r.join(lost, {3, 9, 0}, 600);
+    check(r.run({&lost}, [&] { return w.has<PersistentActor>(r.ship(lost)); }), "character 9 has the only place");
+    const ecs::Entity body = r.ship(lost);
+    // from here on its client is silent
+    r.join(other, {4, 10, 0});
+    check(r.run({&other}, [&] { return other.client()->transport().state() == net::ClientState::Disconnected; }) && other.client()->transport().last_reason() == net::DisconnectReason::Denied, "another player finds the server full");
+    r.join(back, {3, 9, 0});
+    check(r.run({&back}, [&] { return w.alive(body) && r.ship(back) == body && w.has<PersistentActor>(body) && !w.has<ZoneLinger>(body); }), "the player has the same body again");
+    const auto link = [&] { return lost.world().get_read<replication::NetConnection>(lost.client()->connection()); };
+    check(r.run({&lost, &back}, [&] { return link() != nullptr && link()->state == replication::NetLinkState::Disconnected && r.server->server()->transport().client_count() == 1; }), "and the older connection is closed");
+    check(link() != nullptr && link()->game_code == static_cast<std::uint16_t>(ZoneRefusalCode::LoggedInElsewhere), "its client reads that the player logged in again");
 }
 
 JAGE_TEST(hosted, a_player_the_policy_kicks_leaves_no_waiting_body) {

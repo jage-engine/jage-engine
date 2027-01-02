@@ -149,8 +149,10 @@ JAGE_TEST(handshake, an_arrival_is_reserved_only_for_its_account_and_character) 
     check(stranger.last_reason() == DisconnectReason::Denied, "another account cannot take the reservation");
     join(guest, 44, {12, 45, 0});
     check(guest.state() == ClientState::Connected && w.server->client_count() == 2 && w.server->login_limit() == 1, "the named arrival enters once");
+    guest.disconnect();
+    for (int i = 0; i < 200 && w.server->client_count() != 1; ++i) w.step(kMs, resident, guest);
     join(another, 46, {12, 45, 0});
-    check(another.last_reason() == DisconnectReason::Denied, "a second ticket cannot reuse the reservation");
+    check(w.server->client_count() == 1 && another.last_reason() == DisconnectReason::Denied, "a second ticket cannot reuse the reservation");
 }
 
 // A client whose host stalls (a scene loading) still connects: the handshake's deadline counts only the updates it got.

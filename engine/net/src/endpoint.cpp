@@ -154,6 +154,7 @@ struct Server::Impl {
         bool used = false;
         Where where;
         std::uint64_t client_id = 0;
+        std::uint64_t account = 0, character = 0;  // as its token names them
         std::uint32_t connection_id = 0;
         Key c2s{}, s2c{};
         Key token_c2s{};               // the handshake key: a repeated response still decrypts under it
@@ -445,8 +446,14 @@ struct Server::Impl {
     bool has_place(std::span<const std::uint8_t> user) const {
         if (connected + arrivals.size() < config.max_clients) return true;
         const TokenClaims c = read_claims(user);
+        if (connected >= UINT16_MAX || c.account == 0 || c.character == 0) return false;
         const auto it = arrivals.find(c.character);
-        return it != arrivals.end() && it->second.account == c.account && it->second.expires > now && connected < UINT16_MAX;
+        return (it != arrivals.end() && it->second.account == c.account && it->second.expires > now) || comes_back(c);
+    }
+
+    // A player whose one connection still counts takes their own place. The owner ends the older one; until then no third gets in.
+    bool comes_back(const TokenClaims& c) const {
+        return std::count_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.used && s.account == c.account && s.character == c.character; }) == 1;
     }
 
     void handle_response(Pending& p, std::span<const std::uint8_t> plain_bytes) {
@@ -470,6 +477,8 @@ struct Server::Impl {
         s.used = true;
         s.where = p.where;
         s.client_id = p.client_id;
+        s.account = claims.account;
+        s.character = claims.character;
         s.nonce = p.nonce;
         do s.connection_id = static_cast<std::uint32_t>(random_u64());
         while (s.connection_id == 0 || by_connection.contains(s.connection_id) || closed.contains(s.connection_id));

@@ -297,7 +297,7 @@ Set `ServerSettings.PublicAddresses` to the numeric endpoints that may appear in
 
 Use `ServerSettings.BandwidthKbps` or `--bandwidth-kbps <n>` to bound the combined snapshot and event traffic per client in decimal kilobits per second. Zero leaves it unbounded. Size the budget for the send rate and payload as in chapter 25.
 
-Set `ServerSettings.MaxClients` or pass `--max-clients <n>` after the game separator to reserve transport slots before listening. Zero selects 64. Values from 1 to 65535 include pending admissions and connections closing during a take-over. `Sessions.Host` refuses invalid values with an Error.
+Set `ServerSettings.MaxClients` or pass `--max-clients <n>` after the game separator to reserve transport slots before listening. Zero selects 64. Values from 1 to 65535 include pending admissions. A player who logs in again while their older connection still counts gets in above the limit, and the server ends the older one (chapter 25, "Connect tokens"). `Sessions.Host` refuses invalid values with an Error.
 
 `ServerSettings` (`Name`, `Port`, by default `Sessions.DefaultPort`, 7800) are how a server world is hosted. `Sessions.Host(world, settings)` hosts a server world and listens on UDP at the port (0 picks one); `ServerSettings.Next` is taken by the next server world `NetWorlds` creates, which is hosted with it, so a game sets the settings and then creates its worlds as usual. `ServerSettings.FromArguments()` reads a dedicated server's command line, the game's words after the player's `--` alone (section "The session bootstrap"): `--server <name> [--port <n>]` and the settings of chapter 33.
 

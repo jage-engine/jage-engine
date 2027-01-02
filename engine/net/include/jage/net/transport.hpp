@@ -125,7 +125,7 @@ struct ServerConfig {
     std::vector<TokenKey> token_keys;                       // key id and key; several during a rotation
     std::vector<Address> public_addresses;                  // the identities a token must name; empty: the links' own addresses
     bool check_server_address = true;                       // false for a host whose token key is its own (LAN, loopback)
-    std::uint32_t max_clients = 64;
+    std::uint32_t max_clients = 64;                         // a player who comes back gets in above it; the owner has to end their older connection (manual 25, "Connect tokens")
     std::uint32_t away_seconds = kServerAwaySeconds;        // how long an admitted client that says it is away keeps its place, at most kAwaySeconds
     std::uint32_t connects_per_second = 4;                  // per source address, burst 8
     std::uint32_t max_pending = 1024;                       // handshakes in progress
