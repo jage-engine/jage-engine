@@ -1891,11 +1891,12 @@ struct ClientReplication::Impl final : EntityMap {
         NetTick skipped_state{};
         for (auto& [id, g] : ghosts) {
             if (!g.predicted || g.count == 0 || !world.alive(g.entity)) continue;
-            NetTick t = g.newest().tick;
             // an arrived body stands as it came until its first command: every state before that is the one that tick starts from
-            if (g.starts.valid() && g.starts.newer_than(t)) t = NetTick{g.starts.value - 1};
-            else g.starts = NetTick{};
-            if (g.checked.valid() && !t.newer_than(g.checked)) continue;
+            const NetTick state = g.newest().tick, before = g.checked;
+            const bool stands = g.starts.valid() && g.starts.newer_than(state);
+            const NetTick t = stands ? NetTick{g.starts.value - 1} : state;
+            if (!stands) g.starts = NetTick{};
+            if (before.valid() && !state.newer_than(before)) continue;
             apply_server_fields(g, g.newest());
             if (!current.newer_than(t)) {
                 skipped = true;
@@ -1903,7 +1904,7 @@ struct ClientReplication::Impl final : EntityMap {
                 continue;
             }
             checked = true;
-            g.checked = t;
+            g.checked = state;
             ++stats.predictions_checked;
             if (static_cast<std::uint32_t>(current.since(t)) > window) {
                 scratch.clear();
@@ -1911,8 +1912,10 @@ struct ClientReplication::Impl final : EntityMap {
                 if (needs_correction(g, scratch.data(), world.enabled(g.entity), true)) late.push_back(id);
                 continue;
             }
-            const auto mine = history.find_bytes(t.value, g.entity);
-            if (!needs_correction(g, mine.empty() ? nullptr : mine.data(), recorded_enabled(mine), false)) continue;
+            // what the last state left is what stands there; no record of this client's says it
+            const Received* stood = stands && before.valid() ? g.at(before) : nullptr;
+            const auto mine = stood != nullptr ? std::span<const std::uint8_t>(stood->image) : history.find_bytes(t.value, g.entity);
+            if (!needs_correction(g, mine.empty() ? nullptr : mine.data(), stood != nullptr ? stood->enabled : recorded_enabled(mine), false)) continue;
             if (!from.valid() || from.newer_than(t)) from = t;
         }
         recheck = skipped;

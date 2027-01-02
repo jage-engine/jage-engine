@@ -739,6 +739,33 @@ JAGE_TEST(border, a_switch_without_a_tick_stands_and_starts_with_the_first_comma
     check(apart(Rig::at(r.second).position, r.simulated().position) < 0.001, "both sides have it at one place");
 }
 
+// What the next zone changes on a resting body before the tick of its first command: the player sees it, though nothing follows it. On a
+// short way the zone knows the change as received before that tick and sends it no more.
+JAGE_TEST(border, a_change_right_after_the_arrival_reaches_the_player) {
+    for (const double rtt : {2.0, 20.0, 40.0, 80.0})
+        for (const int frames : {0, 1, 2, 3, 5, 45}) {
+            Rig r(rtt, 0, 30);
+            r.run(2);
+            r.course.x = 0;
+            r.run(1);
+            r.reach(0, -1);
+            r.wait(0, 30);
+            r.take(0, r.second);
+            r.arrive();
+            for (int i = 0; i < frames; ++i) r.frame();
+            const std::uint64_t corrections = r.stats().corrections;
+            const ecs::Entity there = Rig::only(r.second.server().world(), ecs::type_id<SeaHelm>());
+            check(there.valid(), "the next zone has the body");
+            if (!there.valid()) continue;
+            r.second.server().world().get<SeaShip>(there)->shots += 5;
+            r.run(2);
+            const SeaShip* seen = r.body().valid() ? r.client->world().get_read<SeaShip>(r.body()) : nullptr;
+            const std::string when = std::to_string(static_cast<int>(rtt)) + " ms, changed " + std::to_string(frames) + " frames after the arrival: ";
+            check(seen != nullptr && seen->shots == 5 && Rig::shots(r.second) == 5, when + "the player sees " + std::to_string(seen != nullptr ? seen->shots : 0) + " of 5");
+            check(r.stats().corrections == corrections + 1, when + std::to_string(r.stats().corrections - corrections) + " corrections, not one");
+        }
+}
+
 // The next border comes while the count still runs down from the first gap.
 JAGE_TEST(border, a_second_border_soon_after_the_first) {
     Rig r(80, 0, 30);
