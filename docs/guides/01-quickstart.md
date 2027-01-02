@@ -58,10 +58,10 @@ The editor opens with its start view: **New project** on the left, **Open projec
 
 ## Step 3: Create the project
 
-1. Click the **3D game** card. Its text reads "Walk around with a third-person character."
+1. Click the **3D game** card. Its text reads "Walk around with a third-person character." You can also use the arrow keys to choose a card before you click in a field.
 2. Type a name, for example `Glimmer`. It names the project's folder and later your app. Your game's code gets a name made of its letters and digits.
 3. Look at the folder below the name. The default is `JAGE Projects` in your home folder. Click **Choose...** to pick another one. The line below shows the project folder that results. On Linux your desktop's own window asks for the folder. Where the desktop has none, JAGE shows a list: click a folder, press `Enter` to go into it, then click **Choose**.
-4. Click **Create project**.
+4. Click **Create project** or press `Enter`. To use the suggested name and folder, you can press `Enter` as soon as the start view opens.
 
 ![The start view with the cards 3D game, 2D platformer, Online co-op game and Empty project, the fields Name and Folder, and the button Create project](pictures/01/new-project.png)
 

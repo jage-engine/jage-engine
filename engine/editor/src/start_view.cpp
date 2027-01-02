@@ -22,7 +22,9 @@
 #include "jage/editor/templates.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/scene/project.hpp"
+#include "jage/ui/document.hpp"
 
 namespace jage::editor {
 namespace {
@@ -190,6 +192,30 @@ void StartView::build(Session& s, ui::Element& root) {
     columns.set_enabled(false);
     for (const char* name : {"start-create", "start-choose", "start-open"})
         if (ui::Element* button = page.find(name)) button->set_enabled(false);
+}
+
+bool StartView::key(ui::Document& doc, const platform::Event& event) {
+    using platform::Key;
+    if (doc.focused() || making_ || event.repeat || event.mods.control || event.mods.super || event.mods.alt || event.mods.shift) return false;
+    ui::Element* cards = doc.root().find("start-templates");
+    if (!cards) return false;
+    const Key key = event.key;
+    if (key == Key::Enter || key == Key::KpEnter) {
+        request_ = Request::Create;
+        return true;
+    }
+    const bool next = key == Key::Right || key == Key::Down;
+    if (!next && key != Key::Left && key != Key::Up) return false;
+    // Two key presses can arrive before the next frame marks the new card.
+    const std::string selected = "start-template-" + template_;
+    const std::size_t count = cards->child_count();
+    for (std::size_t i = 0; i < count; ++i) {
+        if (cards->child(i)->name() != selected) continue;
+        ui::Element& card = *cards->child((next ? i + 1 : i + count - 1) % count);
+        card.on_click(card);
+        return true;
+    }
+    return false;
 }
 
 void StartView::run_request(Session& s, std::uint64_t parent_window) {

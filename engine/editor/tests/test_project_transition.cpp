@@ -340,6 +340,69 @@ JAGE_TEST(project_transition, the_start_view_and_about_in_the_help_menu_show_the
     JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
 }
 
+JAGE_TEST(start_view, enter_creates_the_chosen_project_without_a_focused_control) {
+    const jage::test::TempDir dir("start-keys");
+    std::string before, error;
+    const bool had = p::get_env("JAGE_EDITOR_STATE", before);
+    JAGE_CHECK(p::set_env("JAGE_EDITOR_STATE", p::join(dir.path(), "editor-state.json")));
+    ed::UserState state;
+    state.set_projects_folder(dir.path());
+    JAGE_CHECK(state.save(error));
+    for (const bool first : {true, false}) {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.persons_run = s.start_view = true;
+        ed::EditorApp app(s, true);
+        if (!app.init(error) || !app.frame(0.016f)) { JAGE_CHECK(false); break; }
+        auto& doc = *app.main_window().doc;
+        const auto press = [&](p::Key key, int times = 1) {
+            p::Event event;
+            event.type = p::EventType::KeyDown;
+            event.key = key;
+            for (int i = 0; i < times; ++i) app.handle_event(event);
+            JAGE_CHECK(app.frame(0.016f));
+        };
+        bool opened = false;
+        if (!first) {
+            auto* open = shown(app, "start-open");
+            if (!open) { JAGE_CHECK(false); break; }
+            open->on_click = [&](jage::ui::Element&) { opened = true; };
+            doc.focus(open);
+            press(p::Key::Enter);
+            JAGE_CHECK(opened && !s.has_project());
+            doc.focus(nullptr);
+            const auto selected = [&](std::string_view card) {
+                const auto* el = shown(app, card);
+                return el && el->has_class("jage-start__card--on");
+            };
+            press(p::Key::Right);
+            JAGE_CHECK(selected("start-template-2d"));
+            press(p::Key::Up);
+            JAGE_CHECK(selected("start-template-game"));
+            press(p::Key::Down, 2);
+            JAGE_CHECK(selected("start-template-coop"));
+            press(p::Key::Up, 2);
+            press(p::Key::Left);
+            JAGE_CHECK(selected("start-template-empty"));
+        }
+        const auto* folder = shown(app, "start-folder");
+        if (!folder || folder->text() != dir.path()) { JAGE_CHECK(false); break; }
+        const std::string project = p::join(dir.path(), shown(app, "start-name")->text());
+        JAGE_CHECK(doc.focused() == nullptr);
+        press(first ? p::Key::Enter : p::Key::KpEnter);
+        JAGE_CHECK(app.frame(0.016f) && s.has_project() && s.template_id == (first ? "game" : "empty"));
+        JAGE_CHECK(p::exists(p::join(project, "project.json")));
+        std::string still;
+        if (first && p::get_env("JAGE_START_VIEW_STILL", still)) {
+            jage::assets::Image img;
+            img.width = app.main_window().width;
+            img.height = app.main_window().height;
+            JAGE_CHECK(app.screenshot(img.pixels, error) && p::write_file(still, jage::assets::encode_png(img)));
+        }
+    }
+    JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
+}
+
 JAGE_TEST(project_transition, the_start_view_makes_opens_and_lists_projects_while_none_is_open) {
     const jage::test::TempDir dir("start-view", false);
     const std::string place = p::join(dir.path(), "Meine Spiele \xc3\xbc");

@@ -2251,6 +2251,7 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             return true;
         case platform::EventType::KeyUp: w->dirty = true; if (platform::shortcut_key(e) == platform::Key::V) scene_view(session_).vertex_snap = false; (void)fly_key(scene_view(session_).fly, e.key, e.mods.shift, false); return true;
         case platform::EventType::KeyDown:
+            if (starts_empty() && w->doc != nullptr && start_.key(*w->doc, e)) { w->dirty = true; return true; }
             // while a hand holds something, what takes Escape back from it comes before the picker
             if (e.key == platform::Key::Escape && w->doc != nullptr && drag_tab_.empty() && !scene_view(session_).drag_held && w->doc->captured() == nullptr && escape_closes_picker(*w->doc, e.repeat)) { w->dirty = true; return true; }
             if (e.key == platform::Key::Escape && !drag_tab_.empty()) { clear_tab_drag_preview(); w->dirty = true; return true; }

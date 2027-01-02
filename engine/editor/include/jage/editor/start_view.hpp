@@ -8,7 +8,8 @@
 
 #include "jage/editor/tour.hpp"
 
-namespace jage::ui { class Element; }
+namespace jage::platform { struct Event; }
+namespace jage::ui { class Document; class Element; }
 
 namespace jage::editor {
 
@@ -26,6 +27,7 @@ void remember_project(Session& s);
 class StartView {
 public:
     void build(Session& s, ui::Element& root);
+    [[nodiscard]] bool key(ui::Document& doc, const platform::Event& event);
     // Dialogs open and projects start between two frames, never inside the click that asks.
     void run_request(Session& s, std::uint64_t parent_window);
     [[nodiscard]] bool wants_rebuild() noexcept;

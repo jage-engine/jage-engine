@@ -1265,6 +1265,8 @@ A person's editor without a project shows one page in place of the toolbar, the 
 - **Open project**: the system's folder dialog.
 - **Recent projects**: the last twelve a person's run opened, newest first, without those whose folder is gone. They lie in the user's `editor-state.json` (`recent`, `projects_folder`), never in a project.
 
+Press **Enter** to create the selected project with the name and folder shown, even on first opening the editor. When no control has focus, Right or Down selects the next template, Left or Up the previous one. The arrows wrap at both ends. In a field the arrows move the caret. On a focused button Enter presses that button. Test `editor.start_view` covers both Enter keys, the cards and button focus.
+
 The line below the columns is the engine's name and version in small type (`start-version`, from `core::version_name()`).
 
 Every action is a command: `project.new`, `project.open`, `project.recent` (the list and the folder new projects are made in), `project.close`. A refusal of one stands in the view. `project.new` without a name makes the code's name from the folder's, and gives the folder's name without spaces at its ends to `player.product_name` where the two differ, so the title is in the file before the project opens.
