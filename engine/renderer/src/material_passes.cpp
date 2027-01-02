@@ -314,7 +314,8 @@ std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file,
     const bool uv23_graph = &info == &kGraphUv23Program;
     const bool relief = has_relief_form(info) && (variant & kLitTerrainRelief) != 0, flat_relief = relief && (variant & kLitTerrainReliefFlat) != 0;
     auto with_domain = [&](std::vector<std::string> defs, bool add_packed = false, bool add_half = false) {
-        if (&info == &kPrograms[0] && (!specialised || (variant & kLitAlphaClip) != 0)) defs.emplace_back("JAGE_LIT_CUTOUT=1");
+        // the stages that name the samples they cover
+        if ((&info == &kPrograms[0] && (!specialised || (variant & (kLitAlphaClip | kLitLodFade)) != 0)) || (&info == &kPrograms[Renderer::kGroundSplatProgram] && (variant & kLitLodFade) != 0)) defs.emplace_back("JAGE_LIT_CUTOUT=1");
         if (relief) defs.emplace_back("JAGE_TERRAIN_RELIEF=1");
         if (flat_relief) defs.emplace_back("JAGE_RELIEF_FLAT=1");
         if (terrain_domain) defs.insert(defs.begin(), "JAGE_TERRAIN_DOMAIN=1");
@@ -367,6 +368,7 @@ std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file,
         if (has_straight_edges(variant)) defs.emplace_back("JAGE_STRAIGHT_EDGES=1");
         if (has_sun_read(variant)) defs.emplace_back("JAGE_SUN_READ=1");
         if (has_groups_form(info) && (variant & kLitTerrainGroups) == 0) defs.emplace_back("JAGE_TERRAIN_ONE_GROUP=1");
+        if ((&info == &kPrograms[Renderer::kHlodProgram] || &info == &kPrograms[Renderer::kImpostorProgram]) && (variant & kLitLodFade) != 0) defs.emplace_back("JAGE_FADE_SAMPLES=1");
         return formed_defines(std::move(defs), form);
     };
     const std::string fs = specialised ? specialised_entry(info.specialised_fs, variant) : fixed_forward_entry(info, variant);

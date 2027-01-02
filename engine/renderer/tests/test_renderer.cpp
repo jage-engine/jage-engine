@@ -9764,6 +9764,385 @@ JAGE_TEST(lodfade, a_swaying_camera_on_a_switch_distance_flips_no_level) {
 }
 
 namespace {
+// A group of two levels alone before the sky: its camera, its sun and the levels' two meshes.
+struct FadeBench {
+    static constexpr int kSide = 192;
+    static constexpr float kAway = 5, kSize = 2;
+    std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("renderer-tests", true);
+    std::unique_ptr<rn::Renderer> r;
+    jage::ecs::World world;
+    rn::RenderSettings settings;
+    jage::ecs::Entity camera, group, parts[2];
+    std::string error;
+
+    bool ready() {
+        if (!jage::test::require_graphics_device(dev, "renderer")) return false;
+        if (!jage::jobs::started()) jage::jobs::start();
+        r = std::make_unique<rn::Renderer>(*dev);
+        const bool inited = init_renderer(*r, error);
+        JAGE_CHECK(inited);
+        if (!inited) return false;
+        const auto transform = jage::ecs::type_id<jage::scene::Transform>();
+        const jage::ecs::TypeId ct[] = {transform, jage::ecs::type_id<rn::Camera>()}, lt[] = {transform, jage::ecs::type_id<rn::Light>()}, gt[] = {transform, jage::ecs::type_id<rn::LodGroup>()};
+        camera = world.create(ct);
+        world.get<jage::scene::Transform>(camera)->position = {0, 0, kAway};
+        world.get<rn::Camera>(camera)->fov = 60;
+        const jage::ecs::Entity sun = world.create(lt);
+        world.get<jage::scene::Transform>(sun)->rotation = rn::quat_from_euler_degrees(-50, 30, 0);
+        rn::Light& light = *world.get<rn::Light>(sun);
+        light.kind = rn::LightKind::Directional;
+        rn::set_reference_intensity(light, 2);
+        group = world.create(gt);
+        settings.width = settings.height = kSide;
+        settings.shadow_atlas = 1024;
+        settings.scene_clipmap = rn::SceneClipmapTier::Off;
+        return true;
+    }
+    jage::ecs::Entity part(std::uint32_t mesh, std::uint32_t material, std::uint64_t id) {
+        const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>()};
+        const jage::ecs::Entity e = world.create(types);
+        rn::MeshRenderer* mr = world.get<rn::MeshRenderer>(e);
+        mr->mesh.id = id; mr->material.id = id + 1; mr->layers = 1;
+        r->bind_mesh(id, mesh);
+        r->bind_material(id + 1, material);
+        return e;
+    }
+    void levels(std::uint32_t mesh0, std::uint32_t mesh1, std::uint32_t material0, std::uint32_t material1) {
+        const std::uint32_t meshes[] = {mesh0, mesh1}, materials[] = {material0, material1};
+        for (std::uint32_t k = 0; k < 2; ++k) {
+            parts[k] = part(meshes[k], materials[k], 9100 + k * 2);
+            JAGE_CHECK(world.add(parts[k], jage::ecs::type_id<rn::LodMember>()));
+            *world.get<rn::LodMember>(parts[k]) = rn::LodMember{jage::schema::EntityRef{group.id()}, k};
+        }
+    }
+    std::uint32_t cards(const char* key, std::span<const std::array<float, 6>> at, bool ground = false) {  // place, turn, tilt, half a side
+        std::vector<rn::GpuVertex> v;
+        std::vector<std::uint32_t> i;
+        for (const auto& c : at) {
+            const float ct = std::cos(c[3]), st = std::sin(c[3]), cp = std::cos(c[4]), sp = std::sin(c[4]);
+            const sc::Vec3 x{ct, 0, -st}, y{st * sp, cp, ct * sp}, n{st * cp, -sp, ct * cp};
+            const auto first = static_cast<std::uint32_t>(v.size());
+            for (int k = 0; k < 4; ++k) {
+                const float a = (k & 1) != 0 ? c[5] : -c[5], b = (k & 2) != 0 ? c[5] : -c[5];
+                rn::GpuVertex g{};
+                g.px = c[0] + x.x * a + y.x * b; g.py = c[1] + x.y * a + y.y * b; g.pz = c[2] + x.z * a + y.z * b;
+                g.nx = n.x; g.ny = n.y; g.nz = n.z; g.tx = x.x; g.ty = x.y; g.tz = x.z; g.tw = 1;
+                g.u0 = (k & 1) != 0 ? 1.0f : 0.0f; g.v0 = (k & 2) != 0 ? 0.0f : 1.0f;
+                g.color = ground ? 0xFF00FF00u : 0xFFFFFFFFu;
+                v.push_back(g);
+            }
+            for (const std::uint32_t k : {0u, 1u, 3u, 0u, 3u, 2u}) i.push_back(first + k);
+        }
+        rn::MeshStore& meshes = r->meshes();
+        if (ground) {
+            const std::vector<std::uint8_t> weights(v.size() * 16, 0);  // zero weights leave the vertex colour
+            return meshes.add_vertices(key, v, i, weights, 16);
+        }
+        const auto vb = meshes.upload_stream(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(v.data()), v.size() * sizeof v[0]));
+        buffers.push_back(vb);
+        return meshes.set_runtime(0, key, vb, static_cast<std::uint32_t>(v.size()), std::span<const std::uint32_t>(i), {-2, -2, -2}, {2, 2, 2});
+    }
+    std::uint32_t leaf(const char* key, sc::Color tint, bool round_leaf, const char* shader = "Lit", bool ground = false) {
+        rn::MaterialAsset a;
+        a.shader = shader;
+        auto doc = a.to_json();
+        if (round_leaf || tint.a < 1) for (const char* k : {"_AlphaClip", "_AlphaToMask"}) doc.find("properties")->set(k, jage::core::json::Value(true));
+        JAGE_CHECK(a.from_json(doc, error));
+        a.surface.cull = rn::RenderFace::Both;
+        a.surface.base_color = tint;
+        a.surface.ground_splat = ground;
+        if (round_leaf) a.textures["_BaseMap"] = "lodfade/leaf";
+        std::vector<std::string> issues;
+        const auto id = rn::add_material_asset(r->materials(), r->textures(), key, a, [](const std::string&, jage::assets::Image& img) {
+            img.width = img.height = 64;  // a round leaf
+            for (int i = 0; i < 64 * 64; ++i) {
+                const float x = static_cast<float>(i % 64) - 31.5f, y = static_cast<float>(i / 64) - 31.5f;
+                img.pixels.insert(img.pixels.end(), {255, 255, 255, static_cast<std::uint8_t>(std::clamp((29.0f - std::sqrt(x * x + y * y)) * 40.0f + 128.0f, 0.0f, 255.0f))});
+            }
+            return true;
+        }, issues);
+        JAGE_CHECK(issues.empty());
+        return id;
+    }
+    // the nearer level's share: 1 it alone, 0 the other alone, between them the fade by distance
+    void share(float f, bool animate = false) {
+        const float height = kSize / (2 * kAway * std::tan(3.14159265f / 6)), width = 0.1f;
+        rn::LodGroup* g = world.get<rn::LodGroup>(group);
+        g->size = kSize;
+        g->cross_fade = f > 0 && f < 1;
+        g->animate_cross_fade = animate;
+        g->levels = {};
+        (void)g->levels.push_back({f >= 1 ? 0.01f : f <= 0 ? 0.9f : (height - f * width) / (1 - f * width), width});
+        (void)g->levels.push_back({0.0001f, 0});
+        world.advance_tick();
+    }
+    std::vector<std::uint8_t> draw() {
+        std::vector<std::uint8_t> img;
+        for (int k = 0; k < 2; ++k) JAGE_CHECK(r->render_to_image(world, settings, img, error));
+        return img;
+    }
+    ~FadeBench() {
+        r.reset();
+        for (const auto b : buffers) dev->destroy(b);
+        jage::jobs::stop();
+    }
+    std::vector<jage::rhi::BufferHandle> buffers;
+};
+// how far a pixel stands from the four around it, the mean over the middle of the picture
+double grain(const std::vector<std::uint8_t>& px) {
+    constexpr int n = FadeBench::kSide;
+    const auto at = [&](int x, int y) { const std::size_t o = static_cast<std::size_t>(y * n + x) * 4; return 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]; };
+    double sum = 0;
+    int count = 0;
+    for (int y = n / 3; y < 2 * n / 3; ++y) for (int x = n / 3; x < 2 * n / 3; ++x, ++count) sum += std::abs(at(x, y) - (at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1)) / 4);
+    return sum / count;
+}
+double apart(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    double sum = 0;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) sum += std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i]));
+    return sum / static_cast<double>(std::max<std::size_t>(a.size(), 1));
+}
+struct FadeJump {
+    int peak = 0;
+    double rms = 0;
+    void measure(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+        JAGE_CHECK(!a.empty() && a.size() == b.size());
+        if (a.empty() || a.size() != b.size()) return;
+        double squares = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (i % 4 == 3) continue;
+            const int d = std::abs(static_cast<int>(a[i]) - b[i]);
+            peak = std::max(peak, d);
+            squares += d * d;
+        }
+        rms = std::max(rms, std::sqrt(squares / static_cast<double>(a.size() / 4 * 3)));
+    }
+};
+double brightness(const std::vector<std::uint8_t>& px) { double sum = 0; for (std::size_t i = 0; i < px.size(); i += 4) sum += px[i + 1]; return sum / static_cast<double>(std::max<std::size_t>(px.size() / 4, 1)); }
+// two levels of one shrub: many small leaves and fewer large ones
+std::array<std::uint32_t, 2> shrub(FadeBench& b) {
+    std::array<std::uint32_t, 2> out{};
+    for (int level = 0; level < 2; ++level) {
+        std::uint32_t seed = 77 + static_cast<std::uint32_t>(level);
+        const auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 16777216.0f; };
+        std::vector<std::array<float, 6>> at;
+        while (at.size() < (level == 0 ? 220u : 90u)) {
+            const float x = next() * 2 - 1, y = next() * 2 - 1, z = next() * 2 - 1;
+            if (x * x + y * y + z * z < 1) at.push_back({x, y, z, next() * 6.28f, (next() - 0.5f) * 2, level == 0 ? 0.14f : 0.22f});
+        }
+        out[static_cast<std::size_t>(level)] = b.cards(level == 0 ? "shrub-0" : "shrub-1", at);
+    }
+    return out;
+}
+}  // namespace
+
+// Bug: a shrub whose distance lay between two levels stood there as a pattern of single pixels, for as long as the camera rested.
+JAGE_TEST(lodfade, a_shrub_in_the_middle_of_its_fade_shows_no_pattern_of_pixels) {
+    FadeBench b;
+    if (!b.ready()) return;
+    const auto meshes = shrub(b);
+    const std::uint32_t leaf = b.leaf("lodfade/leaf", {0.25f, 0.5f, 0.12f, 1}, true);
+    b.levels(meshes[0], meshes[1], leaf, leaf);
+    for (const std::uint32_t samples : {2u, 4u}) {
+        if (jage::rhi::supported_samples(b.dev->capabilities(), samples) != samples) { std::printf("    the device has no %u-sample targets\n", samples); continue; }
+        b.settings.msaa = samples;
+        for (const bool equal : {true, false}) {
+            b.settings.depth_equal = equal;
+            b.share(1);
+            const auto near = b.draw();
+            b.share(0);
+            const auto far = b.draw();
+            b.share(0.5f);
+            const auto middle = b.draw();
+            JAGE_CHECK(b.r->stats().lod_fading == 2);
+            if (near.size() != FadeBench::kSide * FadeBench::kSide * 4 || near.size() != far.size() || near.size() != middle.size()) { JAGE_CHECK(false); return; }
+            const double alone = std::max(grain(near), grain(far)), mixed = grain(middle);
+            std::printf("    %u samples%s: a pixel stands %.2f from its neighbours at one level, %.2f at the other, %.2f in the middle of the fade\n", samples, equal ? "" : " in draw order", grain(near), grain(far), mixed);
+            JAGE_CHECK(apart(near, far) > 2);
+            if (b.dev->capabilities().binding != jage::rhi::BindingModel::TextureSlots) JAGE_CHECK(mixed < 1.1 * alone);
+        }
+    }
+    // a slow walk through the fade: no step stands out
+    double most = 0, all = 0;
+    std::vector<std::uint8_t> first, before;
+    FadeJump step, whole;
+    constexpr int kSteps = 32;
+    for (int k = 0; k <= kSteps; ++k) {
+        b.share(1 - static_cast<float>(k) / kSteps);
+        auto now = b.draw();
+        if (k == 0) first = now;
+        else {
+            const double d = apart(before, now);
+            most = std::max(most, d);
+            all += d;
+            step.measure(before, now);
+        }
+        before = std::move(now);
+    }
+    std::printf("    a walk of %d steps: %.3f of 255 a step, %.3f the largest\n", kSteps, all / kSteps, most);
+    JAGE_CHECK(most < 2 * all / kSteps);
+    // A whole-pixel fade spends the squared difference of the two pictures over the steps.
+    whole.measure(first, before);
+    const double whole_rms = whole.rms / std::sqrt(static_cast<double>(kSteps));
+    std::printf("    largest RGB jump %d, largest step RMS %.3f, whole pixels %d and at least %.3f\n", step.peak, step.rms, whole.peak, whole_rms);
+    if (jage::rhi::supported_samples(b.dev->capabilities(), b.settings.msaa) > 1 && b.dev->capabilities().binding != jage::rhi::BindingModel::TextureSlots)
+        JAGE_CHECK(step.peak < whole.peak && step.rms < whole_rms);
+}
+
+namespace {
+// Green and blue share each pixel at half fade. Red shows any sample neither level took.
+void check_fade_wall(bool ground) {
+    FadeBench b;
+    if (!b.ready()) return;
+    b.settings.shadows = false;
+    b.settings.post = false;
+    const std::array<float, 6> wall{0, 0, 0, 0, 0, 4}, wall_behind{0, 0, -0.1f, 0, 0, 4};
+    const float value = ground ? 1.0f : 0.6f;
+    const auto green = b.leaf("lodfade/solid-0", {0, value, 0, 1}, false, "Unlit", ground);
+    const auto blue = b.leaf("lodfade/solid-1", {0, 0, value, 1}, false, "Unlit");
+    if (ground) JAGE_CHECK(b.r->materials().shader_of(green) == rn::kGroundSplatShader);
+    b.levels(b.cards("wall-0", std::span(&wall, 1), ground), b.cards("wall-1", std::span(&wall_behind, 1)), green, blue);
+    const auto red = b.leaf("lodfade/behind", {0.9f, 0, 0, 1}, false, "Unlit");
+    const std::array<float, 6> back{0, 0, -1, 0, 0, 6};
+    (void)b.part(b.cards("back", std::span(&back, 1)), red, 9200);
+    for (const std::uint32_t samples : {1u, 2u, 4u, 8u}) {
+        if (ground && samples != 4) continue;
+        if (jage::rhi::supported_samples(b.dev->capabilities(), samples) != samples) continue;
+        b.settings.msaa = samples;
+        b.world.get<rn::Camera>(b.camera)->msaa = samples;
+        b.share(1);
+        const auto near = b.draw();
+        for (const float f : {0.13f, 0.3f, 0.5f, 0.75f, 0.9f}) {
+            b.share(f);
+            const auto img = b.draw();
+            JAGE_CHECK(b.r->stats().lod_fading == 2);
+            if (ground) {
+                bool splat = false;
+                for (const rn::Bucket& k : b.r->buckets()) if (k.program == rn::Renderer::kGroundSplatProgram && (k.variant & rn::kLitLodFade) != 0) splat = true;
+                JAGE_CHECK(splat);
+            }
+            JAGE_CHECK(!img.empty() && img.size() == near.size());
+            if (img.size() != near.size()) return;
+            int through = 0, balanced = 0, single = 0;
+            for (std::size_t i = 0; i < img.size(); i += 4) {
+                through += img[i] > near[i] + 6 ? 1 : 0;
+                const int g = img[i + 1], blue_value = img[i + 2];
+                if (g > img[i] && blue_value > img[i] && std::abs(g - blue_value) <= 1) ++balanced;
+                if ((g > img[i]) != (blue_value > img[i])) ++single;
+            }
+            if (through != 0) std::printf("    %u samples, share %.2f: %d pixels let the wall behind through\n", samples, static_cast<double>(f), through);
+            JAGE_CHECK(through == 0);
+            if (f == 0.5f) {
+                const bool by_sample = samples > 1 && b.dev->capabilities().binding != jage::rhi::BindingModel::TextureSlots;
+                std::printf("    %u samples: %d of %zu pixels share green and blue equally, %d show one colour\n", samples, balanced, img.size() / 4, single);
+                JAGE_CHECK((by_sample ? balanced : single) == static_cast<int>(img.size() / 4));
+            }
+        }
+    }
+}
+}  // namespace
+
+JAGE_TEST(lodfade, two_levels_of_a_fade_fill_every_sample_between_them) { check_fade_wall(false); }
+JAGE_TEST(lodfade, painted_ground_writes_its_share_of_the_samples) { check_fade_wall(true); }
+
+JAGE_TEST(lodfade, a_half_covered_leaf_keeps_half_its_samples_at_half_fade) {
+    FadeBench b;
+    if (!b.ready()) return;
+    if (b.dev->capabilities().binding == jage::rhi::BindingModel::TextureSlots || jage::rhi::supported_samples(b.dev->capabilities(), 4) != 4) {
+        std::printf("    no four-sample shader coverage on this device\n");
+        return;
+    }
+    b.settings.msaa = 4;
+    b.settings.shadows = b.settings.post = false;
+    const std::array<float, 6> wall{0, 0, 0, 0, 0, 4}, back{0, 0, -1, 0, 0, 6};
+    const auto mesh = b.cards("leaf-wall", std::span(&wall, 1));
+    const auto green = b.leaf("lodfade/half-0", {0, 1, 0, 0.5f}, false, "Unlit");
+    const auto blue = b.leaf("lodfade/half-1", {0, 0, 1, 0.5f}, false, "Unlit");
+    b.levels(mesh, mesh, green, blue);
+    const auto red = b.leaf("lodfade/half-back", {0.5f, 0, 0, 1}, false, "Unlit");
+    (void)b.part(b.cards("half-back", std::span(&back, 1)), red, 9200);
+    b.share(0.5f);
+    const auto img = b.draw();
+    std::size_t balanced = 0;
+    for (std::size_t i = 0; i + 3 < img.size(); i += 4) {
+        const int r = img[i], g = img[i + 1], blue_value = img[i + 2];
+        if (r > 0 && std::abs(g - r) <= 1 && std::abs(blue_value - r) <= 1) ++balanced;
+    }
+    std::printf("    %zu of %zu pixels have one green, one blue and two red samples\n", balanced, img.size() / 4);
+    JAGE_CHECK(!img.empty() && b.r->stats().lod_fading == 2 && balanced == img.size() / 4);
+}
+
+// The shadow of a shrub in its fade is as dense as its levels' shadows.
+JAGE_TEST(lodfade, a_fading_shrubs_shadow_keeps_its_density) {
+    FadeBench b;
+    if (!b.ready()) return;
+    const auto meshes = shrub(b);
+    const std::uint32_t leaf = b.leaf("lodfade/leaf", {0.25f, 0.5f, 0.12f, 1}, true);
+    b.levels(meshes[0], meshes[1], leaf, leaf);
+    const std::array<float, 6> ground{0, 0, -1.5f, 0, 0, 6};
+    (void)b.part(b.cards("ground", std::span(&ground, 1)), b.leaf("lodfade/ground", {0.7f, 0.7f, 0.7f, 1}, false), 9200);
+    for (const jage::ecs::Entity e : b.parts) b.world.get<rn::MeshRenderer>(e)->shadow_casting_mode = rn::ShadowCastingMode::ShadowsOnly;
+    b.share(1);
+    b.settings.shadows = false;
+    const double lit = brightness(b.draw());
+    b.settings.shadows = true;
+    const double near = brightness(b.draw());
+    b.share(0);
+    const double far = brightness(b.draw());
+    std::printf("    ground without a shadow %.2f, with each level %.2f and %.2f\n", lit, near, far);
+    JAGE_CHECK(lit - std::max(near, far) > 1.5);
+    for (const float f : {0.75f, 0.5f, 0.25f}) {
+        b.share(f);
+        const double now = brightness(b.draw()), wanted = far + (near - far) * static_cast<double>(f);
+        std::printf("    share %.2f: ground %.2f, its levels %.2f and %.2f\n", static_cast<double>(f), now, near, far);
+        JAGE_CHECK(std::abs(now - wanted) < 1.5);
+    }
+}
+
+// A group with an animated fade stands on one level when the camera rests, wherever that is; one that asks for the fade by distance keeps it.
+JAGE_TEST(lodfade, an_animated_group_settles_turns_round_and_is_whole_after_a_cut) {
+    FadeBench b;
+    if (!b.ready()) return;
+    const auto meshes = shrub(b);
+    const std::uint32_t leaf = b.leaf("lodfade/leaf", {0.25f, 0.5f, 0.12f, 1}, true);
+    b.levels(meshes[0], meshes[1], leaf, leaf);
+    std::vector<std::uint8_t> img;
+    float signed_fade = 0;
+    // the share of the first level that this frame draws
+    const auto drawn = [&](float away, double at) {
+        b.world.get<jage::scene::Transform>(b.camera)->position = {0, 0, away};
+        b.world.advance_tick();
+        b.settings.time_seconds = at;
+        JAGE_CHECK(b.r->render_to_image(b.world, b.settings, img, b.error));
+        signed_fade = 0;
+        for (const rn::Bucket& k : b.r->buckets()) for (std::uint32_t i = 0; i < k.instance_count; ++i) {
+            if (b.r->drawn_entity(k, i) == b.parts[0].id()) {
+                signed_fade = b.r->drawn_record(k, i).lod_fade;
+                return signed_fade > 0 ? signed_fade : 1 + signed_fade;
+            }
+        }
+        return 0.0f;
+    };
+    const auto near = [](float a, float w) { return std::abs(a - w) < 0.01f; };
+    b.share(0.5f);
+    JAGE_CHECK(near(drawn(5, 0), 0.5f) && near(drawn(5, 9), 0.5f));
+    b.share(0.5f, true);
+    JAGE_CHECK(near(drawn(5, 10), 1) && near(drawn(5, 19), 1));  // inside the band by distance, and whole
+    JAGE_CHECK(near(drawn(7, 20), 1) && near(drawn(7, 20.3), 0.4f));
+    const float before = signed_fade;
+    JAGE_CHECK(near(drawn(5, 20.3), 0.4f));
+    std::printf("    first level signed fade at reversal %.6f to %.6f\n", static_cast<double>(before), static_cast<double>(signed_fade));
+    JAGE_CHECK(near(signed_fade, before));  // the same samples as well as the same share
+    JAGE_CHECK(near(drawn(5, 20.4), 0.6f));
+    JAGE_CHECK(near(drawn(5, 20.7), 1) && b.r->stats().lod_fading == 0);
+    JAGE_CHECK(near(drawn(7, 21), 1) && near(drawn(7, 21.25), 0.5f));
+    b.r->cut_camera();
+    JAGE_CHECK(near(drawn(7, 21.26), 0) && b.r->stats().lod_fading == 0);
+    for (int k = 0; k < 10; ++k) (void)drawn(7, 22);  // a paused game: its time stands, its camera does not
+    JAGE_CHECK(near(drawn(5, 22), 1) && b.r->stats().lod_fading == 0);
+}
+
+namespace {
 // the rotation that turns JAGE's light forward (0, 0, -1) towards `d`
 sc::Quat rotation_to(sc::Vec3 d) {
     const float ax = 0, ay = 0, az = -1;
@@ -11881,14 +12260,15 @@ JAGE_TEST(shaderentries, metal_makes_each_reduced_skin_pipeline_with_normal_and_
         rn::RenderSettings settings = rn::test_scene_settings(tier);
         settings.metal_quad_guard = false;
         settings.msaa = tier == "low" ? 1u : 4u;
-        std::map<std::string, std::array<std::uint64_t, 2>> fragments;
+        std::map<std::pair<std::string, bool>, std::array<std::uint64_t, 2>> fragments;
         const rn::CensusReport report{.stage = [&](const jage::shaders::CompileRequest& q, const jage::shaders::CompileResult& result) {
             if (!q.entry.starts_with("fsLit<") || !result.ok) return;
             const bool depth = std::ranges::find(q.defines, "JAGE_FORWARD_DEPTH=1") != q.defines.end();
             const bool covered = std::ranges::find(q.defines, "JAGE_COVERED_INPUTS=1") != q.defines.end();
             const bool bare = std::ranges::find(q.defines, "JAGE_NO_CLIPMAP=1") != q.defines.end();  // the test scene has no clipmap
-            if (bare && covered == (settings.msaa > 1) && q.defines.size() == 1u + (depth ? 1u : 0u) + (covered ? 1u : 0u))
-                fragments[q.entry][depth ? 1 : 0] = result.key;
+            const bool cutout = std::ranges::find(q.defines, "JAGE_LIT_CUTOUT=1") != q.defines.end();
+            if (bare && covered == (settings.msaa > 1) && q.defines.size() == 1u + (depth ? 1u : 0u) + (covered ? 1u : 0u) + (cutout ? 1u : 0u))
+                fragments[{q.entry, cutout}][depth ? 1 : 0] = result.key;
         }, .next = [](std::size_t) { return true; }};
         rn::ShaderCensus asked = mesh_census();
         asked.report = &report;
@@ -11899,7 +12279,7 @@ JAGE_TEST(shaderentries, metal_makes_each_reduced_skin_pipeline_with_normal_and_
                                    rn::kLitReflections | rn::kLitNormalMap | rn::kLitMaps | rn::kLitSkin;
         for (const bool fade : {false, true}) for (const bool emission : {false, true}) {
             const auto variant = skin | (fade ? rn::kLitLodFade : 0u) | (emission ? rn::kLitEmission : 0u);
-            const auto& keys = fragments["fsLit<" + std::to_string(variant) + ">"];
+            const auto& keys = fragments[{"fsLit<" + std::to_string(variant) + ">", fade}];
             const bool colour = dev.fragments.contains({keys[0], settings.msaa, 1u});
             const bool depth = dev.fragments.contains({keys[1], settings.msaa, 2u});
             std::printf("    %s %ux Lit 0x%x skin fragments made: colour=%d depth=%d\n", tier.data(), settings.msaa, variant | rn::kLitSpecialised, colour, depth);

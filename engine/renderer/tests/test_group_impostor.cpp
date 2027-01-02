@@ -313,7 +313,7 @@ JAGE_TEST(impostor, equal_trees_share_one_impostor_and_moving_parts_stay_out) {
 
 // On and off again leave the document as it was, with a LOD group, without one and with one endless level made by hand, and a part's own impostor is left alone.
 JAGE_TEST(impostor, the_switch_takes_back_what_it_added_and_nothing_else) {
-    for (const char* form : {"levels", "flat", "by hand"}) {
+    for (const char* form : {"levels", "flat", "flat by distance", "by hand"}) {
         const bool levels = std::string_view(form) == "levels", by_hand = std::string_view(form) == "by hand";
         TreeProject t(by_hand ? "group-impostor-by-hand" : levels ? "group-impostor-on-off" : "group-impostor-on-off-flat");
         JAGE_CHECK(t.ok);
@@ -335,6 +335,9 @@ JAGE_TEST(impostor, the_switch_takes_back_what_it_added_and_nothing_else) {
         JAGE_CHECK(requests_of(t.doc).size() == 2);
         rn::ImpostorSwitch again;
         JAGE_CHECK(t.switch_to(root, true, 0.1f, again, why) && again.commands.empty());
+        const auto* fades = t.doc.find(root)->components["LodGroup"].find("animate_cross_fade");
+        JAGE_CHECK(!on.groups[0].made || (fades != nullptr && fades->as_bool()));
+        if (std::string_view(form) == "flat by distance") t.doc.find(root)->components["LodGroup"].set("animate_cross_fade", json::Value(false));  // as an older switch made it
         JAGE_CHECK(t.switch_to(root, false, 0, off, why) && json::write(t.doc.entity_json(root)) == before && off.stays.size() == (by_hand ? 1u : 0u));
     }
 }

@@ -445,7 +445,9 @@ map's own pixels, so distant shadows cost less and look the same. Set
 mesh everywhere. Hand-made LOD groups keep the camera's model in their shadows until you set
 `shadows.lod_groups` to true.
 
-Turn on `cross_fade` if you can see the change. During the fade both models are drawn, so keep it short.
+Turn on `cross_fade` and `animate_cross_fade` if you can see the change. The group then goes over to the next model in half a second, and one model stands there again however long the camera rests. This is the right setting for trees and shrubs. The impostor switch enables both settings on groups it creates.
+
+With `cross_fade` alone the two models mix by distance, over the width set in each level. A camera that stops there sees both for as long as it stands, and both are drawn, so keep the width small. Choose this where the same place must always show the same picture. With MSAA the mix is smooth. Without it you see a fine pattern of pixels, which temporal anti-aliasing smooths.
 
 An `Impostor` beside the `LodGroup` is one more level behind the last: far away one picture stands for all parts of the tree ("One impostor for a whole tree").
 
@@ -2334,18 +2336,25 @@ once a frame, with the culling camera, and every pass takes that one decision
 
 - **Range.** Per group a camera-free factor F = size * largest axis scale / (2 * lowest level
   height), measured from its reference point: no level draws when the distance times tan(fov / 2)
-  exceeds F * 2^`lod_bias`. A group without a range keeps today's pick every frame: one with Animate
-  Cross-fading (it fades out after it left its range), one with no level or a level at height 0 or below,
+  exceeds F * 2^`lod_bias`. A group without a range keeps today's pick every frame: one with a bound
+  impostor, one with no level or a level at height 0 or below,
   one whose size, scale or point is not finite, and one with a member at a level past its levels (such a
   member draws exactly while the group picks none). Renderers outside a group have no range either: a
   mesh's own LOD chain always draws its last level or its impostor (section "Impostors"), and a far-field
   cell switches its sources by its own state (section "Far-field proxies").
 - **Cells.** The groups with a range go by their reference point into cells of 64 m; a cell holds the
-  box of its groups' points, their largest F and their slots. A cell is out when its box's distance from
-  the eye times tan(fov / 2) exceeds its largest F * 2^`lod_bias` * (1 + 2^-10): every group in it then
-  picks no level by the very test `pick_group` makes, with the margin over that test's rounding, so the
-  lists are those without the cells, entry for entry. An orthographic camera's height does not fall with
-  distance: no cell is out.
+  box of its groups' points, their largest F and their slots. Subtract the distance between the eye and
+  the eye held for level changes ("When a level switches") from the box's distance to the eye. A cell
+  is past range when the result times tan(fov / 2) exceeds its largest F * 2^`lod_bias` * (1 + 2^-10).
+  The margin covers rounding in `pick_group`. Once fades end, each group picks no level and the lists
+  match those without the cell, entry for entry. An orthographic camera keeps every cell in range.
+- **Fading out.** When a cell moves out of range, the renderer keeps picking levels until the last animated
+  fade ends (`RangeCell::left`). Then the renderer skips the cell. Each fading group's draw keys stay
+  in range until its fade ends (`KeyRange::leaving`), even when a neighbour draws farther and keeps
+  their cell in range. Test `cullgpu.an_animated_group_fades_out_past_its_range_and_its_cell_goes_out`
+  compares the CPU and GPU lists during the fade and checks that the cell goes out and can come back.
+  `cullgpu.a_shorter_range_keeps_its_draw_during_sway_and_fade_in_a_shared_cell` checks both lists
+  as the camera sways across the nearer limit, moves past it and rests.
 - **One decision for every pass.** An out cell's groups get the no-level pick without being evaluated
   (their four frame words say so once, `{kNone, kNone, 0, 1}`, read by `cull::group_out`), and its slots
   leave the one list of slots a pass decides (`CullState::decide`, made again only when a cell goes out or
@@ -2390,8 +2399,7 @@ once a frame, with the culling camera, and every pass takes that one decision
   picture are those of a fresh build. (Test
   `cullgpu.a_group_that_loses_a_level_draws_its_member_at_the_level_count`: a group past range loses
   its middle level, its member at level 2 is then at the level count and draws on both stages, which a
-  verdict kept from three levels missed.) A moving group without a range (Animate Cross-fading, the
-  usual character or vehicle) costs what any moving renderer costs: among 20,000 groups past range on
+  verdict kept from three levels missed.) A moving group without a range (one with an impostor, for example) costs what any moving renderer costs: among 20,000 groups past range on
   the M5 Pro Mac mini the test scene's frame took 3.29 ms with it moving against 3.28 to 3.33 ms with a plain cube
   moving instead, where it took 4.56 to 4.94 ms against 3.56 to 3.58 ms when every move of it made the
   cells and their slot lists again. The keys' point boxes are walked again when a key gains or loses a
@@ -5910,7 +5918,7 @@ wave on a moving carrier, a plant a global value drives and a walking crowd memb
 within 0.05 pixels, and a still plant, a paused clock and a standing member to zero.
 
 **Fade phase.** `lod_fade_clip` and `user_value_fade_clip` take the fade phase: `threshold = frac(threshold + phase)` when it is not
-0. The forward and prepass callers pass `jitter.z = (floor(halton(phase, 2) * phases) + 0.5) / phases`, the bit reversal of the phase
+0. With several samples (section "LOD cross-fade") the phase turns the part of one sample alone. The forward and prepass callers pass `jitter.z = (floor(halton(phase, 2) * phases) + 0.5) / phases`, the bit reversal of the phase
 for eight phases, the same in both passes; the shadow casters pass 0, so a cached shadow tile never depends on the phase. Over eight
 phases a pixel passes `round(fade * 8)` times. Without the method `jitter.z` is 0 and the stipple is today's. Test `taa` `the_fade_stipple_turns_with_the_phase_and_shadow_tiles_keep_phase_zero`: every pixel of a box dissolving at user value 128 shows in four of eight phases, and the sun's tile drawn at phase 3 equals the one drawn at phase 0.
 
@@ -10311,9 +10319,9 @@ The LOD cross-fade with its two dither patterns, set on
 `MeshRenderer`: `lod_fade_width` is the Fade Transition Width, the share of a LOD's band at
 its far end in which it fades into the next LOD; `lod_fade_animate` is Animate Cross-fading, where
 every LOD change fades over `RenderSettings::lod_cross_fade_duration` (0.5 s) of `time_seconds`. A fading instance is drawn into both LODs.
-The instance record carries `lod_fade`: positive for the visible share of the LOD fading out,
-negative for the one fading in. The shaders clip that share against the dither pattern (`lod_fade_clip`),
-so the two LODs cover complementary pixels. The dither is JAGE's 64x64 blue noise or the 8x8 Bayer
+The instance record carries `lod_fade`: positive for the visible share of one LOD,
+negative for the other. The shaders clip that share against the dither pattern (`lod_fade_clip`),
+so the two LODs cover complementary pixels at one sample. The dither is JAGE's 64x64 blue noise or the 8x8 Bayer
 matrix (`lod_dither`: `blue_noise`, `bayer`); it is screen-fixed, so a still frame is stable. The
 blue noise (`blue_noise.hpp`) is void and cluster (Ulichney, "The void-and-cluster method for dither array
 generation", 1993) on a torus, Gaussian energy with sigma 1.9 where the paper takes 1.5,
@@ -10321,6 +10329,47 @@ deterministic, every level equally often (`lodfade.jages_blue_noise_is_determini
 lit, depth-normals and shadow passes all clip, and a shadow view that draws the camera's levels fades with
 them; one that draws a coarser level draws that alone (section "The level a shadow view draws"). Render settings: `lod_cross_fade`, `lod_dither`, `lod_cross_fade_duration`;
 `RenderStats::lod_fading` counts the instances drawn twice.
+
+**By sample.** A forward pass of N samples shares out a pixel's samples instead of whole pixels (`lod_fade_samples`,
+`common.slang`). The level with the share f takes floor(f * N + t) of them, with the pixel's dither threshold t centred in its
+256 steps. The other level takes exactly the rest. At half fade each gets half of every pixel. Only the fraction of a sample
+depends on the dither. The fade takes samples in bit-reversed order (0, 2, 1, 3 at four samples). Alpha to coverage takes
+every third sample from a starting point on the leaf ("Alpha to coverage"). The leaf keeps the intersection. At four or eight
+samples, half of a half-covered leaf is then a quarter of the pixel wherever it starts.
+Graph materials, Lit, the splat ground, impostors, far-field proxies and plain surfaces write the
+result as `SV_Coverage`, in the draw that lays the depth and in the one that shades at Equal alike. These stay with the pattern of pixels:
+
+- the depth-normals prepass, which has one depth a pixel. The occlusion and the sun's visibility look for the texel of a
+  fragment's own surface among its neighbours, and with the pattern both levels find theirs;
+- the shadow maps, one sample a texel. A fading plant's shadow has the mean density of its two levels;
+- terrain, particles and the slot backends (`JAGE_BINDLESS_SLOTS`), and `user_value_fade_clip`.
+
+**Animated.** `LodGroup::animate_cross_fade` and `lod_fade_animate` use the same transition (`Renderer::turn_fade`).
+The renderer finishes a fade before starting one to a third level. A return to the first level reverses the fade at its
+current mix. The coarser level keeps the positive sign in both directions (`animated_pair`), so the two levels keep
+the same samples at the turn.
+A camera cut picks one level at once. When the game clock has stood still for `kFadeStands` frames, a camera move that
+selects a different level also switches at once. A running fade with the same target stays at the paused time.
+The first pick of a renderer or a group is whole. Group and renderer states follow the entity when its row moves. A group whose last level
+ends fades out past its range (section "Range cells").
+
+Tests, suite `renderer.lodfade`: `a_shrub_in_the_middle_of_its_fade_shows_no_pattern_of_pixels` holds the difference between
+neighbouring pixels of a crown at half its fade to the one it has at each level alone, at two and four samples, with the depth test at Equal and in draw order,
+and walks through the fade in 32 steps. It checks the largest mean absolute step against the average step and bounds both the
+largest single RGB channel change and the worst step's root mean square change. Switching each pixel once between the two
+endpoint images spends their whole squared difference across the walk. At least one such step must spend a 32nd of it.
+The sample fade must stay below that amount at every step.
+`a_half_covered_leaf_keeps_half_its_samples_at_half_fade` checks two half-covered sheets at four samples. One sample of
+each sheet must show in every pixel, with the other two showing the surface behind them.
+`two_levels_of_a_fade_fill_every_sample_between_them` looks for
+a red wall behind green and blue levels at one to eight samples. At half fade every pixel must have equal parts green and blue
+where the shader shares the samples. With whole pixels each must show just one colour.
+`painted_ground_writes_its_share_of_the_samples` checks the same wall at four samples with the near level
+drawn by Lit/GroundSplat. Its forward entries call `lit_cover` to write the mask that `shade_lit` computed.
+Under a directional light, `a_fading_shrubs_shadow_keeps_its_density` checks that each level darkens
+the ground by more than 1.5 steps of green out of 255 and that the fade stays within 1.5 steps of the mix of the two shadows.
+`an_animated_group_settles_turns_round_and_is_whole_after_a_cut` checks the shares and their signs at a reversal. The editor's Scene view
+switches levels at once unless it draws with the temporal method.
 
 ## Impostors
 
@@ -10902,7 +10951,7 @@ A tree of a stem, branches and leaves is several renderers, and an impostor for 
 
 **The switch.** `impostor.switch` sets it (MCP and `jage edit`), `path` being a model, a folder of models or a prefab, or `id` an entity; `on` false takes it back, and `screen_fraction` sets the height with it. The same switch, **One impostor for all parts**, stands in the Inspector of a prefab, a `LodGroup` and a prefab's root, and in the detail of a model in the Project panel.
 
-- On a tree with a `LodGroup` it adds the `Impostor` there; with several groups below the root, on each topmost one. On a tree without one it adds a group of a single endless level that holds every renderer. Off removes what on added, and gives the files back as they were. It takes a group of one endless level only when that is as the switch makes it: the cross-fade, its width of 0.05, and the size and the point of the meshes' box. Any other one stays, and the answer names it: a group made by hand, or one whose meshes have another size since. An `Impostor` on a part is never touched. A root with an `Impostor` for its own mesh is refused by name.
+- On a tree with a `LodGroup` it adds the `Impostor` there; with several groups below the root, on each topmost one. On a tree without one it adds a group of a single endless level that holds every renderer. Off removes what on added, and gives the files back as they were. It takes a group of one endless level only when that is as the switch makes it: the cross-fade, by time or as an older switch made it by distance, its width of 0.05, and the size and the point of the meshes' box. Any other one stays, and the answer names it: a group made by hand, or one whose meshes have another size since. An `Impostor` on a part is never touched. A root with an `Impostor` for its own mesh is refused by name.
 - On a prefab inside another one the components are overrides of the instance, so the inner prefab stays as it is.
 - On a model it sets the import setting `impostor` to `whole` (chapter 10) and switches the prefabs made from that model: those without a nested prefab whose every mesh is the model's. `model.place` gives a tree of such a model its impostor at once. The manifest and all prefabs change in one undo step.
 - The answer names the groups with their level and number of parts, and what stays beside the impostor: skinned parts, cloths, lights, particles, trails, sprites, decals and colliders.

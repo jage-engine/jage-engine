@@ -9,6 +9,7 @@ import bindless_array;
 import derivatives;
 import common;
 import lighting;
+import sample_share;
 import terrain_sample;
 #include "camera_depth.slang"
 #ifdef JAGE_SNOW
@@ -788,6 +789,14 @@ ImpostorSurface reconstruct_shadow<let V : uint>(ImpVOut i, Material m, float3 o
     return r;
 }
 
+static uint gFadeKept = 0xFFFFFFFFu;  // the samples the level fade leaves the pixel
+void impostor_fade(float2 pixel, float fade, bool forward) {  // source: own, manual 15 "LOD cross-fade"
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    if (forward) { gFadeKept = lod_fade_samples(pixel, fade, gCamera.jitter.z, gCamera.sun_visibility.w); return; }
+#endif
+    lod_fade_clip(pixel, fade, gCamera.jitter.z);
+}
+
 // Reconstructs surface along world ray o + t d; when prepass_reuse is true on marched forward-opaque, reuses gPush.depth.
 // source: own, manual 15 "Impostors"
 ImpostorSurface reconstruct<let V : uint>(ImpVOut i, Material m, float3 o, float3 d, bool ortho, bool emission, bool prepass_reuse) {
@@ -822,7 +831,7 @@ ImpostorSurface reconstruct<let V : uint>(ImpVOut i, Material m, float3 o, float
         float mip_m = max(0.0, log2(max(max(foot.x, foot.y), 1.0)));
         float max_depth_mip = max(m.detail_tiling_offset.z - 1.0, 0.0);
 
-        if ((V & kLitLodFade) != 0u) lod_fade_clip(i.position.xy, i.frame2.z, gCamera.jitter.z);
+        if ((V & kLitLodFade) != 0u) impostor_fade(i.position.xy, i.frame2.z, prepass_reuse);
 
 #if !JAGE_BINDLESS_SLOTS
         float t_kept = -1.0;
@@ -875,7 +884,7 @@ ImpostorSurface reconstruct<let V : uint>(ImpVOut i, Material m, float3 o, float
     r.pos_dx = fine_ddx(r.position.xz);
     r.pos_dy = fine_ddy(r.position.xz);
     r.contact = 1.0;
-    if ((V & kLitLodFade) != 0u) lod_fade_clip(i.position.xy, i.frame2.z, gCamera.jitter.z);
+    if ((V & kLitLodFade) != 0u) impostor_fade(i.position.xy, i.frame2.z, prepass_reuse);
     r.normal = to_world_normal(os, n);
     r.coherence = saturate(length(n));
     r.albedo = albedo.rgb;
@@ -913,6 +922,9 @@ float impostor_device_depth(float view_depth, float quad_z) {
 // Conservative depth (SV_DepthGreaterEqual): the surface lies behind the quad's plane, the max keeps the promise exact
 struct ImpostorOut {
     float4 color : SV_Target0;
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    uint samples : SV_Coverage;
+#endif
 #ifdef JAGE_FORWARD_MOTION
     float4 velocity : SV_Target1;  // rg motion, b 0, a the reactive value (common.slang motion_out)
     float depth : SV_Target2;
@@ -1012,6 +1024,10 @@ ImpostorOut fsImpostor<let V : uint>(ImpVOut i) {
     if (gPush.ssao != 0xFFFFFFFFu) apply_screen_occlusion(s, sample_bindless_level(gPush.ssao, gPush.ssao_sampler, pixel / gCamera.viewport.xy, 0.0));
     uint probe = (inst_flags >> 8u) & 0xFFu;
     ImpostorOut r;
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    r.samples = (samples ? share_samples(is.share, gCamera.sun_visibility.w, is.position + gCamera.world_origin.xyz) : 0xFFFFFFFFu) & gFadeKept;
+    covered = 1.0;
+#endif
     float written_depth = view_depth;
 #if !JAGE_BINDLESS_SLOTS
     if (gPush.depth != 0xFFFFFFFFu) {

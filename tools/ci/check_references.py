@@ -62,7 +62,7 @@ STEM_KEYS = ("own", "shared", "metal_only", "cpu", *(f"{backend}_only" for backe
 AUXILIARY_SUFFIXES = (".layer-pixels.txt",)
 # computed values that one file holds for every platform and backend
 CPU_SUFFIXES = (".f32", ".f64", ".u32", ".u16", ".u8")
-CULL_SCENES = ("test-scene", "hlod-600", "hs20-off", "hs20-on", "city-off", "open-off", "turn-on", "lod-group", "animate", "orthographic", "views-23")
+CULL_SCENES = ("test-scene", "hlod-600", "hs20-off", "hs20-on", "city-off", "open-off", "turn-on", "lod-group", "animate", "leaving", "orthographic", "views-23")
 VFX_STATES = ("fire", "smoke", "sparks", "splash", "wake", "fountain", "gpu-storm", "dust", "burst", "confetti", "scene", "scene-null")
 
 IMPOSTOR_BOUND = "D3D12 and Vulkan compare with Metal's image inside the bound of impostor_scene_matches_reference (renderer/impostor.cpp), the Metal one exactly"

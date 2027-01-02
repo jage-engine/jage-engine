@@ -639,9 +639,14 @@ float lit_clip(Material m, SurfaceInputs si, float2 pixel, bool prepass) {  // s
     return share;
 }
 
+#if defined(JAGE_LIT_CUTOUT) && !JAGE_BINDLESS_SLOTS
+static uint gFadeKept = 0xFFFFFFFFu;  // the samples the level fade leaves the pixel
+#endif
+
 void lit_cover(inout FSOut o, float share, float3 position) {  // source: own, manual 15 "Alpha to coverage"
 #if defined(JAGE_LIT_CUTOUT) && !JAGE_BINDLESS_SLOTS
     o.samples = share < 0.0 ? 0xFFFFFFFFu : share_samples(share, gCamera.sun_visibility.w, position + gCamera.world_origin.xyz);
+    o.samples &= gFadeKept;
 #else
     if (share >= 0.0) o.color.a = share;
 #endif
@@ -653,7 +658,11 @@ float4 shade_lit<let V : uint>(LitFrag i, bool front, out float share) {
     uint inst_flags = i.inst_flags;
     Material m = lit_material();
     if ((V & kLitStylised) != 0u && (inst_flags & 2) != 0) return float4(0.0, 0.0, 0.0, 1.0);  // outline pass: the hull is the outline colour
+#if defined(JAGE_LIT_CUTOUT) && !JAGE_BINDLESS_SLOTS
+    if ((V & kLitLodFade) != 0u) gFadeKept = lod_fade_samples(i.pixel, i.lod_fade, gCamera.jitter.z, gCamera.sun_visibility.w);
+#else
     if ((V & kLitLodFade) != 0u) lod_fade_clip(i.pixel, i.lod_fade, gCamera.jitter.z);
+#endif
     if ((m.flags & kFlagUserValueFade) != 0u) user_value_fade_clip(i.pixel, i.user_value, gCamera.jitter.z);
     ShoreWet shore = shore_none();
 #if !JAGE_BINDLESS_SLOTS
@@ -871,7 +880,11 @@ float4 shade_lit<let V : uint>(LitFrag i, bool front, out float share) {
 // source: own, manual 15 "Alpha to coverage"
 FSOut lit_coverage<let V : uint>(LitFrag i) {
     Material m = lit_material();
+#if defined(JAGE_LIT_CUTOUT) && !JAGE_BINDLESS_SLOTS
+    if ((V & kLitLodFade) != 0u) gFadeKept = lod_fade_samples(i.pixel, i.lod_fade, gCamera.jitter.z, gCamera.sun_visibility.w);
+#else
     if ((V & kLitLodFade) != 0u) lod_fade_clip(i.pixel, i.lod_fade, gCamera.jitter.z);
+#endif
     if ((m.flags & kFlagUserValueFade) != 0u) user_value_fade_clip(i.pixel, i.user_value, gCamera.jitter.z);
 #if !JAGE_BINDLESS_SLOTS
     if ((V & kLitShore) != 0u) shore_shift<V>(i, m);

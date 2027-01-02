@@ -802,15 +802,16 @@ struct Renderer::CullState : ShadowObserver {
     std::vector<std::uint32_t> group_rows, free_groups;            // per extracted group its number; the free numbers, a heap with the lowest first
     std::vector<std::uint32_t> group_moves;                        // the slots whose group got or gave back its number this frame
     // range cells (manual 15, "Range cells"): per group its reference point and range, the cells, the slots each frame decides
-    struct RangeGroup { std::uint32_t source = cull::kNone, cell = cull::kNone, levels = 0; float point[3] = {0, 0, 0}; float factor = -1; bool listed = false; };  // factor < 0: no range; listed: in range_free_groups
+    struct RangeGroup { std::uint32_t source = cull::kNone, cell = cull::kNone, levels = 0; float point[3] = {0, 0, 0}; float factor = -1; bool listed = false, leaves = false; };  // factor < 0: no range; listed: in range_free_groups
     struct RangeCell {
         std::uint64_t key = 0;                              // its place in range_cell_ids
         std::array<float, 6> box{3.4e38f, 3.4e38f, 3.4e38f, -3.4e38f, -3.4e38f, -3.4e38f};  // its groups' reference points
         float factor = 0;                                   // their largest range factor
         bool out = false, words_out = false, picks_out = false, casters_out = false;  // past range this frame; its groups' words, its slots' picks and the caster observer say so
+        bool leaves = false, left = false;                  // a group of it does; the frame camera saw the last of them go
         std::vector<std::uint32_t> groups, slots;
     };
-    struct KeyRange { std::array<float, 6> box{3.4e38f, 3.4e38f, 3.4e38f, -3.4e38f, -3.4e38f, -3.4e38f}; float factor = 0; };  // factor < 0: a member without a range
+    struct KeyRange { std::array<float, 6> box{3.4e38f, 3.4e38f, 3.4e38f, -3.4e38f, -3.4e38f, -3.4e38f}; float factor = 0; std::uint64_t leaving = 0; };  // factor < 0: a member without a range; leaving: the range pass in which a member's group still fades out
     struct PartialGroup {
         std::vector<std::uint8_t> ready;
         std::uint32_t wanted = cull::kNone, drawn = cull::kNone, previous = cull::kNone;
@@ -851,11 +852,14 @@ struct Renderer::CullState : ShadowObserver {
     bool casters_dirty = true;                      // group_casters and group_cell_slots are made whole, else for the marked groups
     std::uint32_t uncertain_rooms = 0;
     std::uint64_t portal_serial = 0;                // the cells the slots' cell words were found in (manual 15, "Cells and portals")
+    std::uint64_t range_pass = 0;                   // cull_ranges calls
     std::uint64_t range_builds = 0;                 // how often all cells were made
     std::uint64_t range_version = ~0ull;            // the extractor's LOD group version the groups were made from
     std::array<float, 3> range_origin{};
     bool range_dirty = true, key_ranges_dirty = true, key_ranges_all = true, group_fades = false;  // key_ranges_dirty: of the regrouped keys, key_ranges_all: of every key
-    float range_eye[3] = {0, 0, 0}, range_tan = 1, range_reach = 1;  // this frame's eye, tan(fov / 2) and 2^bias with the margin
+    float range_eye[3] = {0, 0, 0}, range_tan = 1, range_reach = 1, range_sway = 0;
+    [[nodiscard]] bool range_out(const std::array<float, 6>& box, float factor) const noexcept;
+    [[nodiscard]] bool key_out(const KeyRange& key) const noexcept { return key.leaving != range_pass && range_out(key.box, key.factor); }
     bool range_ortho = false;
     std::uint32_t range_out_slots = 0, range_out_cells = 0, range_widened = 0;  // range_widened: groups that widened a cell since the cells were made
     std::vector<std::uint32_t> animate_slots;  // slots whose pick the CPU makes (Animate Cross-fading), by their animate index

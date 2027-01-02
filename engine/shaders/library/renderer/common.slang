@@ -747,6 +747,22 @@ public void lod_fade_clip(float2 pixel, float fade, float phase) {
     float keep = fade - sign_or_one(fade) * threshold;
     if (fade != 0.0 && keep < 0.0) discard;
 }
+// The samples a level of a fade keeps: its share of them in every pixel, the part of one left over by the dither; the other level keeps the rest
+public uint lod_fade_samples(float2 pixel, float fade, float phase, uint samples) {  // source: own, manual 15 "LOD cross-fade"
+    if (fade == 0.0) return 0xFFFFFFFFu;
+    if (samples < 2u) { lod_fade_clip(pixel, fade, phase); return 0xFFFFFFFFu; }
+    float threshold = abs(sample_bindless_level(gCamera.dither_texture, gCamera.dither_sampler, pixel * gCamera.dither_inv_size, 0.0).a);
+    if (phase != 0.0) threshold = frac(threshold + phase);
+    threshold = (threshold * 255.0 + 0.5) / 256.0;
+    uint taken = uint(abs(fade) * float(samples) + threshold);
+    // Bit-reversed sample order splits every half-covered leaf evenly at four and eight samples.
+    uint row = samples > 4u ? (taken < 4u ? 0x15110100u : 0x7F775755u) : 0x07050100u;
+    uint all = (1u << samples) - 1u;
+    uint kept = taken >= samples ? all : (row >> ((taken & 3u) * 8u)) & 0xFFu;
+    if (fade < 0.0) kept = all ^ kept;
+    if (kept == 0u) discard;
+    return kept;
+}
 
 // A renderer dissolving by its user value (bounds_max.w bits): bit 31 set = fading, bits 0..7 = how much shows, 4 x 4 Bayer.
 // source: ucsb2011, own, manual 15 "Options of the Lit material"

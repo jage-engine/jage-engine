@@ -216,7 +216,7 @@ std::vector<const scene::Entity*> groups_of(const scene::Document& expanded, sce
 // The group the switch makes: one endless level around the meshes of `drawn`, in the root's space.
 bool whole_group(const scene::Document& expanded, const scene::Entity& root, std::span<const scene::LocalId> drawn, const MeshBox& box, LodGroup& group, std::string& why) {
     group = {};
-    group.cross_fade = true;
+    group.cross_fade = group.animate_cross_fade = true;
     (void)group.levels.push_back(LodLevel{0.0f, 0.05f});
     schema::Vec3 lo{}, hi{};
     bool first = true;
@@ -249,7 +249,7 @@ bool made_by_switch(const scene::Document& expanded, const scene::Entity& root, 
     std::string unread;
     if (!whole_group(expanded, root, drawn, box, made, unread)) return false;
     const auto near = [slack = 1e-4f * made.size](float a, float b) { return std::fabs(a - b) <= slack; };
-    return group.cross_fade == made.cross_fade && group.animate_cross_fade == made.animate_cross_fade && group.levels[0].fade_width == made.levels[0].fade_width && near(group.size, made.size) &&
+    return group.cross_fade == made.cross_fade && group.levels[0].fade_width == made.levels[0].fade_width && near(group.size, made.size) &&
            near(group.reference_point.x, made.reference_point.x) && near(group.reference_point.y, made.reference_point.y) && near(group.reference_point.z, made.reference_point.z);
 }
 

@@ -1853,8 +1853,14 @@ static const bool kSGClips = false;
 #else
 static const bool kSGClips = true;
 #endif
-// source: own, manual 15 "LOD cross-fade"
-void sg_lod_fade_clip(float2 pixel, float fade) { if (kSGClips) lod_fade_clip(pixel, fade, gCamera.jitter.z); }
+static uint sg_fade_kept = 0xFFFFFFFFu;  // the samples the level fade leaves the pixel
+void sg_lod_fade_clip(float2 pixel, float fade) {  // source: own, manual 15 "LOD cross-fade"
+#ifdef JAGE_SG_SAMPLES
+    sg_fade_kept = lod_fade_samples(pixel, fade, gCamera.jitter.z, gPush.samples);
+#else
+    if (kSGClips) lod_fade_clip(pixel, fade, gCamera.jitter.z);
+#endif
+}
 
 // the alpha block, the fragment discarded below the clip threshold when the material clips
 // source: own, manual 21 "Master stack"
@@ -1885,6 +1891,7 @@ float sg_cover(inout SGForwardOut o, Material m, float share, float3 position) {
 #ifdef JAGE_SG_SAMPLES
     o.samples = shares ? share_samples(share, gPush.samples, position + gCamera.world_origin.xyz) : 0xFFFFFFFFu;
     shares = false;
+    o.samples &= sg_fade_kept;
 #endif
     return (m.flags & kFlagTransparent) != 0u || shares ? share : 1.0;
 }
@@ -1895,8 +1902,8 @@ float sg_cover(inout SGForwardOut o, Material m, float share, float3 position) {
 SGForwardOut sg_forward_coverage<let FLAT : bool>(SGVaryings input, SGSurface sd) {
     Material m = material_at(sg_material);
     SGForwardOut o;
-    o.color = float4(0.0, 0.0, 0.0, sg_cover(o, m, sg_forward_alpha(sd, m), input.world_position));
     sg_lod_fade_clip(input.position.xy, sg_stage_instance<FLAT>(input.instance).lod_fade);
+    o.color = float4(0.0, 0.0, 0.0, sg_cover(o, m, sg_forward_alpha(sd, m), input.world_position));
     return o;
 }
 #endif
@@ -2402,7 +2409,7 @@ SGDepthNormalsOut sg_depth_normals_of<let FLAT : bool>(SGVaryings input, bool fr
     Instance inst = sg_stage_instance<FLAT>(input.instance);
     Material m = material_at(sg_material);
     if (kSGClips) sg_alpha(sd, m.flags);
-    sg_lod_fade_clip(input.position.xy, inst.lod_fade);
+    if (kSGClips) lod_fade_clip(input.position.xy, inst.lod_fade, gCamera.jitter.z);
     SGDepthNormalsOut o;
     const float3 normal = sg_normal_ws(input, sd, blocks);
 #ifdef JAGE_FORWARD_SKIN

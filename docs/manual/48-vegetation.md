@@ -48,6 +48,12 @@ These triangle counts are starting points for making meshes. Check the silhouett
 
 A table has 128 keys. Each plant uses one key per level, including the first. For example, 31 plants with three levels each use 93 keys. To use the levels derived from a single mesh again, clear the list of own levels.
 
+### Choose how a plant changes its level
+
+Painted plants need no setting. Each one changes at its own distance: it shrinks to nothing and grows back as the next mesh, so no two meshes of it are ever mixed.
+
+A tree or shrub placed as a prefab changes with its `LodGroup`. Turn on `cross_fade` and `animate_cross_fade` there. The change then takes half a second, also the one to the far picture of an `Impostor`, and a camera that rests always sees one whole plant. With `cross_fade` alone the plant stays a mix of two levels for as long as the camera stands between them.
+
 ### Interpret the cell values
 
 | Field | What it means |

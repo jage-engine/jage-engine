@@ -6,6 +6,9 @@ import common;
 import lighting;
 #include "instance_id.slang"
 #include "records_ops.slang"
+#if !JAGE_BINDLESS_SLOTS
+#define PLAIN_FADES 1
+#endif
 #include "plain_lit_surface.slang"
 
 // DrawPush of lit.slang
@@ -47,8 +50,15 @@ PlainVOut vsPlain(float3 position : POSITION, float3 normal : NORMAL, float2 uv0
 [shader("fragment")]
 PlainOut fsPlain(PlainVOut i, bool front : SV_IsFrontFace) {
     bool cut = plain_cut(plain_material(), i.uv, gCamera.texture_lod.x);
+#ifdef PLAIN_FADES
+    const uint kept = lod_fade_samples(i.position.xy, asfloat(i.instance.z), gCamera.jitter.z, gCamera.sun_visibility.w);
+#else
     lod_fade_clip(i.position.xy, asfloat(i.instance.z), gCamera.jitter.z);
+#endif
     PlainOut r = plain_lit(i.world_position, plain_normal(i.normal, front), i.position.xy, i.instance.y, (i.instance.x >> 8u) & 0xFFu, (i.instance.x & kInstanceNoReceiveShadows) == 0u, gPush.ssao, gPush.ssao_sampler, i.clip_now, i.clip_prev, i.instance.w);
+#ifdef PLAIN_FADES
+    r.samples = kept;
+#endif
     if (cut) discard;
     return r;
 }

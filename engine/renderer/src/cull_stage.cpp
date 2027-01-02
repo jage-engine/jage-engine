@@ -1575,17 +1575,18 @@ std::uint64_t range_cell_key(const float p[3]) noexcept {
 void expand_point(std::array<float, 6>& box, const float p[3]) noexcept {
     for (int k = 0; k < 3; ++k) { box[static_cast<std::size_t>(k)] = std::min(box[static_cast<std::size_t>(k)], p[k]); box[static_cast<std::size_t>(k) + 3] = std::max(box[static_cast<std::size_t>(k) + 3], p[k]); }
 }
-// the eye past a box's range: its distance times tan(fov / 2) beyond the range factor times 2^bias with the margin
-bool range_out(const std::array<float, 6>& box, float factor, const float eye[3], float tan_half, float reach) noexcept {
+}  // namespace
+
+// Both the live eye and the one held for level changes must be past the box's range.
+bool Renderer::CullState::range_out(const std::array<float, 6>& box, float factor) const noexcept {
     if (factor < 0 || box[0] > box[3]) return false;
     float d2 = 0;
     for (int k = 0; k < 3; ++k) {
-        const float d = std::max({box[static_cast<std::size_t>(k)] - eye[k], 0.0f, eye[k] - box[static_cast<std::size_t>(k) + 3]});
+        const float d = std::max({box[static_cast<std::size_t>(k)] - range_eye[k], 0.0f, range_eye[k] - box[static_cast<std::size_t>(k) + 3]});
         d2 += d * d;
     }
-    return std::sqrt(d2) * tan_half > factor * reach;
+    return (std::sqrt(d2) - range_sway) * range_tan > factor * range_reach;
 }
-}  // namespace
 
 // The LOD groups and their ranges, following the extractor's changes. A group keeps its number while it stands, one that comes takes the lowest free one;
 // all cells are made again only when the origin moves or many groups widened theirs.
@@ -1606,10 +1607,10 @@ void Renderer::cull_groups() {
         const schema::Vec3 pt = group_point(groups[i]);
         rg.point[0] = pt.x; rg.point[1] = pt.y; rg.point[2] = pt.z;
         const float factor = lg.size * group_scale(groups[i]) / (2 * lowest);
-        // Animate Cross-fading fades a group out after it left its range, so it keeps none
-        // nor does one with a bound impostor, which draws past every level
-        const bool ranged = !lg.levels.empty() && lowest > 0 && !(groups[i].impostor_height > 0) && !(lg.cross_fade && lg.animate_cross_fade) && std::isfinite(factor) && factor >= 0 && std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z);
+        // one with a bound impostor draws past every level, so it keeps none
+        const bool ranged = !lg.levels.empty() && lowest > 0 && !(groups[i].impostor_height > 0) && std::isfinite(factor) && factor >= 0 && std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z);
         rg.factor = ranged ? factor : -1.0f;
+        rg.leaves = lg.cross_fade && lg.animate_cross_fade;
         return rg;
     };
     // its own words for the shadow views' pick, their device pages where they changed
@@ -1634,7 +1635,7 @@ void Renderer::cull_groups() {
     const auto update = [&](std::uint32_t g, CullState::RangeGroup next) {
         CullState::RangeGroup& rg = c.range_groups[g];
         next.cell = rg.cell; next.listed = rg.listed;
-        const bool same = rg.point[0] == next.point[0] && rg.point[1] == next.point[1] && rg.point[2] == next.point[2] && rg.factor == next.factor && rg.levels == next.levels;
+        const bool same = rg.point[0] == next.point[0] && rg.point[1] == next.point[1] && rg.point[2] == next.point[2] && rg.factor == next.factor && rg.levels == next.levels && rg.leaves == next.leaves;
         const bool stays = rg.levels == next.levels && (rg.factor < 0) == (next.factor < 0) && (next.factor < 0 || rg.cell != kNone);
         rg = next;
         if (same || moved || c.range_dirty) return;  // all cells are made again
@@ -1644,6 +1645,8 @@ void Renderer::cull_groups() {
         CullState::RangeCell& rc = c.range_cells[cell];
         expand_point(rc.box, rg.point);
         rc.factor = std::max(rc.factor, rg.factor);
+        rc.leaves = rc.leaves || rg.leaves;
+        rc.left = false;
         rc.words_out = rc.picks_out = false;
         // and the keys its members draw with
         for (const std::uint32_t s : rc.slots) {
@@ -2006,8 +2009,12 @@ void Renderer::cull_seats() {
         }
         rc.box = kEmptyBox;
         rc.factor = 0;
-        rc.words_out = false;
-        for (const std::uint32_t g : rc.groups) { expand_point(rc.box, c.range_groups[g].point); rc.factor = std::max(rc.factor, c.range_groups[g].factor); }
+        rc.words_out = rc.leaves = rc.left = false;
+        for (const std::uint32_t g : rc.groups) {
+            expand_point(rc.box, c.range_groups[g].point);
+            rc.factor = std::max(rc.factor, c.range_groups[g].factor);
+            rc.leaves = rc.leaves || c.range_groups[g].leaves;
+        }
     }
 }
 
@@ -2017,6 +2024,8 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
     CullState& c = *cull_;
     const std::uint32_t slots = static_cast<std::uint32_t>(c.records.size());
     const std::uint32_t groups = static_cast<std::uint32_t>(c.groups.size());
+    ++c.range_pass;
+    if (history()) fade_stands_ = std::exchange(fade_time_, settings.time_seconds) == settings.time_seconds ? fade_stands_ + 1 : 0;
     if (c.range_dirty) {
         // the groups' cells and slots; a member at a level past its group's levels draws while the group picks none, so its group keeps no range
         std::vector<std::uint8_t> free(groups, 0);
@@ -2043,6 +2052,7 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
             cell.groups.push_back(g);
             expand_point(cell.box, rg.point);
             cell.factor = std::max(cell.factor, rg.factor);
+            cell.leaves = cell.leaves || rg.leaves;
         }
         for (std::uint32_t s = 0; s < slots; ++s) {
             const std::uint32_t g = c.records[s].group;
@@ -2108,6 +2118,9 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
     const schema::Vec3 eye = camera_.world.transform_point({0, 0, 0});
     const float tan_half = static_cast<float>(core::detmath::tan(static_cast<double>(camera_.camera.fov * 3.14159265f / 360)));
     c.range_eye[0] = eye.x; c.range_eye[1] = eye.y; c.range_eye[2] = eye.z;
+    const schema::Vec3 held = level_eye(eye);
+    const float dx = eye.x - held.x, dy = eye.y - held.y, dz = eye.z - held.z;
+    c.range_sway = std::sqrt((dx * dx + dy * dy) + dz * dz);
     c.range_tan = tan_half;
     c.range_reach = std::pow(2.0f, settings.lod_bias) * 1.0009765625f;
     c.range_ortho = camera_.camera.orthographic;
@@ -2123,25 +2136,50 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         c.group_fades = c.group_fades || p.other != kNone;
     };
     const std::vector<ExtractedLodGroup>& extracted = extractor_.lod_groups;
+    const auto pick = [&](std::uint32_t source) { return pick_group(extracted[source], settings, eye, tan_half); };
+    // A group can leave before the other groups in its cell.
+    const auto hold_keys = [&](const CullState::RangeCell& cell) {
+        for (const std::uint32_t s : cell.slots) {
+            const std::uint32_t g = c.records[s].group;
+            if (c.group_words[static_cast<std::size_t>(g) * cull::kGroupWords + 1] == kNone) continue;
+            const std::uint32_t kind = s < c.slot_kind.size() ? c.slot_kind[s] : kNone;
+            if (kind == kNone) continue;
+            for (const auto& m : c.kinds[kind].camera_mult) if (m.first < c.camera_ranges.size()) c.camera_ranges[m.first].leaving = c.range_pass;
+            for (const auto& m : c.kinds[kind].shadow_mult) if (m.first < c.shadow_ranges.size()) c.shadow_ranges[m.first].leaving = c.range_pass;
+        }
+    };
     for (CullState::RangeCell& cell : c.range_cells) {
         if (cell.groups.empty()) continue;
         const bool was = cell.out;
-        cell.out = !c.range_ortho && range_out(cell.box, cell.factor, c.range_eye, tan_half, c.range_reach);
+        cell.out = !c.range_ortho && c.range_out(cell.box, cell.factor);
+        if (!cell.out) cell.left = cell.left && !history();
+        if (!cell.out || (cell.leaves && !cell.left && settings.lod_cross_fade)) {
+            stats_.lod_group_picks += static_cast<std::uint32_t>(cell.groups.size());
+            bool leaving = false;
+            for (const std::uint32_t g : cell.groups) {
+                const CullState::RangeGroup& rg = c.range_groups[g];
+                const GroupPick p = pick(rg.source);
+                write(g, p);
+                leaving = leaving || (p.other != kNone && rg.leaves);
+            }
+            cell.words_out = false;
+            if (leaving) hold_keys(cell);
+            if (cell.out) {
+                cell.out = !leaving;
+                cell.left = cell.out && history();
+            }
+        }
         if (cell.out != was) { for (const std::uint32_t s : cell.slots) c.slot_out[s] = cell.out ? 1 : 0; c.decide_dirty = true; }
         if (cell.out) {
             ++c.range_out_cells;
             c.range_out_slots += static_cast<std::uint32_t>(cell.slots.size());
             if (!cell.words_out) for (const std::uint32_t g : cell.groups) write(g, GroupPick{kNone, kNone, 0.0f});
             cell.words_out = true;
-            continue;
         }
-        cell.words_out = false;
-        stats_.lod_group_picks += static_cast<std::uint32_t>(cell.groups.size());
-        for (const std::uint32_t g : cell.groups) write(g, pick_group(extracted[c.range_groups[g].source], settings, eye, tan_half));
     }
     for (const std::uint32_t g : c.range_free_groups) {
         const std::uint32_t src = c.range_groups[g].source;
-        if (src < extracted.size()) write(g, pick_group(extracted[src], settings, eye, tan_half));
+        if (src < extracted.size()) write(g, pick(src));
     }
     // Keep the camera's group choice while a proxy replaces or fades any member.
     if (group_levels) c.group_cell_slots.each([&](std::uint32_t slot) {
@@ -2565,7 +2603,7 @@ void Renderer::cull_gpu_buckets(const RenderSettings& settings, std::uint32_t li
         if (g.members == 0 || g.high == 0 || (g.layers & c.frame[cull::kFLayers]) == 0 || (!c.fades && c.camera_fading[k] != 0)) continue;
         if (frustum && cull::box_outside(planes, g.box.data(), g.box.data() + 3)) continue;
         // every member's group past its range (manual 15, "Range cells")
-        if (!c.range_ortho && g.ungrouped == 0 && k < c.camera_ranges.size() && range_out(c.camera_ranges[k].box, c.camera_ranges[k].factor, c.range_eye, c.range_tan, c.range_reach)) continue;
+        if (!c.range_ortho && g.ungrouped == 0 && k < c.camera_ranges.size() && c.key_out(c.camera_ranges[k])) continue;
         if (c.camera_keys[k].flipped != 0) (void)effective_bucket_flipped(c.camera_keys[k].material, true, true);
         c.frame_buckets.push_back(k);
     }
@@ -2654,7 +2692,7 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
         // per view a key the GPU draws: members whose box can meet the view and whose groups are in range, a clip variant only where a fade or the material reaches it
         c.frame[cull::kFFlags] |= cull::kGpuShadows;
         std::vector<std::uint8_t> out(keys, 0);
-        for (std::size_t k = 0; k < keys && !c.range_ortho; ++k) out[k] = c.shadow.regions[k].ungrouped == 0 && k < c.shadow_ranges.size() && range_out(c.shadow_ranges[k].box, c.shadow_ranges[k].factor, c.range_eye, c.range_tan, c.range_reach) ? 1 : 0;
+        for (std::size_t k = 0; k < keys && !c.range_ortho; ++k) out[k] = c.shadow.regions[k].ungrouped == 0 && k < c.shadow_ranges.size() && c.key_out(c.shadow_ranges[k]) ? 1 : 0;
         std::vector<std::uint8_t> moves(keys, 0);
         c.movers.each([&](std::uint32_t slot) {
             if (slot < slots && c.slot_kind[slot] != kNone) for (const auto& m : c.kinds[c.slot_kind[slot]].shadow_mult) moves[m.first] = 1;

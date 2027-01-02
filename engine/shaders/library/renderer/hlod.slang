@@ -87,6 +87,9 @@ HlodVOut vsHlod<let V : uint>(float3 position : POSITION, float3 normal : NORMAL
 
 struct HlodOut {
     float4 color : SV_Target0;
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    uint samples : SV_Coverage;
+#endif
 #ifdef JAGE_FORWARD_MOTION
     float4 velocity : SV_Target1;  // rg motion, b 0, a the reactive value (common.slang motion_out)
     float depth : SV_Target2;
@@ -100,7 +103,11 @@ struct HlodOut {
 HlodOut fsHlod<let V : uint>(HlodVOut i) {
     Material m = hlod_material();
     float2 pixel = i.position.xy;
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    const uint kept = lod_fade_samples(pixel, asfloat(i.instance.z), gCamera.jitter.z, gCamera.sun_visibility.w);
+#else
     if ((V & kLitLodFade) != 0u) lod_fade_clip(pixel, asfloat(i.instance.z), gCamera.jitter.z);
+#endif
     uint inst_flags = i.instance.x, layers = i.instance.y;
     Surface s;
     s.position = i.COVERED_POSITION;
@@ -142,6 +149,9 @@ HlodOut fsHlod<let V : uint>(HlodVOut i) {
 #endif
     uint probe = (inst_flags >> 8u) & 0xFFu;
     HlodOut r;
+#if defined(JAGE_FADE_SAMPLES) && !JAGE_BINDLESS_SLOTS
+    r.samples = kept;
+#endif
 #ifdef JAGE_FORWARD_MOTION
     r.velocity = motion_out(i.clip_now, i.clip_prev, 0.0);
     r.depth = view_depth;

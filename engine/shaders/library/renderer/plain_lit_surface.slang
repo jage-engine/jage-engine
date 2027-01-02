@@ -5,6 +5,9 @@ static const float kPlainSmoothness = 0.2;
 
 struct PlainOut {
     float4 color : SV_Target0;
+#ifdef PLAIN_FADES
+    uint samples : SV_Coverage;
+#endif
 #ifdef JAGE_FORWARD_MOTION
     float4 velocity : SV_Target1;
     float depth : SV_Target2;

@@ -2377,6 +2377,27 @@ std::uint32_t Renderer::impostor_of(const ExtractedInstance& e, const RenderSett
     return it != impostor_binding_.end() ? it->second : 0xFFFFFFFFu;
 }
 
+namespace {
+// Keep the same level on the positive side of the sample mask when a fade reverses.
+auto animated_pair(std::uint32_t current, std::uint32_t previous, float part) noexcept {
+    const float coarse = current > previous ? part : 1.0f - part;
+    return std::tuple{std::max(current, previous), std::min(current, previous), std::max(coarse, 1.0f / 512)};
+}
+}  // namespace
+
+float Renderer::fade_part(const LodFadeState& st, const RenderSettings& settings) noexcept {
+    return settings.lod_cross_fade_duration > 0 ? static_cast<float>((settings.time_seconds - st.start) / static_cast<double>(settings.lod_cross_fade_duration)) : 1.0f;
+}
+// A fade that runs ends before the next change begins, a change back to the level it left turns it round; a camera cut or a paused game changes at once
+void Renderer::turn_fade(LodFadeState& st, std::uint32_t level, bool hard, const RenderSettings& settings) const noexcept {
+    constexpr std::uint32_t none = 0xFFFFFFFFu;
+    if (st.current == none || frame_cut_ || (st.current != level && (hard || fade_stands_ >= kFadeStands))) { st.current = level; st.previous = none; return; }
+    if (st.current == level) return;
+    const float t = fade_part(st, settings);
+    if (st.previous == none || t < 0.0f || t >= 1.0f) { st.previous = std::exchange(st.current, level); st.start = settings.time_seconds; }
+    else if (st.previous == level) { std::swap(st.current, st.previous); st.start = settings.time_seconds - static_cast<double>(1.0f - t) * static_cast<double>(settings.lod_cross_fade_duration); }
+}
+
 Renderer::LodPick Renderer::pick_lod(const GpuMesh& mesh, const ExtractedInstance& e, const RenderSettings& settings) {
     LodPick pick;
     pick.levels = static_cast<std::uint32_t>(mesh.lods.size());
@@ -2393,20 +2414,16 @@ Renderer::LodPick Renderer::pick_lod(const GpuMesh& mesh, const ExtractedInstanc
         if (!history()) {
             const auto it = lod_fade_states_.find(e.entity.id());
             if (it == lod_fade_states_.end() || it->second.previous == 0xFFFFFFFFu || it->second.levels != mesh_levels) return pick;
-            const float t = settings.lod_cross_fade_duration > 0 ? static_cast<float>((settings.time_seconds - it->second.start) / static_cast<double>(settings.lod_cross_fade_duration)) : 1.0f;
-            if (t < 1.0f && t >= 0.0f) { pick.lod = it->second.current; pick.other = it->second.previous; pick.fade = std::max(t, 1.0f / 512); }
+            const float t = fade_part(it->second, settings);
+            if (t < 1.0f && t >= 0.0f) std::tie(pick.lod, pick.other, pick.fade) = animated_pair(it->second.current, it->second.previous, t);
             return pick;
         }
         LodFadeState& st = lod_fade_states_[e.entity.id()];
         st.seen = pick_stamp_;
         if (std::exchange(st.levels, mesh_levels) != mesh_levels) st.current = st.previous = 0xFFFFFFFFu;  // levels came: the indices mean others now
-        if (st.current == 0xFFFFFFFFu) st.current = pick.lod;
-        else if (st.current != pick.lod) {
-            const bool hard = !settings.impostor_cross_fade && (st.current >= mesh_levels || pick.lod >= mesh_levels);
-            st.previous = hard ? 0xFFFFFFFFu : st.current; st.current = pick.lod; st.start = settings.time_seconds;
-        }
-        const float t = settings.lod_cross_fade_duration > 0 ? static_cast<float>((settings.time_seconds - st.start) / static_cast<double>(settings.lod_cross_fade_duration)) : 1.0f;
-        if (st.previous != 0xFFFFFFFFu && t < 1.0f && t >= 0.0f) { pick.lod = st.current; pick.other = st.previous; pick.fade = std::max(t, 1.0f / 512); }
+        turn_fade(st, pick.lod, !settings.impostor_cross_fade && (st.current >= mesh_levels || pick.lod >= mesh_levels), settings);
+        const float t = fade_part(st, settings);
+        if (st.previous != 0xFFFFFFFFu && t < 1.0f && t >= 0.0f) std::tie(pick.lod, pick.other, pick.fade) = animated_pair(st.current, st.previous, t);
         return pick;
     }
     return pick;  // Fade Transition Width: the cull stage's pick (cull::pick_of)
@@ -3633,13 +3650,10 @@ Renderer::GroupPick Renderer::pick_group(const ExtractedLodGroup& g, const Rende
     if (g.group.cross_fade && settings.lod_cross_fade) {
         if (g.group.animate_cross_fade) {
             LodFadeState& st = group_fade_states_[g.entity];
-            if (st.current == 0xFFFFFFFFu) st.current = pick.level;
-            else if (st.current != pick.level && history()) {
-                const bool hard = !settings.impostor_cross_fade && g.impostor_height > 0 && (st.current >= count || pick.level >= count);
-                st.previous = hard ? 0xFFFFFFFFu : st.current; st.current = pick.level; st.start = settings.time_seconds;
-            }
-            const float t = settings.lod_cross_fade_duration > 0 ? static_cast<float>((settings.time_seconds - st.start) / static_cast<double>(settings.lod_cross_fade_duration)) : 1.0f;
-            if (st.previous != 0xFFFFFFFFu && t >= 0.0f && t < 1.0f) { pick.level = st.current; pick.other = st.previous; pick.fade = std::max(t, 1.0f / 512); }
+            if (std::exchange(st.levels, static_cast<std::uint32_t>(count)) != count) st.current = st.previous = cull::kNone;
+            if (history() || st.current == 0xFFFFFFFFu) turn_fade(st, pick.level, !settings.impostor_cross_fade && g.impostor_height > 0 && (st.current >= count || pick.level >= count), settings);
+            const float t = fade_part(st, settings);
+            if (st.previous != 0xFFFFFFFFu && t >= 0.0f && t < 1.0f) std::tie(pick.level, pick.other, pick.fade) = animated_pair(st.current, st.previous, t);
         } else if (pick.level < count) {
             const bool to_impostor = g.impostor_height > 0 && g.impostor_height >= g.group.levels[pick.level].screen_height;
             const float low = to_impostor ? g.impostor_height : g.group.levels[pick.level].screen_height;
@@ -3694,6 +3708,8 @@ void Renderer::reset_world_state() {
     impostor_override_warned_.clear();
     lod_fade_states_.clear();
     group_fade_states_.clear();
+    fade_stands_ = 0;
+    fade_time_ = -1;
     has_prev_camera_ = false;
     reset_skin_history();  // entity ids repeat between worlds
     restart_exposure();    // the probes ask for it before the frame's exposure is resolved

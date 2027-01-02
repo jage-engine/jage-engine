@@ -2363,6 +2363,87 @@ JAGE_TEST(cullgpu, animate_cross_fading_picks_list_alike_on_both_stages) {
     JAGE_CHECK(b.r->render_to_image(b.world, b.settings, img, error) && b.r->stats().lod_fading >= 1 && b.r->stats().gpu_cull);
 }
 
+// A group with an animated fade that leaves its range fades out alike on both stages, then its cell is out like any other and is not picked.
+JAGE_TEST(cullgpu, an_animated_group_fades_out_past_its_range_and_its_cell_goes_out) {
+    Bench b;
+    if (!b.ready()) return;
+    const std::vector<jage::ecs::Entity> far = far_cell(b);
+    for (const jage::ecs::Entity e : far) {
+        rn::LodGroup* g = b.world.get<rn::LodGroup>(e);
+        g->cross_fade = g->animate_cross_fade = true;
+        g->levels = {};
+        (void)g->levels.push_back({0.01f, 0});
+    }
+    b.world.advance_tick();
+    std::vector<std::uint8_t> img;
+    std::string error;
+    const auto draw = [&](double at, float lowest) {
+        for (const jage::ecs::Entity e : far) b.world.get<rn::LodGroup>(e)->levels[0].screen_height = lowest;
+        b.world.advance_tick();
+        b.settings.time_seconds = at;
+        JAGE_CHECK(b.r->render_to_image(b.world, b.settings, img, error));
+        return b.r->stats();
+    };
+    b.settings.cull_stage = rn::CullStage::Cpu;
+    JAGE_CHECK(draw(0, 0.01f).range_cells_out == 0);
+    // the lowest height rises over the groups' own: they are past their range at once
+    const auto leaving = draw(1, 0.9f);
+    JAGE_CHECK(leaving.lod_fading >= far.size() && leaving.range_cells_out == 0);
+    b.settings.time_seconds = 1.2;
+    (void)check_scene("leaving", *b.r, b.world, b.settings);
+    b.settings.cull_stage = rn::CullStage::Cpu;
+    const auto gone = draw(1.6, 0.9f);
+    std::printf("    leaving %u fading, %u cells out; gone %u fading, %u cells out, %u slots\n", leaving.lod_fading, leaving.range_cells_out, gone.lod_fading, gone.range_cells_out, gone.range_culled);
+    JAGE_CHECK(gone.lod_fading == 0 && gone.range_cells_out >= 1 && gone.range_culled >= far.size());
+    const auto back = draw(3, 0.01f);
+    JAGE_CHECK(back.lod_fading >= far.size() && back.range_cells_out == 0);
+}
+
+JAGE_TEST(cullgpu, a_shorter_range_keeps_its_draw_during_sway_and_fade_in_a_shared_cell) {
+    Bench b;
+    if (!b.ready()) return;
+    b.world.get<rn::Camera>(b.ts.camera)->fov = 60;
+    b.settings.lod_bias = 0;
+    b.settings.local_shadow_cache = false;
+    const auto member = [&](float x, std::uint32_t mesh, std::uint64_t id, float range) {
+        const auto e = b.add({x, 2, -4}, mesh, b.ts.materials[1], id);
+        JAGE_CHECK(b.world.add(e, jage::ecs::type_id<rn::LodGroup>()) && b.world.add(e, jage::ecs::type_id<rn::LodMember>()));
+        rn::LodGroup* g = b.world.get<rn::LodGroup>(e);
+        g->size = 1;
+        g->cross_fade = g->animate_cross_fade = true;
+        g->levels.push_back({std::sqrt(3.0f) / (2 * range), 0});
+        *b.world.get<rn::LodMember>(e) = rn::LodMember{jage::schema::EntityRef{e.id()}, 0};
+        return e;
+    };
+    const std::uint64_t ids[] = {member(1, b.ts.mesh_plane, 7400, 10.02f).id()};
+    (void)member(2, b.ts.mesh_cube, 7402, 50);
+    std::string error;
+    const auto draw = [&](float z, double time, bool visible, bool fading) {
+        b.world.get<jage::scene::Transform>(b.ts.camera)->position = {1, 2, z};
+        b.world.advance_tick();
+        b.settings.time_seconds = time;
+        Run cpu, gpu;
+        JAGE_CHECK(render(*b.r, b.world, b.settings, rn::CullStage::Cpu, cpu, error));
+        JAGE_CHECK(render(*b.r, b.world, b.settings, rn::CullStage::Gpu, gpu, error));
+        std::vector<std::uint32_t> slots;
+        b.r->store_slots_of(ids, slots);
+        const auto drawn = [&](const Run& run) {
+            std::vector<ListEntry> list;
+            JAGE_CHECK(entries_of(run.lists, list) && slots.size() == 1);
+            return !slots.empty() && std::any_of(list.begin(), list.end(), [&](const ListEntry& e) { return e.view == 0 && (e.slot & rn::kVisibleIndex) == slots[0]; });
+        };
+        const bool cpu_drawn = drawn(cpu), gpu_drawn = drawn(gpu);
+        std::printf("    shared cell at %.2f m: CPU %d GPU %d fading %u\n", static_cast<double>(z + 4), cpu_drawn, gpu_drawn, cpu.stats.lod_fading);
+        JAGE_CHECK(gpu.gpu && gpu.stats.range_cells_out == 0 && (cpu.stats.lod_fading != 0) == fading);
+        JAGE_CHECK(cpu_drawn == visible && gpu_drawn == visible && lists_within("shared cell", *b.r, cpu.lists, gpu.lists));
+    };
+    draw(6, 0, true, false);
+    draw(6.08f, 0.1, true, false);
+    draw(6.2f, 0.2, true, true);
+    draw(6.2f, 0.4, true, true);
+    draw(6.2f, 0.8, false, false);
+}
+
 JAGE_TEST(cullgpu, changing_only_the_index_count_updates_both_draw_lists_without_rebuilding_the_tables) {
     Bench b;
     if (!b.ready()) return;

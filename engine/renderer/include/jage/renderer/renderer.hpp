@@ -4631,6 +4631,11 @@ private:
     struct LodFadeState { std::uint32_t current = 0xFFFFFFFFu, previous = 0xFFFFFFFFu; double start = 0; std::uint32_t seen = 0, levels = 0; };  // `levels`: the mesh's, the impostor comes after them
     std::uint32_t pick_stamp_ = 0;  // build_frame's count: a fade state its frame camera did not pick is dropped
     std::unordered_map<std::uint64_t, LodFadeState> lod_fade_states_;
+    static constexpr std::uint32_t kFadeStands = 8;  // frames of one time: the game is paused
+    double fade_time_ = -1;
+    std::uint32_t fade_stands_ = 0;
+    [[nodiscard]] static float fade_part(const LodFadeState& st, const RenderSettings& settings) noexcept;
+    void turn_fade(LodFadeState& st, std::uint32_t level, bool hard, const RenderSettings& settings) const noexcept;
     // this frame's picks per extracted instance, shared by the camera and the shadows (the main camera's level); parts read their primitive 0's
     // the cull stage (cull_stage.cpp): records by store slot, slot tables, the CPU stage and the GPU stage's passes
     struct CullState;

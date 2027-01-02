@@ -383,6 +383,7 @@ engine/renderer/tests/ref/cull/city-off.u32	d5c69921dae716e7c9c7549cdae2d58d34c1
 engine/renderer/tests/ref/cull/hlod-600.u32	23cd149e5693d778ebe851e5c4a4b390c46e5d9e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/hs20-off.u32	c5dfb06a723e6042f676ab0eefff237f15d4b556	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/hs20-on.u32	f6279fdb641bbea8b89a007eb1065a8ce9a949d7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/leaving.u32	146de56c8f1a85c7c302cb9f7fea668baeab65f8	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/lod-group.u32	a463f6f80c5481ee21f0410d110cc811e6ecf9fe	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/open-off.u32	667e81ee990c8fa8f3e595ec249ed646999f8baa	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/orthographic.u32	0fb0497372bfc8232188ea063b31f9e1c5fe6888	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
@@ -416,7 +417,7 @@ engine/renderer/tests/ref/gi-emissive.vulkan.rgba	c2d417498a4ce20a45f7ceee3fa5bd
 engine/renderer/tests/ref/gi_bleed.f64	2122a68b0f95555af7d8ad1a21b5259cf4e743cb	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/impostor/tree_atlas.u8	517fd184c8b676691e8e4cc42a04df135c3fea1c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/impostors-low.rgba	973c3fffc1105db2555cf025c75b9afa488fee25	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/impostors.rgba	7c46290f4ca491f1cf823d70c8bdba939d05acaf	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/impostors.rgba	8e867738c42f0faeb5ff87fa964cdfefe28ec0a6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/material-draw-blit.rgba	b92def61ea41165c8aa56f951cebf664d5a07ced	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/material-draw-graph.rgba	b6a1103945cdb09227d4a3f78f74cd165a6d5ea4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/material-draw-mesh.rgba	a290b1ae608f6d86b6e77dc4fa32ec050ed22a29	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py

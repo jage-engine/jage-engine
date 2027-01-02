@@ -251,6 +251,9 @@ FSOut fsGroundSplat(SplatVOut i, bool front : SV_IsFrontFace) {
     FSOut o;
     float share;
     o.color = shade_lit<kLitEveryPath>(splat_frag(i), front, share);
+#ifdef JAGE_LIT_CUTOUT
+    lit_cover(o, share, i.world_position);
+#endif
 #ifdef JAGE_FORWARD_MOTION
     o.velocity = motion_out(i.clip_now, i.clip_prev, material_reactive(lit_material(), o.color));
     o.depth = i.view_depth;
@@ -280,6 +283,9 @@ FSOut fsGroundSplatLit<let V : uint>(SplatVOut i, bool front : SV_IsFrontFace) {
     FSOut o;
     float share;
     o.color = shade_lit<V>(splat_frag(i), front, share);
+#ifdef JAGE_LIT_CUTOUT
+    lit_cover(o, share, i.world_position);
+#endif
 #ifdef JAGE_FORWARD_MOTION
     o.velocity = motion_out(i.clip_now, i.clip_prev, material_reactive(lit_material(), o.color));
     o.depth = i.view_depth;
