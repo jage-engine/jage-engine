@@ -1574,6 +1574,94 @@ constexpr double kWayShown = 0.1;
 bool painted(const MeshPrimitive& m) {
     return std::any_of(m.colors.begin(), m.colors.end(), [&m](const Vec4& c) { const Vec4& f = m.colors.front(); return c.x != f.x || c.y != f.y || c.z != f.z || c.w != f.w; });
 }
+// One side of a mesh that has each triangle twice, the second turned round, and how the other side's vertices differ from it.
+struct OneSide {
+    MeshPrimitive front;
+    float normal = 1, tangent = 1, hand = 1;  // what turns the front's normal, tangent and handedness into the back's
+};
+// Nothing for any other mesh, or where a back has a texture place, a paint or a normal of its own.
+std::optional<OneSide> one_side_of(const MeshPrimitive& m, const Pieces& pieces) {
+    constexpr std::uint32_t kNone = 0xFFFFFFFFu;
+    const std::size_t count = m.indices.size() / 3;
+    if (count < 2 || count % 2 != 0 || !m.joints.empty() || !m.shapes.empty()) return std::nullopt;
+    const auto& place = pieces.place;
+    std::vector<std::uint32_t> twin(count, kNone);
+    std::map<std::array<std::uint32_t, 3>, std::uint32_t> first;
+    const auto at = [&](std::size_t t, std::size_t k) { return place[m.indices[t * 3 + k % 3]]; };
+    const auto places = [&](std::size_t t) { std::array<std::uint32_t, 3> key = {at(t, 0), at(t, 1), at(t, 2)}; std::sort(key.begin(), key.end()); return key; };
+    std::size_t back = 1;  // most meshes end here
+    while (back < count && places(back) != places(0)) ++back;
+    if (back == count) return std::nullopt;
+    for (std::uint32_t t = 0; t < count; ++t) {
+        const std::array<std::uint32_t, 3> key = places(t);
+        if (key[0] == key[1] || key[1] == key[2]) return std::nullopt;
+        if (const auto [it, fresh] = first.emplace(key, t); !fresh) {
+            if (twin[it->second] != kNone) return std::nullopt;
+            twin[it->second] = t; twin[t] = it->second;
+        }
+    }
+    if (std::find(twin.begin(), twin.end(), kNone) != twin.end()) return std::nullopt;
+    OneSide out;
+    bool fresh = true;
+    const auto same = [](const auto& stream, std::uint32_t a, std::uint32_t b) { return stream.empty() || std::memcmp(&stream[a], &stream[b], sizeof(stream[a])) == 0; };
+    // plus or minus one where two directions agree or oppose, nothing between
+    const auto sign = [](double cosine) { return cosine > 0.999 ? 1.0f : cosine < -0.999 ? -1.0f : 0.0f; };
+    for (std::uint32_t t = 0; t < count; ++t) {
+        if (twin[t] < t) continue;
+        std::size_t j = 0;
+        while (j < 3 && at(twin[t], j) != at(t, 0)) ++j;
+        if (at(twin[t], j + 2) != at(t, 1)) return std::nullopt;  // it faces the same way: a triangle drawn twice, not a back
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::uint32_t v = m.indices[t * std::size_t{3} + k], u = m.indices[twin[t] * std::size_t{3} + (j + 3 - k) % 3];
+            if (!same(m.uv0, v, u) || !same(m.uv1, v, u) || !same(m.uv2, v, u) || !same(m.uv3, v, u) || !same(m.colors, v, u)) return std::nullopt;
+            float normal = 1, tangent = 1, hand = 1;
+            if (!m.normals.empty()) { const Vec3 &p = m.normals[v], &q = m.normals[u]; normal = sign(static_cast<double>(p.x) * static_cast<double>(q.x) + static_cast<double>(p.y) * static_cast<double>(q.y) + static_cast<double>(p.z) * static_cast<double>(q.z)); }
+            if (!m.tangents.empty()) {
+                const Vec4 &p = m.tangents[v], &q = m.tangents[u];
+                tangent = sign(static_cast<double>(p.x) * static_cast<double>(q.x) + static_cast<double>(p.y) * static_cast<double>(q.y) + static_cast<double>(p.z) * static_cast<double>(q.z));
+                hand = p.w * q.w < 0 ? -1.0f : 1.0f;
+            }
+            if (fresh) { out.normal = normal; out.tangent = tangent; out.hand = hand; fresh = false; }
+            if (normal == 0 || tangent == 0 || normal != out.normal || tangent != out.tangent || hand != out.hand) return std::nullopt;
+        }
+    }
+    // a piece's triangles are taken from one side: neighbours run along their common edge in opposite directions
+    std::multimap<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> running;  // the triangles that run from one place to another
+    for (std::uint32_t t = 0; t < count; ++t) for (std::size_t k = 0; k < 3; ++k) running.emplace(std::pair{at(t, k), at(t, k + 1)}, t);
+    std::vector<std::uint8_t> state(count, 0);  // 1: the front, 2: the back
+    std::vector<std::uint32_t> next;
+    for (std::uint32_t s = 0; s < count; ++s) {
+        if (state[s] != 0) continue;
+        const auto take = [&](std::uint32_t t) { if (state[t] == 0) { state[t] = 1; state[twin[t]] = 2; next.push_back(t); } };
+        take(s);
+        while (!next.empty()) {
+            const std::uint32_t t = next.back();
+            next.pop_back();
+            for (std::size_t k = 0; k < 3; ++k) for (auto [it, end] = running.equal_range(std::pair{at(t, k + 1), at(t, k)}); it != end; ++it) take(it->second);
+        }
+    }
+    out.front = empty_like(m);
+    std::vector<std::uint32_t> taken(m.positions.size(), kNone);
+    for (std::uint32_t t = 0; t < count; ++t) for (std::size_t k = 0; k < 3 && state[t] == 1; ++k) {
+        const std::uint32_t v = m.indices[t * std::size_t{3} + k];
+        if (taken[v] == kNone) { taken[v] = static_cast<std::uint32_t>(out.front.positions.size()); take_vertex(out.front, m, v, m.positions[v]); }
+        out.front.indices.push_back(taken[v]);
+    }
+    return out;
+}
+void give_back_side(MeshPrimitive& m, const OneSide& side) {
+    const std::vector<std::uint32_t> front = m.indices;
+    std::uint32_t base = 0;
+    if (side.normal < 0 || side.tangent < 0 || side.hand < 0) {
+        const auto n = static_cast<std::uint32_t>(m.positions.size());
+        const MeshPrimitive one = m;
+        for (std::uint32_t v = 0; v < n; ++v) take_vertex(m, one, v, one.positions[v]);
+        for (std::size_t v = n; v < m.normals.size(); ++v) m.normals[v] = {m.normals[v].x * side.normal, m.normals[v].y * side.normal, m.normals[v].z * side.normal};
+        for (std::size_t v = n; v < m.tangents.size(); ++v) { const Vec4 t = m.tangents[v]; m.tangents[v] = {t.x * side.tangent, t.y * side.tangent, t.z * side.tangent, t.w * side.hand}; }
+        base = n;
+    }
+    for (std::size_t t = 0; t + 2 < front.size(); t += 3) m.indices.insert(m.indices.end(), {base + front[t], base + front[t + 2], base + front[t + 1]});
+}
 }  // namespace
 
 MeshBlob build_lod_chain(const MeshPrimitive& primitive, const MeshTarget& target) {
@@ -1585,8 +1673,18 @@ MeshBlob build_lod_chain(const MeshPrimitive& primitive, const MeshTarget& targe
         if (target.meshlets) blob.meshlets = build_meshlets(primitive, target.max_meshlet_vertices, target.max_meshlet_triangles);
         return blob;
     }
-    std::uint32_t tris = static_cast<std::uint32_t>(primitive.indices.size() / 3);
     Pieces pieces = pieces_of(primitive);  // of the last level made
+    // cards with a back lose a triangle and the one behind it together: the levels are those of one side
+    if (const std::optional<OneSide> side = one_side_of(primitive, pieces)) {
+        MeshTarget half = target;
+        half.dense_triangles /= 2;
+        half.meshlets = false;
+        MeshBlob one = build_lod_chain(side->front, half);
+        for (std::size_t i = 1; i < one.lods.size(); ++i) { give_back_side(one.lods[i].mesh, *side); blob.lods.push_back(std::move(one.lods[i])); }
+        if (target.meshlets) blob.meshlets = build_meshlets(primitive, target.max_meshlet_vertices, target.max_meshlet_triangles);
+        return blob;
+    }
+    std::uint32_t tris = static_cast<std::uint32_t>(primitive.indices.size() / 3);
     const bool cards = made_of_cards(primitive, pieces);
     const double blade = cards ? width_after(primitive, pieces, 1.0) : 0.0;
     // a skin or a blend shape bends the surface where the rest pose is flat, a painted one shows where its vertices went: the whole way counts

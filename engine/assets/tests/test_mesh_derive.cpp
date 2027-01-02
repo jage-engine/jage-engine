@@ -3,6 +3,8 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <set>
 #include <string>
 
@@ -637,8 +639,22 @@ JAGE_TEST(mesh_derive, a_crown_of_cards_keeps_its_covered_area_at_half_the_trian
         JAGE_CHECK(l.error >= chain.lods[i - 1].error && l.screen_fraction <= chain.lods[i - 1].screen_fraction);
     }
     JAGE_CHECK(chain.lods[1].error > 0.3f && chain.lods[1].error < 0.4f);  // a card of 0.3 x 0.2 is 0.35 wide with twice the area
-    // closed pieces are things, not leaves: none is dropped, so what is left collapses in place
-    const a::MeshPrimitive things = crown(200, true);
+    const a::MeshPrimitive paired = crown(200, true);
+    const a::MeshBlob paired_levels = a::build_lod_chain(paired, a::MeshTarget{});
+    JAGE_CHECK(paired_levels.lods.size() == 4);
+    for (const a::LodLevel& l : paired_levels.lods) {
+        JAGE_CHECK(valid_mesh(l.mesh) && l.mesh.positions.size() * 3 == l.mesh.indices.size());
+        JAGE_CHECK(std::fabs(surface_area(l.mesh) / surface_area(paired) - 1.0) < 0.03);
+    }
+    // A solid has no reversed twins. Collapse tetrahedra in place.
+    a::MeshPrimitive things = paired;
+    things.indices.clear();
+    for (std::uint32_t b = 0; b < things.positions.size(); b += 4) {
+        things.positions[b + 3].x += things.normals[b].x * 0.1f;
+        things.positions[b + 3].z += things.normals[b].z * 0.1f;
+        things.indices.insert(things.indices.end(), {b, b + 1, b + 2, b, b + 3, b + 1, b, b + 2, b + 3, b + 1, b + 3, b + 2});
+    }
+    set_bounds(things);
     const a::MeshBlob solid = a::build_lod_chain(things, a::MeshTarget{});
     for (const a::LodLevel& l : solid.lods) for (const a::Vec3& v : l.mesh.positions) {
         bool found = false;
@@ -775,6 +791,35 @@ void join(a::MeshPrimitive& m, const a::MeshPrimitive& other) {
     for (const std::uint32_t i : other.indices) m.indices.push_back(b + i);
     set_bounds(m);
 }
+// Each triangle a second time, turned round: on the same vertices, or on its own ones with the normal and the tangent's hand turned
+a::MeshPrimitive with_back(a::MeshPrimitive m, float normal) {
+    const std::vector<std::uint32_t> front = m.indices;
+    const auto n = static_cast<std::uint32_t>(m.positions.size());
+    if (normal < 0) {
+        const a::MeshPrimitive back = m;
+        join(m, back);
+        m.indices = front;
+        for (std::size_t v = n; v < m.normals.size(); ++v) m.normals[v] = {-m.normals[v].x, -m.normals[v].y, -m.normals[v].z};
+    }
+    for (std::size_t t = 0; t < front.size(); t += 3) { const std::uint32_t b = normal < 0 ? n : 0; m.indices.insert(m.indices.end(), {b + front[t], b + front[t + 2], b + front[t + 1]}); }
+    return m;
+}
+// The triangles of a mesh without one turned round on the same three places
+std::size_t without_back(const a::MeshPrimitive& m) {
+    using Corner = std::array<float, 3>;
+    std::map<std::array<Corner, 3>, int> sides;
+    for (std::size_t t = 0; t < m.indices.size(); t += 3) {
+        std::array<Corner, 3> c;
+        for (std::size_t k = 0; k < 3; ++k) { const a::Vec3& p = m.positions[m.indices[t + k]]; c[k] = {p.x, p.y, p.z}; }
+        std::rotate(c.begin(), std::min_element(c.begin(), c.end()), c.end());
+        const bool turned = c[2] < c[1];
+        if (turned) std::swap(c[1], c[2]);
+        sides[c] += turned ? -1 : 1;
+    }
+    std::size_t alone = 0;
+    for (const auto& [c, n] : sides) alone += static_cast<std::size_t>(std::abs(n));
+    return alone;
+}
 // A closed ball among the blades, of `n` rings
 a::MeshPrimitive stone(double radius, std::uint32_t n) {
     a::MeshPrimitive m;
@@ -875,12 +920,71 @@ JAGE_TEST(mesh_derive, bent_stems_among_leaves_say_how_far_they_are_off) {
     }
 }
 
-// Too few blades for a lawn, and blades with a back of their own, go through the collapse of edges: what they say holds too.
+namespace {
+// Two normals can give one corner two vertex numbers. Count the blades by position.
+std::size_t blades_in(a::MeshPrimitive m) {
+    std::map<std::array<float, 3>, std::uint32_t> first;
+    for (std::uint32_t& v : m.indices) {
+        const a::Vec3& p = m.positions[v];
+        v = first.try_emplace({p.x, p.y, p.z}, v).first->second;
+    }
+    return pieces_in(m);
+}
+}  // namespace
+
+// Blades with a back lost half their area in the first level.
+JAGE_TEST(mesh_derive, a_lawn_whose_blades_have_a_back_keeps_both_sides_and_its_area) {
+    a::MeshPrimitive mixed = with_back(lawn(500, 2), 1);  // front and back in turn, and every second blade begins with its back
+    const std::vector<std::uint32_t> pairs = mixed.indices;
+    for (std::size_t t = 0, half = pairs.size() / 2; t < half; t += 3) for (std::size_t k = 0; k < 3; ++k) {
+        const std::size_t first = t / 15 % 2 == 0 ? 0 : half;
+        mixed.indices[t * 2 + k] = pairs[first + t + k];
+        mixed.indices[t * 2 + 3 + k] = pairs[half - first + t + k];
+    }
+    const struct { const char* name; a::MeshPrimitive full; } kinds[] = {{"one set of vertices", with_back(lawn(500, 2), 1)}, {"a normal for each side", with_back(lawn(500, 2), -1)}, {"sides in turn", mixed}};
+    for (const auto& [name, full] : kinds) {
+        const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+        JAGE_CHECK(chain.lods.size() >= 4 && blades_in(full) == 500 && without_back(full) == 0);
+        for (std::size_t i = 1; i < chain.lods.size(); ++i) {
+            const a::LodLevel& l = chain.lods[i];
+            const double kept = surface_area(l.mesh) / surface_area(full), off = furthest(full, l.mesh), error = static_cast<double>(l.error);
+            const std::size_t left = blades_in(l.mesh), alone = without_back(l.mesh);
+            std::size_t against = 0;  // corners whose normal looks away from the side their triangle shows
+            for (std::size_t t = 0; t < l.mesh.indices.size(); t += 3) {
+                const a::Vec3 &p = l.mesh.positions[l.mesh.indices[t]], &q = l.mesh.positions[l.mesh.indices[t + 1]], &r = l.mesh.positions[l.mesh.indices[t + 2]];
+                const float x = (q.y - p.y) * (r.z - p.z) - (q.z - p.z) * (r.y - p.y), z = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+                for (std::size_t k = 0; k < 3; ++k) { const a::Vec3& n = l.mesh.normals[l.mesh.indices[t + k]]; against += n.x * x + n.z * z < 0 ? 1 : 0; }
+            }
+            std::printf("    %s, level %zu: %zu of %zu triangles in %zu pieces, %zu without a back, %zu corners against their side, %.3f of the area, error %.4f, off by %.4f at most\n", name, i, l.mesh.indices.size() / 3, full.indices.size() / 3, left, alone, against, kept, error, off);
+            JAGE_CHECK(valid_mesh(l.mesh) && alone == 0 && std::fabs(kept - 1.0) < 0.03 && l.mesh.indices.size() * 20 <= full.indices.size() * 11);
+            if (i == 1) JAGE_CHECK(left == 500);
+            if (left == 500) JAGE_CHECK(off <= error * 3);
+            if (name == kinds[1].name) JAGE_CHECK(against * 50 < l.mesh.indices.size());
+        }
+    }
+    // a back with a paint of its own is no copy of its front: both paints stay in every level
+    a::MeshPrimitive red = with_back(lawn(500, 2), -1);
+    for (std::size_t v = red.colors.size() / 2; v < red.colors.size(); ++v) red.colors[v].x = 4;
+    const a::MeshBlob chain = a::build_lod_chain(red, a::MeshTarget{});
+    JAGE_CHECK(chain.lods.size() > 1);
+    for (const a::LodLevel& l : chain.lods) {
+        const auto backs = std::count_if(l.mesh.colors.begin(), l.mesh.colors.end(), [](const a::Vec4& c) { return c.x > 2; });
+        JAGE_CHECK(valid_mesh(l.mesh) && backs > 0 && static_cast<std::size_t>(backs) < l.mesh.colors.size());
+    }
+    // A separate texture on the back has to survive even where every colour agrees.
+    a::MeshPrimitive atlas = with_back(lawn(500, 2), -1);
+    for (std::size_t v = atlas.uv0.size() / 2; v < atlas.uv0.size(); ++v) atlas.uv0[v].x += 2;
+    const a::MeshBlob mapped = a::build_lod_chain(atlas, a::MeshTarget{});
+    JAGE_CHECK(mapped.lods.size() > 1);
+    for (const a::LodLevel& l : mapped.lods) {
+        const auto backs = std::count_if(l.mesh.uv0.begin(), l.mesh.uv0.end(), [](const a::Vec2& uv) { return uv.x > 1.5f; });
+        JAGE_CHECK(valid_mesh(l.mesh) && backs > 0 && static_cast<std::size_t>(backs) < l.mesh.uv0.size());
+    }
+}
+
+// Too few blades for a lawn, with a back or without one, go through the collapse of edges: what they say holds too.
 JAGE_TEST(mesh_derive, a_few_blades_and_blades_with_two_sides_say_how_far_they_are_off) {
-    a::MeshPrimitive sides = lawn(500, 2);
-    const std::vector<std::uint32_t> front = sides.indices;
-    for (std::size_t t = 0; t < front.size(); t += 3) sides.indices.insert(sides.indices.end(), {front[t], front[t + 2], front[t + 1]});
-    for (const a::MeshPrimitive& full : {lawn(20, 2), sides}) {
+    for (const a::MeshPrimitive& full : {lawn(20, 2), with_back(lawn(20, 2), 1)}) {
         const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
         JAGE_CHECK(chain.lods.size() > 1);
         for (std::size_t i = 1; i < chain.lods.size(); ++i) {

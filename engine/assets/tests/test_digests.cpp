@@ -239,6 +239,17 @@ void lod_chain_of_cards() {
     JAGE_CHECK(blades.lods.size() == 5 && blades.lods[4].mesh.positions.size() * 4 < blades.lods[4].mesh.indices.size() * 3);
     check_pins({{"lod-cards", hex_of(a::serialize_mesh_blob(cards)), "9797f154d6740b6ccb4b06addb01be80fa9a8ce9b16f2c80ab7725497e2f01f0"},
                 {"lod-blades", hex_of(a::serialize_mesh_blob(blades)), "be9079d4be8449de1e17d548c47de285d36f2afac04975e72d75116f8430d698"}});
+    a::MeshPrimitive both = blades_and_cards(30);
+    const auto front = both.indices;
+    for (std::size_t i = 0; i < front.size(); i += 3) both.indices.insert(both.indices.end(), {front[i], front[i + 2], front[i + 1]});
+    t.lod_levels = 4;
+    const a::MeshBlob paired = a::build_lod_chain(both, t);
+    JAGE_CHECK(paired.lods.size() == cards.lods.size());
+    for (std::size_t i = 1; i < paired.lods.size(); ++i) {
+        JAGE_CHECK(paired.lods[i].mesh.indices.size() == 2 * cards.lods[i].mesh.indices.size());
+        JAGE_CHECK(paired.lods[i].error == cards.lods[i].error);
+    }
+    check_pins({{"lod-paired", hex_of(a::serialize_mesh_blob(paired)), "7e0c2d436eb2b496d50bd791eb140f408929f62800080ed245686330dde090ed"}});
 }
 
 void meshlets() {
