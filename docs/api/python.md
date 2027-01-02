@@ -6784,6 +6784,7 @@ No fields (a tag).
 | `render_layers_rename` | `render_layers.rename` | `bit` (number, required), `name` (string, required) | names a render layer bit, or leaves it unnamed; the Inspector's layer masks list the named bits; one undo step |
 | `renderer_features_add` | `renderer_features.add` | `type` (string, required) | adds a renderer feature with its default settings to settings.renderer.features of project.json; refused where the tier's own list replaces that one; one undo step |
 | `renderer_features_list` | `renderer_features.list` |  | the renderer features the project draws with, the list they come from (`list`: settings.renderer.features, or the tier's own that replaces it), the types there are, and in `unlisted` each setting that is on while the feature it acts through is not listed |
+| `roads_control` | `roads.control` | `handle` (number, required), `way` (string, required), `field` (string, required), `on` (bool, required), `seconds` (number, required) | Set a switch or crossing in Play |
 | `roads_done` | `roads.done` |  | Mark this check as corrected in the hand file |
 | `roads_edit` | `roads.edit` | `file` (string), `edit` (object), `create` (bool) | Apply a road operation as one file step |
 | `roads_next` | `roads.next` | `index` (number) | Show a survey or street check from above |
