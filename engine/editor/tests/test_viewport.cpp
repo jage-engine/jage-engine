@@ -7367,6 +7367,7 @@ struct KindScene {
         }
         JAGE_CHECK(s.in_window() == (in == In::Window) && s.open_project(k.f.dir, error) && s.open_scene("main", error) != nullptr);
         frame_boxes(s);
+        JAGE_CHECK(s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);  // a selected object's marks are there before its files
         view = &ed::scene_view(s);
         view->set_in_window(in == In::Window);
         view->set_size(kW, kH);
