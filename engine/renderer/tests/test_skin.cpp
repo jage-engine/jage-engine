@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "jage/assets/assets.hpp"
 #include "jage/core/detmath.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/probes.hpp"
@@ -22,6 +23,7 @@
 #include <memory>
 #include "jage/renderer/ambient_occlusion.hpp"
 #include "jage/renderer/components.hpp"
+#include "jage/renderer/project_assets.hpp"
 #include "jage/renderer/quality.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/renderer_settings.hpp"
@@ -524,6 +526,62 @@ JAGE_TEST(skin, timing_rejects_an_invalid_frame_count) {
     for (const char* value : {"0", "1x", "4294967296"}) {
         const std::string_view args[] = {"head", "--size", "16x16", "--frames", value, "--timing"};
         JAGE_CHECK(rn::cmd_skin_scene(args) == 2);
+    }
+}
+
+JAGE_TEST(skingpu, scene_materials_share_the_project_profile_by_path_and_id) {
+    SkinGpuContext gpu("skin-project");
+    if (!jage::test::require_graphics_device(gpu.device, "project skin")) return;
+    JAGE_CHECK(gpu.ok);
+    auto& renderer = *gpu.renderer;
+    TempDir tmp("skin-project");
+    std::string error;
+    jage::scene::Project project;
+    JAGE_CHECK(jage::scene::Project::create(tmp.path(), "Skin", error) && project.open(tmp.path(), error));
+    jage::assets::Database db(tmp.path());
+    JAGE_CHECK(db.open());
+    const std::string path = "profiles/wax.diffusion.json";
+    rn::DiffusionProfile profile;
+    profile.scatter_distance = 0.02f;
+    JAGE_CHECK(p::create_directories(p::join(db.assets_dir(), "profiles")));
+    JAGE_CHECK(p::write_text(p::join(db.assets_dir(), path), profile.to_canonical_json()));
+    db.scan();
+    const auto wax = db.find_path(path);
+    JAGE_CHECK(wax != nullptr);
+    if (!wax) return;
+    const std::string refs[] = {path, wax->id.str(), "profiles/missing.diffusion.json", "profiles/broken.diffusion.json"};
+    JAGE_CHECK(p::write_text(p::join(db.assets_dir(), refs[3]), "{"));
+    for (std::size_t i = 0; i < std::size(refs); ++i) {
+        rn::MaterialAsset mat;
+        mat.shader = "Lit";
+        mat.surface.skin = true;
+        mat.surface.diffusion_profile = jage::schema::intern(refs[i]);
+        JAGE_CHECK(p::write_text(p::join(db.assets_dir(), std::to_string(i) + ".material.json"), j::write(mat.to_json())));
+    }
+    db.scan();
+    jage::scene::Document doc;
+    j::Array ids;
+    for (std::size_t i = 0; i < std::size(refs); ++i) {
+        const auto mat = db.find_path(std::to_string(i) + ".material.json");
+        JAGE_CHECK(mat != nullptr);
+        if (!mat) return;
+        ids.emplace_back(mat->id.str());
+    }
+    doc.create("Surface", {}).components["MeshRenderer"] = j::Value(j::Object{{"materials", j::Value(ids)}});
+    std::string warnings;
+    jage::core::set_diagnostic_listener([](const jage::core::Diagnostic& d, void* user, void*) {
+        if (d.severity == jage::core::Severity::Warning && d.subsystem == "renderer") static_cast<std::string*>(user)->append(d.message);
+    }, &warnings, nullptr);
+    JAGE_CHECK(rn::bind_project_assets(renderer, project, db, doc, error) && error.empty());
+    jage::core::set_diagnostic_listener(nullptr, nullptr, nullptr);
+    JAGE_CHECK(warnings.contains(refs[2]) && warnings.contains(refs[3]));
+    auto& store = renderer.materials();
+    JAGE_CHECK(store.diffusion_profile_count() == 2u);
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto* record = store.record(store.find(ids[i].as_string()));
+        JAGE_CHECK(record && (record->features & rn::GpuMaterial::kFeatureSkin) != 0u);
+        const auto expected = i < 2 ? profile : rn::DiffusionProfile{};
+        if (record) JAGE_CHECK(rn::read_skin_overlay(*record).d[0] == expected.effective_d()[0]);
     }
 }
 

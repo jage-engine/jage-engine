@@ -3316,6 +3316,37 @@ JAGE_TEST(viewport, a_greybox_picks_outlines_and_leaves_no_mesh_behind) {
     JAGE_CHECK((left == std::pair<bool, std::size_t>{true, 0}) && view.renderer()->asset_counts().meshes < meshes);
 }
 
+JAGE_TEST(viewport, editing_a_diffusion_profile_updates_the_skin_already_in_view) {
+    if (!jage::test::require_native_backend("skin in the scene view")) return;
+    const Fixture f = make_project("editor-viewport-skin");
+    const std::string path = "wax.diffusion.json";
+    JAGE_CHECK(p::write_text(p::join(f.dir, "assets/" + path), jage::renderer::DiffusionProfile{}.to_canonical_json()));
+    JAGE_CHECK(p::write_text(p::join(f.dir, "assets/wax.material.json"),
+        R"({"format":"jage-material","version":3,"name":"Wax","shader":"Lit","schema":"UrpSurfaceMaterial","properties":{"skin":true,"diffusion_profile":"wax.diffusion.json"},"textures":{}})"));
+    ed::Session s;
+    std::string error;
+    JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
+    frame_boxes(s);
+    JAGE_CHECK(s.run("asset.scan").ok);
+    JAGE_CHECK(s.run("material.assign", obj({{"id", j::Value(f.green.str())}, {"path", j::Value("wax.material.json")}})).ok);
+    ed::SceneView& view = ed::scene_view(s);
+    JAGE_CHECK(view.render_now(error));
+    auto* renderer = view.renderer();
+    const auto mat = s.assets()->find_path("wax.material.json");
+    JAGE_CHECK(renderer && mat);
+    if (!renderer || !mat) return;
+    const auto drawn = [&](float distance) {
+        const auto* record = renderer->materials().record(renderer->bound_material(mat->id.value));
+        jage::renderer::DiffusionProfile expected;
+        expected.scatter_distance = distance;
+        return record && (record->features & jage::renderer::GpuMaterial::kFeatureSkin) != 0u &&
+               jage::renderer::read_skin_overlay(*record).d[0] == expected.effective_d()[0];
+    };
+    JAGE_CHECK(drawn(jage::renderer::DiffusionProfile{}.scatter_distance));
+    JAGE_CHECK(s.run("diffusion.set", obj({{"path", j::Value(path)}, {"field", j::Value("scatter_distance")}, {"value", j::Value(0.02)}})).ok);
+    JAGE_CHECK(view.render_now(error) && view.renderer() == renderer && drawn(0.02f));
+}
+
 // Materials tried out on one box: each leaves the view's renderer once no entity names it, at once or after the keep time; an undo binds its material again.
 JAGE_TEST(viewport, a_material_no_entity_names_any_more_leaves_the_scene_view) {
     if (!jage::test::require_native_backend("the scene view's asset release")) return;

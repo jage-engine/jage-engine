@@ -490,6 +490,8 @@ Leave it off for textures with a picture or text in them. It reads each texture 
 
 Light passes a little way through skin and makes ears and fingers glow red. Turn on `skin` in a Lit material and choose a `diffusion_profile`, a small file that says how far each colour travels.
 
+Give the path below `assets` (such as `profiles/wax.diffusion.json`) or the asset id. Both use the same profile slot. The Scene view, the player and `jage render` read the profile with the material. Leave the field empty to use the built-in values. If the file is missing or invalid, a warning names the profile and the reason. The picture still draws with the built-in values.
+
 A `thickness_map` marks the thin places in red: dark for ears and nostrils, bright for the forehead. Without a map the whole surface counts as thick. The two values `skin_lobe_sharp` and `skin_lobe_broad` set the oily and the matt part of the shine.
 
 ### Wind sway

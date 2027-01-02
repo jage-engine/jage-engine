@@ -58,6 +58,7 @@
 #include "jage/renderer/impostors_beside.hpp"
 #include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/project_assets.hpp"
+#include "project_diffusion.hpp"
 #include "jage/shadergraph/material.hpp"
 #include "jage/shaders/compiler.hpp"
 
@@ -443,6 +444,7 @@ struct Entry {
     std::vector<std::vector<MeshStore::PreparedLod>> parts;
     std::vector<LoadedPart> made;     // instead of blobs and parts, where a loader thread made them
     MaterialAsset material;
+    std::unique_ptr<ProjectDiffusion> diffusion;
     std::uint64_t material_content = 0;  // of `material` or `prepared_graph`, what the bind compares
     std::string material_error, expected;  // why no material, and where its file is looked for
     PreparedGraphMaterial prepared_graph;
@@ -2744,6 +2746,11 @@ struct StreamedAssets::Impl {
                 synchronous = true;
                 return true;
             }
+            e.diffusion = read_project_diffusion(source, *manifest, e.material, rec->path);
+            if (e.diffusion) {
+                if (!e.diffusion->path.empty()) e.uses.emplace_back("", e.diffusion->path);
+                if (!e.diffusion->loaded) e.missed = true;
+            }
             const MaterialFamily f = e.material.family();
             if (f == MaterialFamily::Skybox) {
                 e.kind = Kind::Skybox;
@@ -4053,6 +4060,10 @@ struct StreamedAssets::Impl {
         const MaterialTextureLoader none = [](const std::string&, assets::Image&) { return false; };
         std::vector<std::string> issues;
         if (e.kind == Kind::GraphMaterial && !e.prepared_graph.ok) e.missed = true;
+        if (e.diffusion) {
+            e.diffusion->bind(renderer);
+            e.diffusion.reset();
+        }
         if (e.replace && !urgent && recorded && renderer.threaded_pipelines() && !made_ahead(e, load_import)) return false;
         if (!e.ahead.empty()) { drop_ahead(e.ahead); e.ahead.clear(); }  // bound now, whether its pipelines are made or not
         unbind_replaced(e);

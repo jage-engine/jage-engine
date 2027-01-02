@@ -62,7 +62,9 @@
 #include "jage/platform/process.hpp"
 #include "jage/platform/resolved_root.hpp"
 #include "jage/platform/output_commands.hpp"
+#include "jage/player/player.hpp"
 #include "jage/renderer/gpu.hpp"
+#include "jage/renderer/renderer.hpp"
 #include "jage/renderer/graph_materials.hpp"
 #include "jage/renderer/material_names.hpp"
 #include "jage/renderer/skin.hpp"
@@ -3115,6 +3117,13 @@ CommandResult diffusion_set(Session& s, const CommandArgs& a) {
     EditStep step(s, "Set " + field + " of " + path, "diffusion " + path + " " + field);
     if (!step.write("assets/" + path, next.to_canonical_json(), read_as, error) || !step.done(error))
         return CommandResult::fail(error.empty() ? "cannot write " + path : error);
+    const auto update = [&](renderer::Renderer* view) {
+        if (view == nullptr || view->materials().known_diffusion_profile(path) == nullptr) return false;
+        view->materials().bind_diffusion_profile(path, next, &view->textures());
+        return true;
+    };
+    if (update(scene_view(s).renderer())) scene_view(s).redraw();
+    if (player::Host* host = game_view(s).host(); host != nullptr && update(host->renderer())) game_view(s).redraw();
     s.touch("assets");
     Object o;
     o.emplace_back("path", Value(path));

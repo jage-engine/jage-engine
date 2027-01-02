@@ -3,6 +3,7 @@
 #include "jage/core/detmath.hpp"
 #include "jage/renderer/project_assets.hpp"
 #include "material_steps.hpp"
+#include "project_diffusion.hpp"
 #include "jage/renderer/cloth.hpp"
 #include "jage/renderer/sprite_assets.hpp"
 
@@ -248,6 +249,40 @@ ProjectTextureLoaders texture_loaders(assets::Database& db, Renderer* renderer) 
 
 ProjectTextureLoaders project_texture_loaders(assets::Database& db, Renderer& renderer) { return texture_loaders(db, &renderer); }
 ProjectTextureLoaders project_texture_loaders(assets::Database& db) { return texture_loaders(db, nullptr); }
+
+std::unique_ptr<ProjectDiffusion> read_project_diffusion(const assets::Database& db, const assets::Manifest& manifest, MaterialAsset& material, std::string_view label) {
+    if (!material.surface.skin || material.surface.diffusion_profile.empty()) return {};
+    auto file = std::make_unique<ProjectDiffusion>();
+    file->reference = schema::intern_text(material.surface.diffusion_profile);
+    file->path = resolve_manifest_ref(manifest, file->reference);
+    if (!file->path.empty()) file->path = db.canonical_path(file->path);
+    std::string text, error, full;
+    core::json::Value value;
+    core::json::ParseError parse;
+    if (file->path.empty()) error = "not in the asset manifest";
+    else if (!file->path.ends_with(".diffusion.json")) error = "expected a .diffusion.json file";
+    else if (db.file(file->path, full, error)) {
+        if (!platform::read_text(full, text)) error = platform::exists(full) ? "cannot read file" : "file is missing";
+        else if (!core::json::parse(text, value, parse)) error = parse.message;
+        else if (file->profile.from_json(value, error)) {
+            file->loaded = true;
+            if (const auto* entry = manifest.find_path(file->path)) file->id = entry->id;
+            return file;
+        }
+    }
+    core::emit(core::Severity::Warning, "renderer", "material " + std::string(label) + ": diffusion profile " +
+               (file->path.empty() ? file->reference : file->path) + ": " + error + ". Using the built-in skin profile.");
+    material.surface.diffusion_profile = {};
+    return file;
+}
+
+void ProjectDiffusion::bind(Renderer& renderer) const {
+    if (!loaded) return;
+    auto& store = renderer.materials();
+    store.bind_diffusion_profile(path, profile, &renderer.textures());
+    if (id.valid()) store.bind_diffusion_profile_alias(id.str(), path);
+    store.bind_diffusion_profile_alias(reference, path);
+}
 
 namespace {
 
@@ -1519,6 +1554,7 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
                 // a decal material goes to the decal store (decals.hpp): a projector's, or a decal mesh's
                 if (asset.family() == MaterialFamily::Decal) (void)add_decal_material_asset(renderer.decal_materials(), renderer.textures(), key, asset, load, issues, load_import, on_missing);
                 else {
+                    if (const auto profile = read_project_diffusion(db, *manifest, asset, mat_label)) profile->bind(renderer);
                     (void)add_material_asset(renderer.materials(), renderer.textures(), key, asset, load, issues, load_asset, load_import, on_missing, false, resolves);
                     // kept for instance copies and re-recording, with the samplers its textures were recorded with
                     renderer.bind_material_asset(matid, key, asset);
