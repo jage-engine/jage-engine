@@ -549,7 +549,7 @@ jage edit panel.read --project . --trust-extensions --scene main panel=studio.mo
 jage editor . --trust-extensions --headless --size 1920x1080 --run window.dock '{"panel":"studio.model","beside":"viewport","edge":"right"}' --screenshot module-window.png
 ```
 
-Find `figure` in the tree. Its `preview` gives the entity, size and angles. Open `module-window.png` to see the model beside the scene. To capture the profile, add `--run panel.orbit '{"panel":"studio.model","preview":"figure","yaw":90,"pitch":12}'` before `--screenshot`. See [Project windows](../manual/14-editor.md#project-windows) to follow the selection instead.
+Find `figure` in the tree. Its `preview` gives the entity, size and angles. Open `module-window.png` to see the model beside the scene. To capture the profile, add `--run panel.orbit '{"panel":"studio.model","preview":"figure","yaw":90,"pitch":12}'` before `--screenshot`. See [Model previews](../manual/14-editor.md#model-previews) to follow the selection instead.
 
 ## Step 9: Run the tests
 

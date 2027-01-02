@@ -468,7 +468,7 @@ Choose a project's panel by title in **Window** or the command palette. A window
 
 - Run `window.show panel=waves.planner`, `window.dock panel=waves.planner beside=inspector edge=left` or `window.close panel=waves.planner`. Docking applies to tabs. `panel.read panel=waves.planner` gives the same tree, including button commands and arguments, plus state, title and corner. It works in MCP and with `jage edit` even with the tab closed.
 
-#### Model previews
+### Model previews
 
 Add `new ModelPreview("figure", "aaaaal", 800, 720)` to the root or to a group. Give each preview a unique name within the panel. The last two arguments set the resolution in pixels, from 16 to 2048 per side. They default to 640 by 480. The image fits the width of the window and keeps its proportions. [Turn a model in your window](../guides/03-csharp-scripting.md#turn-a-model-in-your-window) shows the figure of the game template.
 
