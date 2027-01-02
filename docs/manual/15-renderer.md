@@ -10599,6 +10599,10 @@ the capture is held, the mesh draws, then the impostor, then the one of the repa
 second start from the cache; a graph and a Lit material) and
 `impostorgpu.a_renderer_that_goes_stops_the_capture_beside_it`.
 
+The `renderer.impostorgpu` tests wait at most 60 seconds without a completed step or
+a newly bound impostor. A capture can take longer in total. On a stall the test
+prints the counts of completed steps, bound impostors, loads, pending jobs and refusals.
+
 **The encoding.** `encode_impostor_textures` puts the atlases on the texture ladder of chapter 10:
 `default_target` per role and profile (the table above; the low profile takes the same BC7 forms
 with its 2048 texel `max_size`, which refuses a larger atlas). The normal stays out of the Normal

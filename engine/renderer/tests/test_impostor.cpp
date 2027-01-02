@@ -3637,14 +3637,20 @@ std::shared_ptr<a::Database> opened(const std::string& dir) {
 }
 // Upload steps without a budget, or none for a view that does not draw, until `done` or a minute is over.
 bool step_until(rn::ImpostorsBeside& beside, const std::function<bool(const rn::ImpostorWork&)>& done, bool draws = true, std::uint64_t* uploaded = nullptr) {
-    const std::int64_t end = p::monotonic_ns() + 60'000'000'000LL;
-    while (p::monotonic_ns() < end) {
+    auto last = beside.work();
+    jage::test::HangDeadline stall;
+    while (stall.open()) {
         std::uint64_t spent = 0;
         if (draws) beside.upload(std::numeric_limits<std::int64_t>::max(), spent);
         if (uploaded != nullptr) *uploaded += spent;
-        if (done(beside.work())) return true;
+        const auto now = beside.work();
+        if (done(now)) return true;
+        if (now.steps != last.steps || now.bound != last.bound) stall = jage::test::HangDeadline{};
+        last = now;
         p::sleep_ns(1'000'000);
     }
+    std::printf("    stalled after %llu steps and %llu binds, %u loading, %u left, %u refused\n",
+                static_cast<unsigned long long>(last.steps), static_cast<unsigned long long>(last.bound), last.loading, last.left, last.refused);
     return false;
 }
 }  // namespace
