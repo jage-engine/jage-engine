@@ -1520,22 +1520,26 @@ Renderer::CensusKeys Renderer::census_keys(std::uint32_t m, const std::string& s
         for (PipelineKey& k : capture.forward) if (k.depth_equal == kEqualNone && !has_sun_read(k.variant)) out.passes.forward.push_back(std::move(k));  // a capture shades in draw order
     }
     if (!settings.shadows || !material_casts_shadows(program, rec)) return out;
-    if (!program_has_shadow_stages(program)) {
-        out.shadows = shadow_caster_keys(program, rec, layouts, true, flipped_mat);
-        return out;
-    }
-    const bool lit = program == kLitProgram || program == kGroundSplatProgram;
-    const bool fades = settings.lod_cross_fade && (lit || program == kHlodProgram || program == kImpostorProgram);
+    // A script can switch alpha clip. Indirect draws still need the graph vertex without a mask.
+    GpuMaterial caster = rec;
+    const bool mesh = program >= kMaterialPrograms && (program_requirements(program) & shadergraph::kSharedShadowDepth) != 0;
+    if (mesh) caster.flags &= ~static_cast<std::uint32_t>(kAlphaClip);
+    out.shadows = shadow_caster_keys(program, caster, layouts, true, flipped_mat);
+    if (!program_has_shadow_stages(program)) return out;
+    const bool fades = mesh || (settings.lod_cross_fade && (program == kHlodProgram || program == kImpostorProgram));
     const std::uint32_t scull = shadow_caster_cull(program, rec);
     const bool cells = pass.scene.terrain_cells && samples_terrain(shader);
-    for (const auto& [fading, ground] : {std::pair{false, 0u}, std::pair{true, 0u}, std::pair{false, static_cast<std::uint32_t>(kLitGraphCells)}}) {
-        if ((fading && !fades) || (ground != 0u && !cells)) continue;
-        const std::uint32_t sv = shadow_program_variant(program, rec, settings, fading, pass.low_profile) | ground;
-        for (const std::uint32_t layout : layouts) {
-            for (const bool flipped : {false, true}) {
-                if (flipped && !flipped_mat) continue;
-                out.stage_shadows.push_back({program, sv, scull, layout, flipped});
-                for (const std::uint32_t cull : pass.caster_culls) if (cull != scull) out.stage_shadows.push_back({program, sv, cull, layout, flipped});
+    for (const bool fading : {false, true}) {
+        if (fading && !fades) continue;
+        for (const auto ground : {0u, static_cast<std::uint32_t>(kLitGraphCells)}) {
+            if (ground != 0u && !cells) continue;
+            const std::uint32_t sv = shadow_program_variant(program, caster, settings, fading, pass.low_profile) | ground;
+            for (const std::uint32_t layout : layouts) {
+                for (const bool flipped : {false, true}) {
+                    if (flipped && !flipped_mat) continue;
+                    out.stage_shadows.push_back({program, sv, scull, layout, flipped});
+                    for (const std::uint32_t cull : pass.caster_culls) if (cull != scull) out.stage_shadows.push_back({program, sv, cull, layout, flipped});
+                }
             }
         }
     }
@@ -2133,7 +2137,7 @@ bool Renderer::make_device_objects(std::string& error) {
     shadow_vs_ = std::make_unique<Shader>(); shadow_fs_ = std::make_unique<Shader>();
     if (!build_shader(device_, "shadow.slang", "vsMain", r::ShaderStage::Vertex, *shadow_vs_, error)) return false;
     if (!build_shader(device_, "shadow.slang", "fsMain", r::ShaderStage::Fragment, shadow_defs, *shadow_fs_, error)) return false;
-    shadow_fs_depth_ = std::make_unique<Shader>();
+    shadow_fs_depth_ = std::make_shared<Shader>();
     shadow_vs_packed_ = std::make_unique<Shader>();
     if (!build_shader(device_, "shadow.slang", "vsPacked", r::ShaderStage::Vertex, *shadow_vs_packed_, error)) return false;
     if (!build_shader(device_, "shadow.slang", "fsDepth", r::ShaderStage::Fragment, shadow_defs, *shadow_fs_depth_, error)) return false;
@@ -2728,8 +2732,9 @@ Bucket Renderer::follower_bucket(const Bucket& b, const GpuMaterial& old, std::u
 }
 
 bool Renderer::follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec, std::uint32_t cells) {
+    if (!b.draw_buffer.valid()) follower.program = mesh_shadow_program(follower.program, rec);
     if (!program_has_shadow_stages(follower.program)) return true;
-    follower.variant = rec.variant | (samples_terrain(follower.program) ? cells : 0u);
+    follower.variant = mesh_shadow_variant(follower.program, rec, b.outline) | (samples_terrain(follower.program) ? cells : 0u);
     if (b.shadow_cull == shadow_caster_cull(b.program, old)) follower.shadow_cull = shadow_caster_cull(follower.program, rec);
     return stage_shadow_pipeline(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped).valid() ||
            !record_stage_shadow_pending(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped);
@@ -2826,8 +2831,9 @@ bool Renderer::ask_opaque_ahead(const Bucket& b, const PipelineKey& key, bool pr
         making = (!depth_normals_pipeline(dn.program, dn.variant, dn.cull, dn.layers, dn.layout, dn.flipped, dn.plane).valid() && depth_normals_in_making(dn)) || making;
     }
     const GpuMaterial* rec = materials_->record(b.material);
-    if (rec != nullptr && program_has_shadow_stages(b.program)) {
-        const std::uint32_t cull = shadow_caster_cull(b.program, *rec), variant = rec->variant | cells_bit(b.program);
+    if (rec != nullptr && program_has_shadow_stages(mesh_shadow_program(b.program, *rec))) {
+        const std::uint32_t cull = shadow_caster_cull(b.program, *rec);
+        const std::uint32_t variant = mesh_shadow_variant(b.program, *rec, b.fading) | cells_bit(b.program);
         making = (!stage_shadow_pipeline(b.program, variant, cull, b.layout, b.flipped).valid() && record_stage_shadow_pending(b.program, variant, cull, b.layout, b.flipped)) || making;
     }
     return !making;
@@ -5294,7 +5300,8 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             const GpuMaterial* rec = materials_->record(b.material);
             const ShadowCasterKey key = caster_key(b, rec);
             asks_stand_in_ = stand_ins;  // the engine's own caster stages: only the pipeline is made
-            if (b.stands_for == 0xFFFFFFFFu && rec != nullptr && !shadow_caster_keys_contain(b.program, *rec, key, allow_flipped_in_census_check(b.material))) {
+            const std::uint32_t source = b.shared_graph_shadow ? cull_shadow_key(b.cull_key).program : b.program;
+            if (b.stands_for == 0xFFFFFFFFu && rec != nullptr && !shadow_caster_keys_contain(source, *rec, key, allow_flipped_in_census_check(b.material))) {
                 core::emit(core::Severity::Error, "renderer",
                            "shadow pass key not in shadow_caster_keys: clip=" + std::to_string(key.clip ? 1 : 0) +
                            " cull=" + std::to_string(key.cull) + " packed=" + std::to_string(key.packed ? 1 : 0) +

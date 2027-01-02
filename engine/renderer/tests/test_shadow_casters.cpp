@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <span>
@@ -18,9 +19,11 @@
 #include "jage/platform/time.hpp"
 #include "jage/renderer/components.hpp"
 #include "jage/renderer/graph_materials.hpp"
+#include "jage/renderer/quality.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/test_scene.hpp"
+#include "jage/rendergraph/graph.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/shadergraph/material.hpp"
 #include "jage/shadergraph/tools.hpp"
@@ -810,6 +813,328 @@ std::uint64_t added_triangles(rn::Renderer& r, Yard& y, rn::CullStage stage, flo
     return with - without;
 }
 }  // namespace
+
+namespace {
+// Two material names for one generated file. The second always draws both of its shadow stages.
+struct GraphCaster {
+    std::uint32_t material = 0, both = 0;
+    std::string name, shader;
+    GraphCaster(rn::Renderer& r, std::string key, bool move = false, bool discard = false) : name(std::move(key)) {
+        namespace sg = jage::shadergraph;
+        namespace json = jage::core::json;
+        using json::Value;
+        sg::Graph g = sg::new_graph(name, sg::TargetMaterial::Lit);
+        std::string error, uv, alpha, threshold;
+        JAGE_CHECK(sg::add_node(g, "UV", 0, 0, Value(json::Object{}), uv, error));
+        JAGE_CHECK(sg::add_block(g, "SurfaceDescription.Alpha", alpha, error));
+        JAGE_CHECK(sg::add_block(g, "SurfaceDescription.AlphaClipThreshold", threshold, error));
+        JAGE_CHECK(sg::connect(g, uv, 0, alpha, 0, error));
+        if (move || discard) {
+            std::string node, position;
+            const Value in(json::Object{{"id", Value(0)}, {"name", Value("In")}, {"type", Value("vector3")}});
+            const Value out(json::Object{{"id", Value(1)}, {"name", Value("Out")}, {"type", Value("vector3")}});
+            const char* body = move ? "Out = In + float3(0.3, 0.0, 0.0);" : "if (In.x < 0.5) discard; Out = In;";
+            const json::Object settings{{"function", Value("Caster")}, {"source_type", Value("string")}, {"body", Value(body)},
+                                        {"inputs", Value(json::Array{in})}, {"outputs", Value(json::Array{out})}};
+            JAGE_CHECK(sg::add_node(g, "CustomFunction", 0, 0, Value(settings), node, error));
+            if (move) JAGE_CHECK(sg::add_node(g, "Position", 0, 0, Value(json::Object{{"space", Value("object")}}), position, error));
+            JAGE_CHECK(sg::connect(g, move ? position : uv, 0, node, 0, error));
+            JAGE_CHECK(sg::connect(g, node, 1, move ? g.vertex_blocks.front() : g.fragment_blocks.front(), 0, error));
+        }
+        std::vector<std::string> issues;
+        material = rn::add_graph_material(r.materials(), r.textures(), name, g, name, sg::default_material(g, name, name), {}, {}, issues);
+        shader = r.materials().shader_of(material);
+        const auto* graph = r.materials().graph_shader(shader);
+        if (!issues.empty() || !graph) { JAGE_CHECK(false); return; }
+        auto full = *graph;
+        full.requirements &= ~static_cast<std::uint32_t>(sg::kSharedShadowDepth);
+        r.materials().set_graph_shader(shader + "-both", std::move(full));
+        both = r.materials().add_graph(name + "-both", *r.materials().record(material), shader + "-both", false, false, {}, {});
+    }
+    void clip(rn::Renderer& r, bool on, bool reference = false) const {
+        const auto handle = reference ? both : material;
+        const std::string suffix = reference ? "-both" : "";
+        auto m = *r.materials().record(handle);
+        if (on) m.flags |= rn::kAlphaClip;
+        else m.flags &= ~static_cast<std::uint32_t>(rn::kAlphaClip);
+        JAGE_CHECK(r.materials().add_graph(name + suffix, m, shader + suffix, false, false, {}, {}) == handle);
+    }
+};
+
+struct CasterYard : Yard {
+    rn::Renderer& r;
+    rn::RenderSettings settings;
+    jage::ecs::Entity caster;
+    std::uint32_t current = ~0u;
+    explicit CasterYard(rn::Renderer& renderer, rn::CullStage stage = rn::CullStage::Cpu)
+        : Yard(renderer), r(renderer), settings(yard_settings(stage)), caster(post(r)) {
+        world.get<rn::MeshRenderer>(floor)->shadow_casting_mode = rn::ShadowCastingMode::Off;
+        settings.shadow_levels = 1;
+        settings.shadow_level_resolution = 512;
+        settings.shadow_distance = 24;
+        settings.shadow_lod_threshold = 0;
+    }
+    std::vector<float> depths(std::uint32_t mat) {
+        if (std::exchange(current, mat) != mat) r.bind_material(world.get_read<rn::MeshRenderer>(caster)->material.id, mat);
+        world.advance_tick();
+        std::string error;
+        std::vector<std::uint8_t> image;
+        std::vector<float> atlas;
+        std::uint32_t side = 0;
+        JAGE_CHECK(r.render_to_image(world, settings, image, error));
+        JAGE_CHECK(r.read_shadow_atlas(atlas, side) && !atlas.empty() && std::ranges::count_if(atlas, [](float z) { return z < 1; }) > 20);
+        return atlas;
+    }
+    void route(std::uint32_t material, bool shared, bool depth) const {
+        std::size_t count = 0;
+        for (const rn::Bucket& b : r.shadow_buckets()) if (b.material == material) {
+            ++count;
+            JAGE_CHECK(shared ? b.program == rn::Renderer::kLitProgram : b.program >= rn::Renderer::kMaterialPrograms);
+            JAGE_CHECK(b.shared_graph_shadow == shared);
+            if (shared && b.instance_count != 0) JAGE_CHECK(b.outline != depth);
+            if (!shared) JAGE_CHECK(((b.variant & rn::kLitGraphOpaque) != 0) == depth);
+        }
+        JAGE_CHECK(count > 0);
+    }
+};
+
+constexpr std::uint64_t kSphereMaterial = 591000;
+void place_spheres(rn::Renderer& r, Yard& y) {
+    y.world.get<rn::MeshRenderer>(y.floor)->shadow_casting_mode = rn::ShadowCastingMode::Off;
+    const auto mesh = r.meshes().add_primitive("test/shadow-cost", rn::make_sphere(0.65f, 64, 32));
+    for (int i = 0; i < 96; ++i) {
+        const auto e = place(r, y, mesh, {1.25f * (static_cast<float>(i % 12) - 5.5f), 1, -2.0f - 1.25f * static_cast<float>(i / 12)}, 1);
+        auto* mr = y.world.get<rn::MeshRenderer>(e);
+        mr->material.id = kSphereMaterial;
+        mr->shadow_casting_mode = rn::ShadowCastingMode::ShadowsOnly;
+    }
+}
+
+rn::RenderSettings sphere_settings(const char* tier) {
+    rn::QualityRequest q;
+    q.tier = tier;
+    q.profile = "desktop";
+    auto s = rn::resolve_quality(q).settings;
+    s.sun_shadow_cache = false;
+    s.width = 320;
+    s.height = 180;
+    return s;
+}
+
+void same_atlas(const std::vector<float>& a, const std::vector<float>& b) {
+    std::size_t different = 0, coverage = 0, peak = 0;
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        if (std::memcmp(&a[i], &b[i], sizeof(float)) == 0) continue;
+        if (different == 0 || std::abs(a[i] - b[i]) > std::abs(a[peak] - b[peak])) peak = i;
+        ++different;
+        if ((a[i] < 1) != (b[i] < 1)) ++coverage;
+    }
+    std::printf("    sun atlas: %zu / %zu depths differ, %zu coverage changes\n", different, a.size(), coverage);
+    if (different != 0) std::printf("    largest difference at %zu: %.9g vs %.9g\n", peak, static_cast<double>(a[peak]), static_cast<double>(b[peak]));
+    JAGE_CHECK(!a.empty() && a.size() == b.size() && different == 0);
+}
+}  // namespace
+
+JAGE_TEST(shadows, a_solid_graph_uses_lit_casters_with_identical_depths) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    GraphCaster g(r, "solid-caster");
+    for (const auto stage : stages(d)) {
+        CasterYard y(r, stage);
+        const auto full = y.depths(g.both);
+        y.route(g.both, false, false);
+        same_atlas(full, y.depths(y.grey));
+        same_atlas(full, y.depths(g.material));
+        y.route(g.material, true, true);
+    }
+}
+
+JAGE_TEST(shadows, a_solid_graph_keeps_the_depth_of_steep_triangles) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    Yard y(r);
+    const GraphCaster g(r, "steep-caster");
+    place_spheres(r, y);
+    const auto settings = sphere_settings("low");
+    const auto draw = [&](std::uint32_t mat) {
+        r.bind_material(kSphereMaterial, mat);
+        y.world.advance_tick();
+        std::string error;
+        std::vector<std::uint8_t> image;
+        std::vector<float> atlas;
+        std::uint32_t side = 0;
+        JAGE_CHECK(r.render_to_image(y.world, settings, image, error));
+        JAGE_CHECK(r.read_shadow_atlas(atlas, side) && std::ranges::count_if(atlas, [](float z) { return z < 1; }) > 100);
+        return atlas;
+    };
+    const auto original = draw(g.both);
+    same_atlas(original, draw(g.material));
+    for (const auto& b : r.shadow_buckets()) JAGE_CHECK(b.program == rn::Renderer::kLitProgram);
+}
+
+JAGE_TEST(shadows, a_displaced_graph_keeps_its_vertex_and_writes_depth_without_a_mask) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    CasterYard y(r);
+    GraphCaster g(r, "offset-caster", true);
+    const auto full = y.depths(g.both);
+    JAGE_CHECK(full != y.depths(y.grey));
+    same_atlas(full, y.depths(g.material));
+    y.route(g.material, false, true);
+    g.clip(r, true);
+    JAGE_CHECK(full != y.depths(g.material));
+    y.route(g.material, false, false);
+}
+
+JAGE_TEST(shadows, a_graphs_alpha_switch_changes_the_cached_shadow_on_the_next_frame) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    GraphCaster g(r, "switched-caster");
+    for (const auto stage : stages(d)) {
+        CasterYard y(r, stage);
+        y.settings.sun_shadow_cache = true;
+        const auto solid = y.depths(g.material);
+        y.route(g.material, true, true);
+        same_atlas(solid, y.depths(g.material));
+        JAGE_CHECK(r.stats().sun_shadow_views_cached > 0);
+        g.clip(r, true);
+        const auto mask = y.depths(g.material);
+        y.route(g.material, false, false);
+        g.clip(r, false);
+        const auto restored = y.depths(g.material);
+        y.route(g.material, true, true);
+        // Compare both states with the original stages after the same edits.
+        JAGE_CHECK(mask != restored);
+        same_atlas(restored, y.depths(g.both));
+        g.clip(r, true, true);
+        same_atlas(mask, y.depths(g.both));
+        g.clip(r, false, true);
+    }
+}
+
+JAGE_TEST(shadows, a_graphs_custom_discard_cuts_the_shadow_even_with_alpha_clip_off) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    CasterYard y(r);
+    GraphCaster g(r, "discard-caster", false, true);
+    const auto full = y.depths(g.both);
+    JAGE_CHECK(full != y.depths(y.grey));
+    same_atlas(full, y.depths(g.material));
+    y.route(g.material, false, false);
+}
+
+JAGE_TEST(shadows, a_solid_graph_shares_the_lod_dither_in_both_halves_of_a_fade) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    CasterYard y(r);
+    GraphCaster g(r, "fading-caster");
+    auto* mr = y.world.get<rn::MeshRenderer>(y.caster);
+    r.bind_mesh(mr->mesh.id, ball_mesh(r));
+    mr->lod_fade_width = 1;
+    auto* tr = y.world.get<jage::scene::Transform>(y.caster);
+    tr->scale = {4, 4, 4};
+    tr->position = {0, 3, 0.8f};
+    y.settings.lod_cross_fade = true;
+    const auto full = y.depths(g.both);
+    same_atlas(full, y.depths(g.material));
+    y.route(g.material, true, false);
+    bool positive = false, negative = false;
+    for (const auto& b : r.shadow_buckets()) for (std::uint32_t k = 0; k < b.instance_count; ++k) {
+        const float f = r.drawn_record(b, k).lod_fade;
+        positive |= b.outline && f > 0;
+        negative |= b.outline && f < 0;
+    }
+    JAGE_CHECK(positive && negative);
+}
+
+// Run alone on an idle device, without validation. Rotate the three materials through every place in the order.
+JAGE_TEST(shadowcost, graph_against_lit) {
+    namespace rg = jage::rendergraph;
+    namespace rh = jage::rhi;
+    auto dev = jage::test::try_create_native_device("shadow-cost");
+    if (!jage::test::require_graphics_device(dev, "renderer")) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::Renderer r(*dev);
+    std::string error;
+    if (!r.init(error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+    Yard y(r);
+    const GraphCaster g(r, "cost-caster");
+    const std::uint32_t materials[] = {g.both, g.material, y.grey};
+    place_spheres(r, y);
+    const auto median = [](std::vector<std::uint64_t>& samples) {
+        std::ranges::sort(samples);
+        return samples.empty() ? 0.0 : static_cast<double>(samples[samples.size() / 2]) * 1e-6;
+    };
+    for (const char* tier : {"low", "medium", "high"}) {
+        const auto s = sphere_settings(tier);
+        rh::TextureDesc td;
+        td.width = s.width;
+        td.height = s.height;
+        td.format = rh::Format::RGBA16Float;
+        td.usage = rh::TextureUsage::CopyDest | rh::TextureUsage::CopySource;
+        td.name = "shadow-cost-target";
+        const auto target = dev->create_texture(td);
+        std::vector<std::uint64_t> times[3];
+        std::vector<float> original, plain;
+        constexpr int order[] = {0, 1, 2, 1, 2, 0, 2, 0, 1, 2, 1, 0, 0, 2, 1, 1, 0, 2};
+        constexpr std::uint32_t cycle = std::size(order), warm = 2 * cycle, end = warm + 32 * cycle;
+        std::uint32_t draws = 0;
+        std::uint64_t triangles = 0;
+        rg::Graph graph(*dev);
+        graph.set_gpu_timing(rg::GpuTiming::On);
+        for (std::uint32_t f = 0; f < end + dev->frames_in_flight(); ++f) {
+            const int which = order[f % cycle];
+            r.bind_material(kSphereMaterial, materials[which]);
+            y.world.advance_tick();
+            dev->begin_frame();
+            graph.begin();
+            const auto id = graph.import_texture(target, rh::ResourceState::Common, "shadow-cost-target");
+            r.render(y.world, graph, id, s);
+            graph.export_resource(id, rh::ResourceState::Common);
+            const bool ok = graph.compile();
+            if (ok) graph.execute();
+            dev->end_frame();
+            JAGE_CHECK(ok);
+            if (f >= cycle - 1 && f < cycle + 3) {
+                dev->wait_idle();
+                const auto& stats = r.stats();
+                std::printf("    %s form=%d atlas=%u views=%u draws=%u triangles=%llu\n", tier, which,
+                            stats.shadow_atlas, stats.shadow_views, stats.sun_shadow_draws, static_cast<unsigned long long>(stats.shadow_triangles));
+                if (f == cycle - 1) { draws = stats.sun_shadow_draws; triangles = stats.shadow_triangles; }
+                JAGE_CHECK(draws > 0 && triangles > 0 && draws == stats.sun_shadow_draws && triangles == stats.shadow_triangles);
+                for (const auto& b : r.shadow_buckets()) {
+                    JAGE_CHECK(b.material == materials[which] && !b.outline);
+                    JAGE_CHECK(which == 0 ? b.program >= rn::Renderer::kMaterialPrograms : b.program == rn::Renderer::kLitProgram);
+                }
+                std::vector<float> atlas;
+                std::uint32_t side = 0;
+                JAGE_CHECK(r.read_shadow_atlas(atlas, side) && std::ranges::count_if(atlas, [](float z) { return z < 1; }) > 100);
+                // Lit rejects equal depths. Each material must reproduce its own atlas.
+                if (f == cycle - 1) plain = std::move(atlas);
+                else if (which == 0) original = std::move(atlas);
+                else same_atlas(which == 1 ? original : plain, atlas);
+            }
+            const auto& frame = graph.frame_data();
+            if (frame.timed_frame < warm || frame.timed_frame >= end) continue;
+            const int measured = order[frame.timed_frame % cycle];
+            for (const auto& p : frame.timed) if (p.name == "shadows" && p.gpu_ns > 0) times[measured].push_back(p.gpu_ns);
+        }
+        dev->wait_idle();
+        graph.release();
+        for (const auto& samples : times) JAGE_CHECK(samples.size() == (end - warm) / 3);
+        dev->destroy(target);
+        const double before = median(times[0]), after = median(times[1]), lit = median(times[2]);
+        std::printf("    shadows %s: both %.6f ms, shared %.6f ms, Lit %.6f ms, shared/Lit %.4f, samples %zu/%zu/%zu\n",
+                    tier, before, after, lit, lit > 0 ? after / lit : 0, times[0].size(), times[1].size(), times[2].size());
+        JAGE_CHECK(lit > 0 && after > 0 && before > 0 && after <= 1.05 * lit);
+    }
+}
 
 // A sun level draws a caster at the mesh level one of its texels allows, never a finer one than the camera's.
 JAGE_TEST(shadows, a_far_sun_level_draws_the_coarse_mesh_and_a_near_one_the_cameras) {

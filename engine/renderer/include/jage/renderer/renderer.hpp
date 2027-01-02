@@ -921,6 +921,7 @@ struct Bucket {
     bool solid_depth = false;        // with depth_equal: no fragment cuts it, so its vertex stage alone draws that depth
     std::uint8_t form = 0;           // the targets of the pass that draws it (Renderer::kFormColor and its like)
     std::uint32_t stands_for = 0xFFFFFFFFu;  // the program in the making whose place a stand-in surface takes (Renderer::set_stand_in_surfaces)
+    bool shared_graph_shadow = false;  // Lit stages with the graph's depth test
     bool undrawn = false;            // its program is in the making and nothing stands for it: the frame shows what lies behind
     std::uint32_t shadow_cull = 2;   // shadow buckets: Unity's Cull of the ShadowCaster pass (0 off, 1 front, 2 back)
     std::uint32_t first_instance = 0, instance_count = 0;
@@ -3634,7 +3635,8 @@ private:
         bool packed = false;
         std::uint32_t layout = 0;
         bool flipped = false;
-        bool operator<(const ShadowCasterKey& o) const noexcept { return std::tie(clip, cull, packed, layout, flipped) < std::tie(o.clip, o.cull, o.packed, o.layout, o.flipped); }
+        bool less_equal = false;
+        bool operator<(const ShadowCasterKey& o) const noexcept { return std::tie(clip, cull, packed, layout, flipped, less_equal) < std::tie(o.clip, o.cull, o.packed, o.layout, o.flipped, o.less_equal); }
         bool operator==(const ShadowCasterKey& o) const noexcept = default;
     };
     // What a census's make_material_pipelines asks of every material.
@@ -3661,10 +3663,12 @@ private:
     [[nodiscard]] static bool material_takes_packed_shadow(const GpuMaterial& rec, std::uint32_t layout = 0) noexcept;
     [[nodiscard]] static std::uint32_t shadow_caster_cull(std::uint32_t program, const GpuMaterial& rec) noexcept;
     [[nodiscard]] static ShadowCasterKey generic_shadow_key(const Bucket& b, const GpuLod& lod, const GpuMaterial* rec) noexcept;
-    [[nodiscard]] static std::uint32_t shadow_program_variant(std::uint32_t program, const GpuMaterial& rec, const RenderSettings& settings, bool fading, bool low_profile) noexcept;
-    [[nodiscard]] static std::size_t shadow_caster_keys_for_layout(std::uint32_t program, const GpuMaterial& rec, std::uint32_t layout, bool include_switched, ShadowCasterKey out[8], bool include_flipped = false) noexcept;
-    [[nodiscard]] static std::vector<ShadowCasterKey> shadow_caster_keys(std::uint32_t program, const GpuMaterial& rec, std::span<const std::uint32_t> layouts, bool include_switched = true, bool include_flipped = false);
-    [[nodiscard]] static bool shadow_caster_keys_contain(std::uint32_t program, const GpuMaterial& rec, const ShadowCasterKey& key, bool allow_flipped = false) noexcept;
+    [[nodiscard]] std::uint32_t mesh_shadow_variant(std::uint32_t program, const GpuMaterial& rec, bool fading) const noexcept;
+    [[nodiscard]] std::uint32_t mesh_shadow_program(std::uint32_t program, const GpuMaterial& rec) const noexcept;
+    [[nodiscard]] std::uint32_t shadow_program_variant(std::uint32_t program, const GpuMaterial& rec, const RenderSettings& settings, bool fading, bool low_profile) const noexcept;
+    [[nodiscard]] std::size_t shadow_caster_keys_for_layout(std::uint32_t program, const GpuMaterial& rec, std::uint32_t layout, bool include_switched, ShadowCasterKey out[8], bool include_flipped = false) const noexcept;
+    [[nodiscard]] std::vector<ShadowCasterKey> shadow_caster_keys(std::uint32_t program, const GpuMaterial& rec, std::span<const std::uint32_t> layouts, bool include_switched = true, bool include_flipped = false) const;
+    [[nodiscard]] bool shadow_caster_keys_contain(std::uint32_t program, const GpuMaterial& rec, const ShadowCasterKey& key, bool allow_flipped = false) const noexcept;
     [[nodiscard]] rhi::PipelineHandle shadow_pipeline(const ShadowCasterKey& key);  // packed: the 20 byte shadow stream
     // the environment (environment_pass.cpp): sky parameters, the baked reflection chain and ambient probe, the skybox
     [[nodiscard]] bool init_environment(std::string& error);
@@ -4368,7 +4372,8 @@ private:
     EntityNameSource entity_names_;
     void report_short_renderers(const ecs::World& world);
     [[nodiscard]] std::string entity_label(const ecs::World& world, ecs::Entity entity) const;
-    std::unique_ptr<Shader> cs_, cs_fold_, shadow_vs_, shadow_vs_packed_, shadow_fs_, shadow_fs_depth_;  // shadow_fs_depth_: casters that never clip
+    std::unique_ptr<Shader> cs_, cs_fold_, shadow_vs_, shadow_vs_packed_, shadow_fs_;
+    std::shared_ptr<Shader> shadow_fs_depth_;  // shared by plain and displaced casters
     rendergraph::TextureId prepass_normals_, prepass_depth_, prepass_layers_, prepass_zbuffer_, occlusion_zbuffer_;
     rendergraph::TextureId glass_normals_, glass_depth_;  // the transparents' prepass of the traced reflections
     std::map<ShadowCasterKey, rhi::PipelineHandle> shadow_pipelines_;  // (clip, cull, packed stream, layout)

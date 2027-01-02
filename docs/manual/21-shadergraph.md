@@ -519,6 +519,13 @@ cutout. Its vertex form has a separate name and takes no fragment derivatives. T
 stages take the one-pixel edge and leave the step aside (chapter 15, "Alpha to coverage"). Test:
 `shadergraph.shadergraph`, `the_textures_of_a_cutouts_alpha_are_named`.
 
+In `requirements`, `kMovesVertices` means that the Position block has a connection.
+Even a constant displacement needs the graph's vertex stage. `kSharedShadowDepth`
+marks a mesh graph with no Custom Function that discards on the shadow path. Neither bit
+describes the material's alpha clip or the draw's LOD fade. The renderer checks those when it picks
+the caster (chapter 15, "Materials with their own shadow stages"). Vegetation and terrain keep
+their own stages. The test `shadergraph.a_shadow_pass_switch_gives_the_shadow_a_cut_out_of_its_own` checks both domains.
+
 Mesh graph generation records two shadow dependencies in `requirements`. `kNeedsShadowPositionUpdate`
 tracks frame inputs reaching Vertex Position. `kNeedsShadowAlphaUpdate` tracks them reaching Alpha
 or Alpha Clip Threshold. The renderer tests the second bit only for a material that clips, so two
@@ -798,7 +805,29 @@ stencil use or collecting shaders for a build. A refused graph reports the missi
 reference and uses the default material in the mesh loader. A C# material lookup also
 checks the path when no renderer is bound.
 
-The renderer (`jage/renderer/graph_materials.hpp`): `add_graph_material` generates the material's variant, stores it in the shader cache and adds a material record whose shader name is `ShaderGraph:<source hash>` with the record's flags and render state from the surface options and the material's property block (`load_terrain_graph_material` forces opaque `render_state = 0` for `Terrain` and `TerrainHoles` domains); `load_graph_material` loads the graph file first (the scene loaders do this for every material asset with the shader `ShaderGraph`). The renderer builds one program per graph shader name on first use (vertex, forward, depth-normals and the shadow caster stages); graph shadow casters draw through their own ShadowCaster stages, so vertex displacement and alpha clipping from the graph shape the shadow (terrain-domain depth-normals reuse `terrain_depth_normals`, writing the heightfield normal only). Transparent graph draws that read Scene Depth or Scene Color make the renderer copy the camera depth and opaque textures when the pipeline asset requires them, as for the particle shaders. With a renderer feature that asks for the rendering layers (decal layers, chapter 15), the depth-normals prepass compiles a graph's `fsDepthNormals` with `JAGE_PREPASS_LAYERS` and writes the renderer's layers as Lit does (`sg_depth_normals`). Graph materials do not read the DBuffer; Screen Space decals cover them, as they cover the large-world game's shaders and the impostors. A `guid:` reference of a graph or an include resolves through the project's manifest: `project_graph_guids(assets_dir)` is one map for the process (built from the manifest once, again only after its file changed, without the entries that are pictures, models, sounds, films or fonts), and a caller with an open asset database hands its own (`graph_guid_map`, `GraphGuidCache`) to the loaders.
+In `jage/renderer/graph_materials.hpp`, `add_graph_material` generates the material's variant,
+stores it in the shader cache and adds a material record named `ShaderGraph:<source hash>`.
+The surface options and the property block supply the flags and render state.
+`load_terrain_graph_material` forces opaque `render_state = 0` for `Terrain` and `TerrainHoles`.
+The scene loaders call `load_graph_material` for every material asset with the shader `ShaderGraph`
+to load the graph file first. The renderer builds one program per graph shader name on first use.
+
+Solid mesh graphs that leave Position alone and have no shadow mask or sway can cast through
+Lit's stages. Displacement keeps the graph's vertex stage and a mask keeps both graph stages
+(chapter 15, "Materials with their own shadow stages"). Terrain graphs reuse `terrain_depth_normals`,
+writing the heightfield normal only.
+
+Transparent graph draws that read Scene Depth or Scene Color make the renderer copy the camera
+depth and opaque textures when the pipeline asset requires them, as for the particle shaders.
+When a renderer feature asks for rendering layers (decal layers, chapter 15), the depth-normals
+prepass compiles a graph's `fsDepthNormals` with `JAGE_PREPASS_LAYERS` and writes the renderer's
+layers as Lit does (`sg_depth_normals`). Graph materials do not read the DBuffer. Screen Space
+decals cover them, as they cover the large-world game's shaders and the impostors.
+
+A `guid:` reference to a graph or include resolves through the project's manifest.
+`project_graph_guids(assets_dir)` builds one map for the process and rebuilds it only when the file
+changes. It leaves out pictures, models, sounds, films and fonts. A caller with an open asset
+database hands its own map (`graph_guid_map`, `GraphGuidCache`) to the loaders.
 
 ## Reading graph files
 

@@ -4498,8 +4498,9 @@ receiving shadows is the material's, as for a renderer.
   renderer, where `sg_draw_has_data()` is false. The draw is culled by its bounds, and with
   `command_bounds` (a world box per command, `DrawBounds`) each command also on its own, in the camera
   and in every shadow view: a streamer gives each column's box and only the columns in view draw. It
-  casts through the graph's ShadowCaster stages unless its mode is Off, and sorts as a transparent by
-  its bounds' centre. Only a shader graph material draws indirectly; another material, a missing mesh or a
+  casts with the graph's shadow vertex stage unless its mode is Off. A solid caster without a mask
+  or fade uses Lit's depth writer. A transparent draw sorts by the centre of its bounds. Only
+  a shader graph material draws indirectly. A different material, a missing mesh or a
   destroyed buffer is reported once and draws nothing. A command outside the buffer or the submesh's
   indices draws nothing, and so does one whose base vertex would take the submesh's highest index
   past the vertices (`GpuLod::highest_index`; a mesh whose indices the store never saw takes base
@@ -11570,6 +11571,39 @@ cascade k's receivers started at split k - 1.
 
 ### Materials with their own shadow stages
 
+A mesh graph without a mask, sway or a connection to Position shares Lit's shadow stages, including
+the packed shadow stream where available. `mesh_shadow_program` chooses the program for both
+culling paths before the keys are sorted. The graph keeps its casting permission and its
+`LessEqual` depth test. Lit uses `Less`. On a steep triangle the slope bias can take the depth
+test to the far limit. The two tests disagree there, even when both depths leave a receiver
+lit. The pipeline key keeps them apart. Changing alpha clip rebuilds the material's keys and
+invalidates its tiles.
+During an LOD cross-fade the shared clip stage draws the same dither in light space.
+
+A connected Position, even a fixed offset, keeps `vsShadow`. An indirect graph draw keeps it too
+because its instances can come from the draw's buffer. Without a mask or fade these draws take
+`kLitGraphOpaque` in the shadow pass and ask for the vertex stage alone. The shared `fsDepth`
+writes the projected depth into the colour atlas, as it does for Lit. The depth attachment carries
+raster bias and cannot stand in for that value. A graph mask, a Custom Function that discards in
+the shadow or a fade on a displaced mesh keeps `fsShadow`. Vegetation and terrain keep both stages.
+The census includes both states of a mesh graph's alpha clip. See chapter 21, "Generated code".
+
+`renderer.shadows` compares the sun atlas bit for bit with both graph stages drawing, including
+steep triangles, a fixed offset and a cross-fade. It also checks a custom discard and switches a
+cached caster's mask in place, comparing both states with the original graph stages.
+
+On an idle device without validation, run `jage_renderer_tests shadowcost` for the pass times.
+It draws 96 spheres with the same graph through both stages, through the shared stages and with Lit,
+rotating all six orders one frame at a time at Low, Medium and High with the sun cache off. It
+checks the graph atlas against both original stages and Lit against its own first draw, bit for
+bit. All three must draw the same number of batches and triangles. Each pass time belongs to
+the material of the timestamped frame. At each tier the median of 192 samples of `shadows` must
+be at most 105 percent of Lit's.
+
+In the December 2026 comparison the shared graph took 0.189, 0.189 and 0.367 ms on Metal
+at Low, Medium and High, down from 0.254, 0.258 and 0.483 ms with both graph stages.
+The highest ratio to Lit was 1.0004 on Metal and 1.0065 on software Vulkan. No depth changed.
+
 The sun and local lights share the movement decision in `observe_local_casters`. Each caster has
 its own pose history keyed by entity, part and primitive. Two trees that hash to the same bucket
 still have separate histories.
@@ -17009,7 +17043,7 @@ stage the same two. A mesh graph bucket whose material has no alpha clip and tha
 `kLitGraphOpaque` (`1 << 29`, `graph_opaque_bit` in `lit_bucket_variant`, which entity, procedural and indirect draws
 take), and its forward stages (with the motion, depth and LDR forms) and its depth-normals stage compile with
 `JAGE_GRAPH_OPAQUE=1`: `kSGClips` is false, `sg_forward_alpha` returns the surface's alpha, `sg_lod_fade_clip` and the
-depth-normals clip compile to nothing. The shadow stages keep every clip. Variant 0 is the form with the clips, which a
+depth-normals clip compile to nothing. The shadow pass chooses separately (section "Materials with their own shadow stages"). Variant 0 is the form with the clips, which a
 material that clips and a fading bucket draw as before. A terrain graph carries the bit too; its stages are named without
 it and hold no clip. The forms with the rain's wetness are bits of the same kind (`Renderer::wet_bit`; chapter 38, "Wetness"). In every program that is no graph the bit is `kLitSnow`, the form with the lying snow (chapter 38, "The law of the lying snow").
 
@@ -17027,7 +17061,7 @@ two replayed graphs in their opaque variant with shadow casting off built 6 shad
 `JAGE/TerrainHoles` after `JAGE/Terrain` built 2, an unseen casting opaque graph with no wait and a
 delayed worker built 3 plus the clipping forward fragment, two unseen variants queued together built
 3, a synchronous probe capture of a second variant while the first variant's finished job waited
-uncollected built 1 shader on the frame thread, and a late caster had already built shadow stages
+uncollected built 1 shader on the frame thread, and a late cutout caster had already built shadow stages
 eagerly; after, 0 shaders and 0 pipelines across all replayed cases, 0 redundant stage requests, 0
 clipping forward fragment requests on the opaque caster, 0 frame-thread shaders on the probe capture,
 and 0 frame-thread objects with 2 worker shadow shaders and cached shadow redraw on the late caster);

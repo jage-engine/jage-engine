@@ -156,6 +156,7 @@ bool has_relief_form(const ProgramInfo& info) { return has_masks_form(info) || &
 bool has_groups_form(const ProgramInfo& info) { return &info == &kPrograms[Renderer::kTerrainLitProgram]; }
 // The variant a program keeps apart: JAGE/Water and specialised Lit whole, the decal and debug bits where it has their entries, the terrains' cells, masks and groups forms, else none.
 bool is_mesh_graph(const ProgramInfo& info) { return &info == &kGraphProgram || &info == &kFlatGraphProgram || &info == &kGraphUv23Program; }
+bool shared_depth(const ProgramInfo& info, std::uint32_t variant) { return is_mesh_graph(info) && (variant & kLitGraphOpaque) != 0; }
 bool is_graph(const ProgramInfo& info) { return is_mesh_graph(info) || &info == &kTerrainGraphProgram || &info == &kTerrainHolesGraphProgram; }
 // lit.slang reads its instances from the store, where the terrain's nodes and the plants have none
 bool lit_stands_for(shadergraph::ShaderDomain domain) { return domain == shadergraph::ShaderDomain::Mesh; }
@@ -480,7 +481,8 @@ struct Renderer::StageSource {
                                device_shadow_format(device), shadow ? StageGroup{0} : debug_group, shadow, p == MaterialPass::ForwardCoverage,
                                p == MaterialPass::DepthNormalsPlane || p == MaterialPass::DepthNormalsLayersPlane);
         if (shadow) {
-            std::erase_if(asks, [](const StageAsk& a) { return a.slot != StageSlot::ShadowVs && a.slot != StageSlot::ShadowFs; });
+            const bool depth = shared_depth(*source.info, variant);
+            std::erase_if(asks, [depth](const StageAsk& a) { return a.slot != StageSlot::ShadowVs && (depth || a.slot != StageSlot::ShadowFs); });
         } else if (source.fragment_only) {
             const StageSlot slot = fragment_slot(p);
             std::erase_if(asks, [slot](const StageAsk& a) { return a.slot != slot; });
@@ -1807,7 +1809,7 @@ void Renderer::install_shadow_stages(std::uint32_t program, std::uint32_t shadow
     MaterialProgram& prog = *programs_[program];
     ShadowStages& sh = prog.shadow_variants[shadow_variant];
     sh.vs = std::move(built.stages.shadow_vs);
-    sh.fs = std::move(built.stages.shadow_fs);
+    sh.fs = shared_depth(program_row(programs_, program), shadow_variant) ? shadow_fs_depth_ : std::move(built.stages.shadow_fs);
     sh.ok = built.ok && sh.vs != nullptr && sh.fs != nullptr;
     if (sh.ok) return;
     const StageSource source = stage_source(program);

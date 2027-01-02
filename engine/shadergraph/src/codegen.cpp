@@ -630,7 +630,10 @@ public:
                 }
             }
             shared_.out->blocks |= def->bit;
-            if (def->bit == kBlockPosition && ctx.connected(0)) shared_.out->blocks |= kBlockMoves;
+            if (def->bit == kBlockPosition && ctx.connected(0)) {
+                shared_.out->blocks |= kBlockMoves;
+                shared_.out->requirements |= kMovesVertices;
+            }
             assignments.emplace_back(std::string(def->field), ctx.input(0));
         }
     }
@@ -1258,6 +1261,7 @@ GeneratedShader generate(const Graph& graph, const GenerateOptions& options) {
         s += "[shader(\"vertex\")]\nVegVaryings vsShadow(SGAttributes input, uint instance_id : SV_JageInstance)\n{\n    return veg_vertex(input, instance_id, true);\n}\n";
         s += "[shader(\"fragment\")]\nfloat4 fsShadow(VegVaryings v, bool front : SV_IsFrontFace) : SV_Target0\n{\n    sg_begin_shadow();\n    SGVaryings input = veg_begin_fragment(v);\n    load_graph_properties();\n" + shadow;
     } else {
+        if (!shared.fragment_discard) out.requirements |= kSharedShadowDepth;
         const bool vertex_id = (out.requirements & kNeedsVertexId) != 0;
         const std::string vs_params = std::string("SGAttributes input, uint instance_id : SV_JageInstance") + (vertex_id ? ", uint vertex_id : SV_VertexID" : "");
         const std::string vid = vertex_id ? "vertex_id" : "0u";

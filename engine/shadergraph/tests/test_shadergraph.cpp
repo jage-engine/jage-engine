@@ -484,6 +484,9 @@ JAGE_TEST(shadergraph, a_shadow_pass_switch_gives_the_shadow_a_cut_out_of_its_ow
             sg::GenerateOptions options;
             options.domain = domain;
             const auto shader = sg::generate(g, options);
+            const bool mesh = domain == sg::ShaderDomain::Mesh;
+            JAGE_CHECK(((shader.requirements & sg::kSharedShadowDepth) != 0) == (mesh && shadow != kHoles));
+            JAGE_CHECK((shader.requirements & sg::kMovesVertices) == 0);
             const bool moves = (shader.requirements & sg::kNeedsShadowAlphaUpdate) != 0;
             if (!shader.ok || !shader.issues.empty() || moves != c.moves) std::printf("    %s: %s '%s' %s\n", c.name, moves ? "moves" : "rests", shader.shadow_frame.c_str(), error.c_str());
             JAGE_CHECK(shader.ok && shader.issues.empty() && moves == c.moves && !holds(shader.source, "graph_shadow_vertex("));
@@ -525,6 +528,7 @@ JAGE_TEST(shadergraph, a_shadow_pass_switch_on_the_position_moves_the_picture_al
         JAGE_CHECK(sg::connect(g, pass, 2, g.vertex_blocks.front(), 0, error));
         const auto shader = sg::generate(g);
         JAGE_CHECK(shader.ok && shader.issues.empty() && ((shader.requirements & sg::kNeedsShadowPositionUpdate) != 0) == sways_in_shadow);
+        JAGE_CHECK((shader.requirements & sg::kMovesVertices) != 0);
         JAGE_CHECK(holds(shader.source, "sg_begin_previous(") == !sways_in_shadow);
         const auto sways = [&](std::string_view function) {
             const auto from = shader.source.find(function);

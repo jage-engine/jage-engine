@@ -35,7 +35,7 @@ namespace r = rhi;
 namespace rg = rendergraph;
 using cull::kNone;
 
-bool CullShadowKey::operator<(const CullShadowKey& o) const noexcept { return std::tie(program, clip, cull, flipped, store_first, mesh, lod, material, level) < std::tie(o.program, o.clip, o.cull, o.flipped, o.store_first, o.mesh, o.lod, o.material, o.level); }
+bool CullShadowKey::operator<(const CullShadowKey& o) const noexcept { return std::tie(program, shared, clip, cull, flipped, store_first, mesh, lod, material, level) < std::tie(o.program, o.shared, o.clip, o.cull, o.flipped, o.store_first, o.mesh, o.lod, o.material, o.level); }
 void Renderer::CullStateFree::operator()(CullState* s) const noexcept { delete s; }
 
 namespace {
@@ -766,7 +766,7 @@ std::uint32_t Renderer::cull_kind(std::uint32_t slot, const RenderSettings& sett
             c.shadow_keys[at] = k;
             const GpuMaterial* m = materials_->record(k.material);
             c.shadow_clip_static[at] = m != nullptr && material_static_shadow_clip(*m) ? 1 : 0;
-            c.shadow_flags[at] = (k.program == kImpostorProgram ? cull::kKeyImpostor : 0u) | (k.program == kHlodProgram ? cull::kKeyHlod : 0u) | (!k.clip && !program_has_shadow_stages(k.program) ? cull::kKeyDepth : 0u);
+            c.shadow_flags[at] = (k.program == kImpostorProgram ? cull::kKeyImpostor : 0u) | (k.program == kHlodProgram ? cull::kKeyHlod : 0u) | (!k.clip && (k.shared || !program_has_shadow_stages(k.program)) ? cull::kKeyDepth : 0u);
             c.shadow_changes.push_back(at);
             c.lists_dirty = true;
         }
@@ -779,6 +779,7 @@ std::uint32_t Renderer::cull_kind(std::uint32_t slot, const RenderSettings& sett
     kind.shadow.assign(static_cast<std::size_t>(levels) * 2, kNone);
     kind.impostor.assign(levels, 0);
     const bool outline = rec != nullptr && (rec->flags & kOutline) != 0;
+    const bool shared = shadows && mesh_shadow_program(program, *rec) != program;
     for (std::uint32_t l = 0; l < levels; ++l) {
         std::uint32_t dmesh = s.mesh, dlod = l, dmaterial = s.material;
         bool impostor = false;
@@ -807,8 +808,8 @@ std::uint32_t Renderer::cull_kind(std::uint32_t slot, const RenderSettings& sett
             } else {
                 const std::uint32_t scull = shadow_caster_cull(program, *rec);
                 const auto number = dlod < own ? mesh->level_number(dlod) : dlod;
-                kind.shadow[l * 2] = shadow_key({program, scull, dmesh, dlod, s.material, false, flipped, number});
-                kind.shadow[l * 2 + 1] = shadow_key({program, scull, dmesh, dlod, s.material, true, flipped, number});
+                kind.shadow[l * 2] = shadow_key({program, scull, dmesh, dlod, s.material, false, flipped, shared, number});
+                kind.shadow[l * 2 + 1] = shadow_key({program, scull, dmesh, dlod, s.material, true, flipped, shared, number});
             }
         }
     }
@@ -1257,6 +1258,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
         c.shader_materials.put(slot, shader);
         CullState::MaterialInputs now;
         now.table = cull_mix(cull_mix(rec != nullptr ? rec->flags : 0u, shader), m);
+        if (rec != nullptr && rec->sways()) now.table = cull_mix(now.table, 1u);
         now.source = cull_mix(cull_mix(m, shader), fbits(rec != nullptr ? wind_sway_reach(*rec) : 0.0f));
         if (rec != nullptr) {
             now.cast = cull_mix(cull_mix(cull_mix(rec->variant, rec->queue), cull_mix(rec->extension, rec->features)), cull_mix(make_render_state(material_render_state(*rec)), materials_->window(m)));
@@ -1541,12 +1543,12 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
             arrange([&](std::uint32_t i) {
                 const CullShadowKey& k = c.shadow_keys[i];
                 Bucket b;
-                b.outline = k.clip; b.shadow_cull = k.cull; b.flipped = k.flipped;
+                b.outline = k.clip; b.shadow_cull = k.cull; b.flipped = k.flipped; b.shared_graph_shadow = k.shared;
                 const GpuMesh* mesh = meshes_->mesh(k.mesh);
                 b.layout = mesh != nullptr ? mesh->layout : 0u;
-                const bool own = program_has_shadow_stages(k.program);
+                const bool own = !k.shared && program_has_shadow_stages(k.program);
                 const ShadowCasterKey pipeline = !own && mesh != nullptr && k.lod < mesh->lods.size() ? generic_shadow_key(b, mesh->lods[k.lod], materials_->record(k.material)) : ShadowCasterKey{k.clip, k.cull, false, b.layout, k.flipped};
-                return std::tuple(own, own ? k.program : 0u, pipeline.clip, pipeline.cull, pipeline.packed, pipeline.layout, pipeline.flipped, materials_->window(k.material), k.store_first, k.mesh, k.lod, k.material, i);
+                return std::tuple(own, own ? k.program : 0u, pipeline.clip, pipeline.cull, pipeline.packed, pipeline.layout, pipeline.flipped, pipeline.less_equal, materials_->window(k.material), k.store_first, k.mesh, k.lod, k.material, i);
             });
         } else {
             arrange([&](std::uint32_t i) {
@@ -3636,7 +3638,7 @@ namespace {
 bool same_run_state(const Bucket& a, const Bucket& b) noexcept {
     return a.program == b.program && a.variant == b.variant && a.debug_group == b.debug_group && a.render_state == b.render_state && a.stencil_state == b.stencil_state && a.stencil_ref == b.stencil_ref && a.queue == b.queue && a.material == b.material && a.record == b.record &&
            a.transparent == b.transparent && a.double_sided == b.double_sided && a.outline == b.outline && a.flipped == b.flipped && a.depth_normals == b.depth_normals && a.shadow_cull == b.shadow_cull &&
-           a.undrawn == b.undrawn && a.depth_equal == b.depth_equal && a.solid_depth == b.solid_depth &&
+           a.shared_graph_shadow == b.shared_graph_shadow && a.undrawn == b.undrawn && a.depth_equal == b.depth_equal && a.solid_depth == b.solid_depth &&
            a.store_offset == b.store_offset && a.window == b.window && a.layout == b.layout && a.shader == b.shader;
 }
 }  // namespace

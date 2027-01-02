@@ -5209,7 +5209,7 @@ JAGE_TEST(memory, a_graph_materials_second_variant_reuses_stages_and_skips_shado
         r::note_objects(false);
         renderer.set_threaded_pipelines(false);
 
-        // Casting opaque graph unseen at boot with no wait and delayed worker: forward 0x20000000 and shadow 0 queue in flight together.
+        // A casting opaque graph unseen at boot reuses the shared shadow pipelines.
         renderer.set_threaded_pipelines(true, 0, 30000000);
         r::note_objects(true);
         (void)r::take_noted_objects();
@@ -5265,7 +5265,8 @@ JAGE_TEST(memory, a_graph_materials_second_variant_reuses_stages_and_skips_shado
         world.get<rn::MeshRenderer>(obj_ter_holes)->shadow_casting_mode = rn::ShadowCastingMode::Off;
         rn::RenderSettings cached_settings = settings;
         cached_settings.sun_shadow_cache = true;
-        const sg::Graph g_late = make_graph("mem-graph-late-cast", true);
+        sg::Graph g_late = make_graph("mem-graph-late-cast", true);
+        g_late.target.alpha_clip = true;
         const std::uint32_t mat_late = add_g(g_late, "mem/graph-late-cast");
         JAGE_CHECK(issues.empty());
         renderer.bind_material(9210, mat_late);

@@ -59,6 +59,8 @@ enum Requirement : std::uint32_t {
     kNeedsShadowAlphaTexture = 1u << 20,    // a texture sample reaches alpha or its cutoff
     kFlatColour = 1u << 21,                 // mesh colour carried by the vertex stage, with a single-probe forward form
     kCutsFragments = 1u << 22,              // a custom function discards fragments, with or without alpha clipping
+    kMovesVertices = 1u << 23,              // an edge reaches the vertex position: the surface may stand elsewhere than its mesh
+    kSharedShadowDepth = 1u << 24,          // no custom discard on the shadow path of a mesh graph
 };
 
 class NodeContext;

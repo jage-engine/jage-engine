@@ -25,6 +25,7 @@
 #include "jage/jobs/jobs.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/renderer_settings.hpp"
+#include "jage/shadergraph/library.hpp"
 #include "jage/shaders/compiler.hpp"
 #include "cull_stage.hpp"
 #include "local_shadows.hpp"
@@ -679,16 +680,28 @@ std::uint32_t Renderer::shadow_caster_cull(std::uint32_t, const GpuMaterial&) no
 }
 
 Renderer::ShadowCasterKey Renderer::generic_shadow_key(const Bucket& b, const GpuLod& lod, const GpuMaterial* rec) noexcept {
-    return ShadowCasterKey{b.outline, b.shadow_cull, lod.shadow.valid() && rec != nullptr && material_takes_packed_shadow(*rec, b.layout), b.layout, b.flipped};
+    return ShadowCasterKey{b.outline, b.shadow_cull, lod.shadow.valid() && rec != nullptr && material_takes_packed_shadow(*rec, b.layout), b.layout, b.flipped, b.shared_graph_shadow};
 }
 
-std::uint32_t Renderer::shadow_program_variant(std::uint32_t program, const GpuMaterial& rec, const RenderSettings& settings, bool fading, bool low_profile) noexcept {
-    // no view changes a shadow
-    return lit_caster_variant((program == kImpostorProgram ? impostor_variant(settings, rec, fading, low_profile) : rec.variant) & ~static_cast<std::uint32_t>(kLitDebug));
+std::uint32_t Renderer::mesh_shadow_program(std::uint32_t program, const GpuMaterial& rec) const noexcept {
+    if (program < kMaterialPrograms || material_static_shadow_clip(rec) || rec.sways()) return program;
+    constexpr auto mask = shadergraph::kMovesVertices | shadergraph::kSharedShadowDepth;
+    return (program_requirements(program) & mask) == shadergraph::kSharedShadowDepth ? kLitProgram : program;
 }
 
-std::size_t Renderer::shadow_caster_keys_for_layout(std::uint32_t program, const GpuMaterial& rec, std::uint32_t layout, bool include_switched, ShadowCasterKey out[8], bool include_flipped) noexcept {
-    if (!material_casts_shadows(program, rec) || program_has_shadow_stages(program)) return 0;
+std::uint32_t Renderer::mesh_shadow_variant(std::uint32_t program, const GpuMaterial& rec, bool fading) const noexcept {
+    if (program >= kMaterialPrograms && (program_requirements(program) & shadergraph::kSharedShadowDepth) != 0 && !fading && !material_static_shadow_clip(rec))
+        return rec.variant | kLitGraphOpaque;
+    return rec.variant;
+}
+
+std::uint32_t Renderer::shadow_program_variant(std::uint32_t program, const GpuMaterial& rec, const RenderSettings& settings, bool fading, bool low_profile) const noexcept {
+    return lit_caster_variant(program == kImpostorProgram ? impostor_variant(settings, rec, fading, low_profile) : mesh_shadow_variant(program, rec, fading));
+}
+
+std::size_t Renderer::shadow_caster_keys_for_layout(std::uint32_t program, const GpuMaterial& rec, std::uint32_t layout, bool include_switched, ShadowCasterKey out[8], bool include_flipped) const noexcept {
+    const std::uint32_t caster = mesh_shadow_program(program, rec);
+    if (!material_casts_shadows(program, rec) || program_has_shadow_stages(caster)) return 0;
     const std::uint32_t cull = shadow_caster_cull(program, rec);
     const bool static_clip = material_static_shadow_clip(rec);
     std::size_t n = 0;
@@ -696,14 +709,14 @@ std::size_t Renderer::shadow_caster_keys_for_layout(std::uint32_t program, const
         if (flipped && !include_flipped) continue;
         for (const bool clip : {false, true}) {
             if (!include_switched && clip != static_clip) continue;
-            out[n++] = ShadowCasterKey{clip, cull, false, layout, flipped};
-            if (material_takes_packed_shadow(rec, layout)) out[n++] = ShadowCasterKey{clip, cull, true, layout, flipped};
+            out[n++] = ShadowCasterKey{clip, cull, false, layout, flipped, caster != program};
+            if (material_takes_packed_shadow(rec, layout)) out[n++] = ShadowCasterKey{clip, cull, true, layout, flipped, caster != program};
         }
     }
     return n;
 }
 
-std::vector<Renderer::ShadowCasterKey> Renderer::shadow_caster_keys(std::uint32_t program, const GpuMaterial& rec, std::span<const std::uint32_t> layouts, bool include_switched, bool include_flipped) {
+std::vector<Renderer::ShadowCasterKey> Renderer::shadow_caster_keys(std::uint32_t program, const GpuMaterial& rec, std::span<const std::uint32_t> layouts, bool include_switched, bool include_flipped) const {
     std::vector<ShadowCasterKey> out;
     ShadowCasterKey buf[8];
     for (const std::uint32_t layout : layouts) {
@@ -713,7 +726,7 @@ std::vector<Renderer::ShadowCasterKey> Renderer::shadow_caster_keys(std::uint32_
     return out;
 }
 
-bool Renderer::shadow_caster_keys_contain(std::uint32_t program, const GpuMaterial& rec, const ShadowCasterKey& key, bool allow_flipped) noexcept {
+bool Renderer::shadow_caster_keys_contain(std::uint32_t program, const GpuMaterial& rec, const ShadowCasterKey& key, bool allow_flipped) const noexcept {
     ShadowCasterKey buf[8];
     const std::size_t n = shadow_caster_keys_for_layout(program, rec, key.layout, true, buf, allow_flipped);
     for (std::size_t i = 0; i < n; ++i) if (buf[i] == key) return true;
@@ -759,6 +772,7 @@ r::PipelineHandle Renderer::shadow_pipeline(const ShadowCasterKey& key) {
     pd.depth_format = r::Format::D32Float;
     pd.depth.test = true;
     pd.depth.write = true;
+    pd.depth.compare = key.less_equal ? r::CompareOp::LessEqual : r::CompareOp::Less;
     pd.samples = 1;
     pd.name = clip ? (packed ? "renderer-shadow-clip-packed" : "renderer-shadow-clip") : (packed ? "renderer-shadow-packed" : "renderer-shadow");
     const r::PipelineHandle p = make_pipeline(pd, cause, pending_shadow_[key]);
@@ -1202,11 +1216,12 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
             b.window = materials_->window(key.material);
             b.mesh = key.mesh; b.lod = key.lod; b.material = key.material; b.shadow_cull = key.cull; b.outline = key.clip;  // outline carries the clip variant for shadow buckets
             b.flipped = effective_bucket_flipped(key.material, key.flipped);
-            b.program = key.program;
+            b.shared_graph_shadow = key.shared;
+            b.program = key.shared ? kLitProgram : key.program;
             b.cull_key = k;
             if (const GpuMaterial* rec = materials_->record(key.material)) {
                 b.render_state = make_render_state(material_render_state(*rec));
-                b.variant = shadow_program_variant(key.program, *rec, settings, key.clip, low_profile);
+                b.variant = shadow_program_variant(b.program, *rec, settings, key.clip, low_profile);
                 b.record = rec->extension;
             }
             if (key.program == kImpostorProgram && !on_gpu) ++stats_.impostor_shadow_draws;
@@ -1225,7 +1240,7 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
             if (key.program == kHlodProgram && !on_gpu) ++stats_.hlod_shadow_draws;
             b.layout = meshes_->mesh(b.mesh)->layout;
             indirect_args_.push_back(lod.index_count); indirect_args_.push_back(b.instance_count); indirect_args_.push_back(0); indirect_args_.push_back(0); indirect_args_.push_back(0);
-            if (!key.clip && !program_has_shadow_stages(key.program) && !on_gpu) ++stats_.shadow_depth_draws;
+            if (!key.clip && !program_has_shadow_stages(b.program) && !on_gpu) ++stats_.shadow_depth_draws;
             shadow_buckets_.push_back(std::move(b));
             ++stats_.shadow_draws;
             if (v.kind == 0) ++stats_.sun_shadow_draws;
@@ -1250,7 +1265,7 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
             b.outline = material_static_shadow_clip(*t.record);
             b.flipped = effective_bucket_flipped(t.material, mat4_det3x3(d.world) < 0.0f);
             if (caster_refused(CasterId{t.material, meshes_->mesh(t.mesh) != nullptr ? meshes_->mesh(t.mesh)->layout : 0u, b.flipped})) continue;
-            b.render_state = make_render_state(material_render_state(*t.record)); b.variant = t.record->variant; b.record = t.record->extension;
+            b.render_state = make_render_state(material_render_state(*t.record)); b.variant = shadow_program_variant(t.program, *t.record, settings, false, low_profile); b.record = t.record->extension;
             const std::size_t before = shadow_buckets_.size();
             emit_indirect(d, t, b, shadow_buckets_, true, [&](const DrawBounds& box) {
                 const schema::Vec3 rlo = sub(box.min, anchor), rhi = sub(box.max, anchor);
