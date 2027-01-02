@@ -1794,6 +1794,8 @@ Test: `scripting.tools` (`checks.cmake`, mode `tools`, on a copy of `tests/toolg
 
 ## Test games
 
+In the [ticket office](26-player.md#the-ticket-office-in-the-managed-test-game), `TicketOffice.OnStart` finds the three scene components after load. The script adds a button to the panel document and sends a ray with pointer 16. The click handler sets the displayed text of the sign and the name plate. Both keep their original scene values.
+
 
 `tests/testgame` holds the test scene's game twice: in C++ (`cpp/testgame.cpp`, built as `jage_testgame` and `jage_testgame_v2` into `<build>/scripting`, dependencies of `jage`) and in C# (`csharp/TestGame.cs`, built by `jage_csharp`), field for field and step for step. The scene: two fleet roots and a spawner singleton; every 10th step the spawner creates eight ships from a seeded LCG (position, velocity, health, team tag, a trail buffer) and parents them to their fleet; chunk systems move them, bounce them off a 100 m box and decay their health, destroying a ship through the command buffer when it reaches zero; a 10 Hz main-thread system appends positions to the trails and keeps the last eight. At 60 Hz, 600 steps end with 213 entities and world hash `c0018af400e664e2` in both languages and on every worker count (`scripting.parity`; the C# systems allocate 0 managed bytes per frame). The probe `scripting/csharp-parity-reload` runs both for 120 steps and the C# game again with a reload before step 61: one hash, the context collected. An installed engine holds no test game and skips this probe and `scripting/cpp-module-reload` (chapter 04, "jage test-scene").
 

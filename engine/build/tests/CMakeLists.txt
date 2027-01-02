@@ -178,7 +178,7 @@ if(JAGE_CSHARP AND JAGE_CSHARP_AOT AND NOT JAGE_PROFILE STREQUAL "server")
     set_tests_properties(build.player PROPERTIES TIMEOUT 3600 FIXTURES_SETUP testgame_client)
     add_test(NAME build.native_release COMMAND ${CMAKE_COMMAND} -DOUT=${_client} -DSYMBOLS=${_symbols} -P ${CMAKE_CURRENT_SOURCE_DIR}/native_release.cmake)
     # 49 of 55, measured in both forms: every type but the six static classes no code constructs
-    add_test(NAME build.native_decompile COMMAND ${CMAKE_COMMAND} -DOUT=${_client} -DSOURCES=${JAGE_ROOT}/tests/testgame/csharp -DMAX_TYPE_NAMES=52 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/native-decompile -P ${CMAKE_CURRENT_SOURCE_DIR}/native_decompile.cmake)
+    add_test(NAME build.native_decompile COMMAND ${CMAKE_COMMAND} -DOUT=${_client} -DSOURCES=${JAGE_ROOT}/tests/testgame/csharp -DMAX_TYPE_NAMES=53 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/native-decompile -P ${CMAKE_CURRENT_SOURCE_DIR}/native_decompile.cmake)
     add_test(NAME build.code_diff COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DOUT=${_client} -DSYMBOLS=${_symbols} -DJAGE_ROOT=${JAGE_ROOT}
         -DPROJECT=${JAGE_ROOT}/tests/testgame/project -DSOURCES=${JAGE_ROOT}/tests/testgame/csharp "-DDOTNET=${JAGE_DOTNET}" "-DENV=${JAGE_DOTNET_ENV}"
         -DGENERATED=${JAGE_BINARY_ROOT}/csharp/generated -DNUGET_CONFIG=${JAGE_BINARY_ROOT}/csharp/NuGet.config -DPACKAGES=${JAGE_DOTNET_PACKAGES}

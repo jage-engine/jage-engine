@@ -1,0 +1,22 @@
+{
+  "id": "aaaaae",
+  "stable": "011dc0830a19349f",
+  "name": "Ticket machine",
+  "components": {
+    "Transform": {
+      "position": [
+        0.61,
+        1.28,
+        0.28
+      ]
+    },
+    "WorldPanel": {
+      "size": [
+        0.9,
+        0.41
+      ],
+      "pixels_per_metre": 640
+    }
+  },
+  "children": []
+}

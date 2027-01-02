@@ -1,0 +1,14 @@
+{
+  "format": "jage-scene",
+  "version": 1,
+  "name": "TicketOffice",
+  "kind": "scene",
+  "singletons": {},
+  "objects": [
+    "aaaaab",
+    "aaaaac",
+    "aaaaad",
+    "aaaaae"
+  ],
+  "next_id": 5
+}

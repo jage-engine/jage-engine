@@ -1,0 +1,23 @@
+{
+  "id": "aaaaad",
+  "stable": "a0363f6b95467839",
+  "name": "Clerk",
+  "components": {
+    "Transform": {
+      "position": [
+        -0.64,
+        0,
+        -0.12
+      ]
+    },
+    "WorldLabel": {
+      "text": "Clerk",
+      "offset": [
+        0,
+        1.69,
+        0
+      ]
+    }
+  },
+  "children": []
+}

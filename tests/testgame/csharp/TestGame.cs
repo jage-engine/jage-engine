@@ -917,6 +917,7 @@ namespace TestGame
             // engine/scripting/tests: a game whose only code the engine calls is a static method behind a function pointer
             string? hook = Environment.GetEnvironmentVariable("JAGE_TESTGAME_HOOK");
 #if JAGE_ENGINE_SERVICES
+            if (hook == "ticket-office") { game.Add(new TicketOffice()); return; }
             if (hook == "sequence") { game.Add(new Relay()); return; }
 #endif
             if (hook == "static-only") { StaticOnly.Register(game); return; }

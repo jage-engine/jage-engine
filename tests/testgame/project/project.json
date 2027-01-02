@@ -17,6 +17,13 @@
       "path": "scenes/Arena",
       "boot": false,
       "persistent": false
+    },
+    {
+      "name": "TicketOffice",
+      "kind": "scene",
+      "path": "scenes/TicketOffice",
+      "boot": false,
+      "persistent": false
     }
   ],
   "settings": {

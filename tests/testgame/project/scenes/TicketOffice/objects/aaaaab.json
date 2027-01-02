@@ -1,0 +1,30 @@
+{
+  "id": "aaaaab",
+  "stable": "abe624148d02ed44",
+  "name": "Visitor",
+  "components": {
+    "Transform": {
+      "position": [
+        0,
+        1.56,
+        3.8
+      ]
+    },
+    "Camera": {
+      "fov": 36,
+      "near_plane": 0.1,
+      "far_plane": 40,
+      "clear_flags": "SolidColor",
+      "clear_color": [
+        0.57,
+        0.82,
+        0.95,
+        1
+      ],
+      "main": true,
+      "post_processing": false,
+      "dithering": false
+    }
+  },
+  "children": []
+}

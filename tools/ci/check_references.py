@@ -91,6 +91,8 @@ GROUPS = [
      "vulkan_only": {"legacy-meadow-hardware": "vegetation.render compares the old table byte for byte on hardware, which rounds the frame differently from lavapipe"},
      "no_d3d12": {"legacy-meadow": "WARP drew the first of the case's two frames and lost the device in the second (one submit without progress for 600 s), so it wrote "
                                    "no file; vegetation.render compares the two frames with each other on a hardware adapter"}},
+    {"dir": "engine/renderer/tests/ref", "ext": ".rgba", "tests": ["renderer.world_text"], "own": ["ticket-office"],
+     "gles": {"ticket-office": "renderer.world_text on gl31 and gl30 compares the managed game's ticket office"}},
     {"dir": "engine/renderer/tests/ref", "ext": ".rgba", "tests": ["renderer.camera_rig"],
      "metal_only": {"camera-rig-wall": "Metal pins the composed wall view; character.camera checks geometry on every platform",
                     "camera-rig-confiner": "Metal pins the confined view; character.camera checks geometry on every platform",

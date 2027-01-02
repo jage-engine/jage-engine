@@ -1,0 +1,25 @@
+{
+  "id": "aaaaac",
+  "stable": "da3ae915571a83b1",
+  "name": "Departure board",
+  "components": {
+    "Transform": {
+      "position": [
+        0,
+        2.36,
+        -0.215
+      ]
+    },
+    "WorldText": {
+      "text": "FERRY",
+      "size": 0.31,
+      "color": [
+        1,
+        0.93,
+        0.75,
+        1
+      ]
+    }
+  },
+  "children": []
+}

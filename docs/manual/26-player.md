@@ -2237,3 +2237,13 @@ in chapter 11.
 ### Railway presentation
 
 A game can present the prepared train routes of a world with [Railway.Show](60-roads.md#railways-in-play). The player and editor link the same renderer extension. It draws before extraction, including in an offscreen run.
+
+## The ticket office in the managed test game
+
+Set `JAGE_TESTGAME_HOOK=ticket-office` and start the test game with `--scene TicketOffice`. The presentation system presses the screen on frame four and releases on frame five. Check for Ticket issued, Mira over the clerk and the 09:40 departure on the board. The ordinary boot scene stays unchanged.
+
+```sh
+JAGE_TESTGAME_HOOK=ticket-office jage play build/macos-clang/player/testgame-project --scene TicketOffice --assembly build/macos-clang/csharp/bin/TestGame.dll --offscreen --no-splash --fixed-hz 60 --frames 24 --size 640x360 --low-dpi --screenshot office.png
+```
+
+The test in `renderer.world_text` checks the click count and label visibility before comparing the offscreen frame with the backend's ticket-office reference.

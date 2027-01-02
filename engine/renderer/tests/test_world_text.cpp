@@ -5,7 +5,12 @@
 #include <string>
 #include <vector>
 
+#include "jage/assets/image.hpp"
 #include "jage/core/json.hpp"
+#include "jage/platform/file.hpp"
+#include "jage/renderer/test_scene.hpp"
+#include "jage/test/project.hpp"
+#include "jage/test/reference.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/renderer/aa_scene.hpp"
@@ -291,3 +296,39 @@ JAGE_TEST(world_text, four_name_plates_keep_their_screen_size_on_a_street) {
     if (!dir.empty() && ok) JAGE_CHECK(rn::write_aa_frame(dir, "name-plates", width, height, image, error));
 }
 }  // namespace
+
+#if defined(JAGE_TESTGAME_ASSEMBLY)
+JAGE_TEST(world_text, the_managed_ticket_office_displays_the_sale) {
+    namespace p = jage::platform;
+    auto device = jage::test::try_create_native_device("ticket-office", true);
+    if (!jage::test::require_graphics_device(device, "the ticket office")) return;
+    const auto backend = device->capabilities().backend;
+    const auto adapter = jage::test::reference_adapter(device->capabilities());
+    device.reset();
+    const jage::test::TempDir dir("ticket-office");
+    const auto project = p::join(dir.path(), "project");
+    std::string error;
+    if (!jage::test::copy_project(JAGE_TESTGAME_PROJECT, project, error)) {
+        std::printf("    %s\n", error.c_str());
+        JAGE_CHECK(false);
+        return;
+    }
+    const auto shot = p::join(dir.path(), "office.png");
+    const std::string_view args[] = {"play", project, "--scene", "TicketOffice", "--assembly", JAGE_TESTGAME_ASSEMBLY, "--offscreen",
+                                     "--no-splash", "--fixed-hz", "60", "--frames", "24", "--size", "640x360", "--low-dpi", "--screenshot", shot};
+    const std::pair<std::string, std::string> env[] = {{"JAGE_TESTGAME_HOOK", "ticket-office"}};
+    p::ProcessResult run;
+    const bool sold = p::run_process(p::ProgramClass::Engine, JAGE_CLI_BINARY, args, run, dir.path(), env) &&
+                      run.exit_code == 0 && run.stdout_text.contains("ticket office issued one ticket");
+    if (!sold) std::printf("    play (%d) %s %s\n", run.exit_code, run.stdout_text.c_str(), run.stderr_text.c_str());
+    JAGE_CHECK(sold);
+    std::vector<std::uint8_t> bytes, reference;
+    jage::assets::Image image;
+    const bool read = p::read_file(shot, bytes) && jage::assets::decode_png(bytes, image, error);
+    JAGE_CHECK(read && image.width == 640 && image.height == 360);
+    if (!read || !sold) return;
+    const std::string file = std::string(JAGE_RENDERER_REFS) + "/ticket-office" + std::string(jage::rhi::reference_suffix(backend)) + ".rgba";
+    if (jage::test::load_reference(file, image.pixels, reference, jage::renderer::owns_reference(backend)))
+        JAGE_CHECK(jage::test::compare_with_reference(image.pixels, reference, 2, adapter).holds);
+}
+#endif

@@ -58,6 +58,11 @@ endif()
 # renderer.floor draws vegetation cells on the GL classes (manual 48): the render twin and its meadow
 target_link_libraries(jage_renderer_tests PRIVATE jage_vegetation_scenes)
 add_dependencies(jage_renderer_tests jage_dev)
+if(TARGET jage_csharp AND NOT JAGE_PROFILE STREQUAL "server")
+    add_dependencies(jage_renderer_tests jage_csharp jage_testgame_project_copy)
+    target_compile_definitions(jage_renderer_tests PRIVATE JAGE_TESTGAME_ASSEMBLY="${JAGE_BINARY_ROOT}/csharp/bin/TestGame.dll"
+        JAGE_TESTGAME_PROJECT="${JAGE_BINARY_ROOT}/player/testgame-project")
+endif()
 target_compile_definitions(jage_renderer_tests PRIVATE JAGE_CLI_BINARY="$<TARGET_FILE:jage_dev>" JAGE_GRAPH_FIXTURES="${JAGE_ROOT}/engine/shadergraph/tests/fixtures/graphs" JAGE_RENDERER_REFS="${CMAKE_CURRENT_SOURCE_DIR}/ref" JAGE_ASSET_FIXTURES="${JAGE_ROOT}/engine/assets/tests/fixtures" JAGE_RENDERER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" JAGE_SOURCE_ROOT="${JAGE_ROOT}")
 set_target_properties(jage_renderer_tests PROPERTIES BUILD_RPATH "${JAGE_SLANG_LIB_DIR}")
 get_target_property(_jage_rhi_vulkan jage_rhi JAGE_RHI_VULKAN)

@@ -17959,6 +17959,8 @@ A new test takes generated content, as the cells' meadow does, or a fixture of t
 
 ### Reference images
 
+With C# enabled, `renderer.world_text` runs the [ticket office](26-player.md#the-ticket-office-in-the-managed-test-game) offscreen. Each backend compares the 640 by 360 RGBA8 frame with its own `ticket-office` file in `engine/renderer/tests/ref`. The two levels of tolerance apply to the entire image, including the screen and the name plate.
+
 A test that compares rendered frames with a reference file may write that file only through one rule, `jage/test/reference.hpp` of the test library (`engine/test`,
 chapter 02): `jage::test::load_reference` for a test that renders the frames, `jage::test::read_reference` for a test that only reads a file as the input of its own
 check. `renderer.scene`, `postgpu`, `decalsgpu`, `urpshadersgpu`, `runtime`, `shadergraphgpu`, `impostorgpu`, `editor.shell`, `ui.render`, `rhi.reference` and
