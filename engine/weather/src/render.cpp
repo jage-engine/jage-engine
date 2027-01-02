@@ -3038,6 +3038,9 @@ private:
     std::uint32_t drift_resets_ = 0, deck_resets_ = 0;
     std::uint64_t deck_seen_ = 0;    // what the sky deck's key holds beside its spot
     std::uint64_t sky_shape_key_ = 0;  // the sky's shape without its light: what a new bake is asked by
+    Vec3 previous_sun_{}, bake_sun_{}, bake_moon_{};
+    std::uint32_t sun_interval_ = 0, sky_interval_ = 0;
+    std::uint64_t sun_sample_ = 0;
     bool drift_started_ = false;
     bool drift_anew_ = false;              // it was taken up anew since the last drawn sky
     double cirrus_axis_[2] = {1, 0}, cirrus_offset_[2] = {0, 0};  // the axis the cirrus' frame last had, its offset
@@ -4107,7 +4110,12 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     const float day_share = we != nullptr && weather.cloud_day_rise > 0 ? cloud_day_share(hours_at(sky, step, step_hz)) : 0.0f;
     raise_clouds(weather, {}, day_share);
     raise_clouds(stepped, {}, std::round(day_share * 16.0f) / 16.0f);
-    if (air_world_ != world.id()) { drop_air(); air_world_ = world.id(); }
+    if (air_world_ != world.id()) {
+        drop_air();
+        air_world_ = world.id();
+        jumped_ = true;
+        sky_interval_ = 0;
+    }
     const ShownAir& on_screen = frame_air(atmosphere_of(sky, stepped), stepped, settings);
     const std::shared_ptr<const AtmosphereTables> tables = on_screen.tables;
     stepped = on_screen.weather;
@@ -4311,15 +4319,38 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     // the air beneath the staircase's clouds keeps their share of the bodies' light (manual 38, "The air under the clouds")
     const CloudShade shade = cloud_shade(stepped);
     // the moon only keys the table while it lights it; the airglow goes with the night sky's switches
-    const Vec3 moon_key = moon_in_table(sky, sun_q, moon_q) ? moon_q : Vec3{0, 0, 0};
     const float airglow = sky.night_sky && settings.sky_night ? sky.airglow : 0.0f;
     // the air by the tables on screen, not the authored values: a changed one rebuilds and bakes once, when its tables arrive
     // a share of the moon's light in the sky keys every table and bake with it; the whole of it keeps the keys of before
     const float moon_share = moon_sky_share(sky);
     const std::uint64_t medium_key = moon_share == 1.0f ? atmosphere_cache_key(air) : hash_floats(&moon_share, 1, atmosphere_cache_key(air));
-    const float key_in[] = {static_cast<float>(qaz), static_cast<float>(qel), altitude, moon_key.x, moon_key.y, moon_key.z, sky.sun_illuminance, sky.moon_illuminance, requested_ev,
+    // Measure the turn along the arc. Independent azimuth and elevation bins can change on adjacent frames.
+    const float turn = std::hypot(f.sun.x - previous_sun_.x, f.sun.y - previous_sun_.y, f.sun.z - previous_sun_.z);
+    previous_sun_ = f.sun;
+    const bool stop = turn == 0 && sun_interval_ != 0;
+    if (jumped_ || turn * turn >= 0.002f) {
+        sun_sample_ = sun_interval_ = 0;
+    } else if (turn > 0 && (sun_interval_ == 0 || frame_ - sun_sample_ >= sun_interval_)) {
+        const float span = static_cast<float>(kQuantumDegrees * kPi / 180.0) / turn;
+        sun_interval_ = static_cast<std::uint32_t>(std::clamp(std::round(span), 1.0f, static_cast<float>(rn::kEnvironmentFadeFrames)));
+        sun_sample_ = frame_;
+        bake_sun_ = f.sun;
+        bake_moon_ = f.moon;
+    } else if (stop) {
+        // The last hour stays due even when it lies inside the interval.
+        bake_sun_ = f.sun;
+    }
+    o.sky_fade_frames = sun_interval_;
+    if (stop) sun_interval_ = 0;
+    const bool sampled = sun_sample_ != 0;
+    if (sampled && turn == 0) bake_moon_ = f.moon;
+    const Vec3 table_sun = sampled ? bake_sun_ : sun_q, table_moon = sampled ? bake_moon_ : moon_q;
+    const Vec3 moon_key = moon_in_table(sky, table_sun, table_moon) ? table_moon : Vec3{};
+    const std::uint64_t table_seed = sampled ? hash_floats(&table_sun.z, 1, 0xBA4E ^ medium_key) : medium_key;
+    const float key_in[] = {sampled ? table_sun.x : static_cast<float>(qaz), sampled ? table_sun.y : static_cast<float>(qel), altitude,
+                            moon_key.x, moon_key.y, moon_key.z, sky.sun_illuminance, sky.moon_illuminance, requested_ev,
                             static_cast<float>(shade.base), static_cast<float>(shade.top), static_cast<float>(shade.light), static_cast<float>(shade.beam), airglow};
-    const std::uint64_t key = hash_floats(key_in, std::size(key_in), 0x5CA1E ^ medium_key);
+    const std::uint64_t key = hash_floats(key_in, std::size(key_in), 0x5CA1E ^ table_seed);
     // frames that follow each other bake on coarser steps: a scale height of the layer, else 250 m (the probe moves 0.3 to 1 percent a table step)
     float bake_in[std::size(key_in)];
     std::copy(std::begin(key_in), std::end(key_in), bake_in);
@@ -4331,7 +4362,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         if (bake_step_of(step_of(cam_y - margin)) == bake_altitude_ || bake_step_of(step_of(cam_y + margin)) == bake_altitude_) bake_altitude = bake_altitude_;
     }
     if (settings.environment_amortised) bake_in[2] = bake_altitude;
-    const std::uint64_t bake_key = settings.environment_amortised ? hash_floats(bake_in, std::size(bake_in), 0xBA4E ^ medium_key) : key;
+    const std::uint64_t bake_key = settings.environment_amortised ? hash_floats(bake_in, std::size(bake_in), 0xBA4E ^ table_seed) : key;
     // the tier (manual 38, "Quality tiers"): Weather.tier, then the profile's; Auto clouds are the layer at Low, the march at quarter resolution there
     const rn::WaterWeatherTier quality = tier_of(settings, f.weather ? we : nullptr);
     if (!gpu_ && settings.sky_gpu_tables) gpu_ = std::make_unique<rn::GpuSkyTables>(r);
@@ -4384,7 +4415,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         pending_interrupted_ = pending_ != nullptr;
     } else {
         gpu_key_ = 0;
-        cpu_table(r, sky, tables, CpuKeys{key, bake_key, bake_altitude, requested_ev}, sun_q, moon_q, altitude, shade, airglow, spread, settings.fixed_frames, viewer.valid);
+        cpu_table(r, sky, tables, CpuKeys{key, bake_key, bake_altitude, requested_ev}, table_sun, table_moon, altitude, shade, airglow, spread, settings.fixed_frames, viewer.valid);
         if (key == lut_key_ || !pending_) gpu_bake_ = false;
         stats_.table_altitude = lut_altitude_;
         if (lut_ == 0 || lut_air_ == 0) { present(requested_ev); o.active = f.weather; return; }
@@ -4393,7 +4424,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     present(shown.ev100);
     const bool waiting_for_cpu = !gpu && gpu_bake_;
     if (!waiting_for_cpu) bake_altitude_ = shown.bake_altitude;
-    if (!waiting_for_cpu && shown.bake_key != baked_.bake_key) {
+    if (!waiting_for_cpu) {
         const Vec3 a = baked_.reference, b = shown.reference;
         if (jumped_ || a.x * b.x + a.y * b.y + a.z * b.z <= 0.999f) ++sky_cuts_;
         baked_ = shown;
@@ -4919,13 +4950,15 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         fx.clouds->advance_deck(r);
         if (fx.clouds->deck_key() != 0) {
             o.sky_key = fx.clouds->deck_key();
-            o.sky_fade_frames = fx.clouds->deck_fade();
+            o.sky_fade_frames = std::max(o.sky_fade_frames, fx.clouds->deck_fade());
             unsettled_ = unsettled_ || o.sky_key != sh.deck_key;
             sh.deck_shown = true;
             r.set_sky_deck({fx.clouds->deck(), f.display / display_scale(fx.clouds->deck_ev100())});
         }
     }
     stats_.sky = true;
+    if (stats_.sky_key != o.sky_key) sky_interval_ = o.sky_fade_frames;
+    o.sky_fade_frames = sky_interval_;
     stats_.sky_key = o.sky_key;
     stats_.sun_direction[0] = f.sun.x; stats_.sun_direction[1] = f.sun.y; stats_.sun_direction[2] = f.sun.z;
     stats_.lut_sun_direction[0] = shown.reference.x; stats_.lut_sun_direction[1] = shown.reference.y; stats_.lut_sun_direction[2] = shown.reference.z;

@@ -4263,10 +4263,11 @@ void Renderer::render(ecs::World& world, rg::Graph& graph, rg::TextureId target,
     env_in_frame_ = true;
     physical_waits_.store(false, std::memory_order_relaxed);
     // a bake spread over frames becomes the environment before the frame's first graph: every camera of the frame shades with the same one
-    const bool fade_ends = env_fade_.left == 1 || env_fade_.stand || env_fade_.flight_cuts != frame_override_.sky_cuts;
+    const bool fade_ends = env_fade_.left == 1 || env_fade_.stand || env_fade_.cuts != frame_override_.sky_cuts;
     const bool copied = !env_flight_whole_ || device_.completed_value(env_probe_queue_) >= env_probe_fence_;
-    const bool delayed = settings.environment_amortised || settings.environment_beside || (env_flight_whole_ && env_fade_.frames > 1);
-    if (delayed && ((env_stage_ == 2 && copied && env_frame_ - env_switch_frame_ < 0x80000000u) || (env_stage_ == 3 && fade_ends))) switch_environment();
+    const bool delayed = settings.environment_amortised || settings.environment_beside || (env_flight_whole_ && env_fade_.flight_frames > 1);
+    if (delayed && env_fade_.left != 0 && fade_ends) finish_environment_fade();
+    if (delayed && env_fade_.left == 0 && env_stage_ == 2 && copied && env_frame_ - env_switch_frame_ < 0x80000000u) switch_environment();
     meet_first_environment(settings);
     const PixelRect frame_rect = begin_frame(world, settings);
     env_fade_.stand = false;

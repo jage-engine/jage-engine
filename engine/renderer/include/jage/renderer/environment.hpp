@@ -121,7 +121,7 @@ struct FrameOverride {
     std::uint32_t sky_cuts = 0;                // raised with a sky_key whose sky does not follow from the one before (a jump of the sun or the camera): no fade between them
     SkyboxMaterial skybox;
     std::uint64_t sky_key = 0;                 // what the environment bake keys on while `sky` is set
-    std::uint32_t sky_fade_frames = 0;         // when whole bakes arrive in bands, frames over which the next one takes over
+    std::uint32_t sky_fade_frames = 0;         // interval between moving sky samples, zero for the ordinary bake cadence
     std::uint32_t environment_air = 0, environment_air_shown = 0;  // the change of air this frame asks for and the one its sky shows, behind it while that air builds
     bool fog = false;                          // exponential fog
     float fog_color[3] = {0, 0, 0};

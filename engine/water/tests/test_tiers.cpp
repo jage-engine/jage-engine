@@ -1527,6 +1527,12 @@ JAGE_TEST(cloud_deck, shaft_light_follows_the_sun_between_plan_samples) {
     }, false, true);
 }
 
+JAGE_TEST(cloud_deck, the_probe_moves_between_sky_keys) {
+    const auto probe = [](rn::Renderer& renderer) { return static_cast<double>(renderer.ambient_probe()[7]); };
+    check_sunset_light("sky-probe", probe);
+    check_sunset_light("sky-probe", probe, true);
+}
+
 JAGE_TEST(cloud_deck, measure_the_shadow_pass_on_alternate_turns) {
     std::string file;
     if (!platform::get_env("JAGE_SUN_GPU", file) || file.empty()) return;

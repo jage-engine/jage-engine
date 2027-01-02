@@ -3705,6 +3705,8 @@ private:
     bool run_environment_parts(std::uint32_t first, std::uint32_t last, std::uint32_t target);
     void latch_environment_inputs();
     void switch_environment();
+    void finish_environment_fade();
+    void swap_environment(std::uint32_t a, std::uint32_t b);
     void fade_environment();
     bool read_ambient_probe(bool wait);
     bool settle_ambient_probe(bool wait);
@@ -4150,13 +4152,13 @@ private:
     rhi::TextureHandle env_scale_[2];  // the rasters' luminance by blocks (64 x 32), then a power of two per raster (2 x 1, fsScale)
     rhi::ResourceState env_scale_state_[2] = {rhi::ResourceState::Common, rhi::ResourceState::Common};
     rhi::TextureHandle env_source_[2], env_raster_[2];  // source 1: the custom reflection; raster: the sky at mip 0 size
-    rhi::TextureHandle env_atlas_[2], env_sh_[2];       // env_front_ is the one the frames read; the other one takes a bake spread over frames
+    rhi::TextureHandle env_atlas_[3], env_sh_[3];       // 0 and 1 alternate. Slot 2 holds a fade target during the next spread bake.
     rhi::ResourceState env_source_state_[2] = {rhi::ResourceState::Common, rhi::ResourceState::Common};
     rhi::ResourceState env_raster_state_[2] = {rhi::ResourceState::Common, rhi::ResourceState::Common};
-    rhi::ResourceState env_atlas_state_[2] = {rhi::ResourceState::Common, rhi::ResourceState::Common};
-    rhi::ResourceState env_sh_state_[2] = {rhi::ResourceState::Common, rhi::ResourceState::Common};
+    rhi::ResourceState env_atlas_state_[3] = {rhi::ResourceState::Common, rhi::ResourceState::Common, rhi::ResourceState::Common};
+    rhi::ResourceState env_sh_state_[3] = {rhi::ResourceState::Common, rhi::ResourceState::Common, rhi::ResourceState::Common};
     std::uint32_t env_front_ = 0;
-    std::uint32_t env_stage_ = 0;          // a bake spread over frames: 0 none, 1 its parts are being recorded, 2 recorded and waiting for its switch, 3 fading in
+    std::uint32_t env_stage_ = 0;          // a bake spread over frames: 0 none, 1 recording, 2 waiting for its switch
     std::uint32_t env_frame_ = 0;          // frames of Renderer::render: what the stages and the switch count (a Camera.Render is none)
     bool env_in_frame_ = false;            // inside Renderer::render, its target cameras and captures included
     bool env_owner_ = true;                // the graph being declared is the one a bake spread over frames follows
@@ -5263,6 +5265,8 @@ private:
         float from[7][4] = {}, to[7][4] = {};              // the probes it runs between
         std::uint32_t left = 0;                            // its frames left, the switch among them
         std::uint32_t frames = 0;                          // the interval of the sky the bake took
+        std::uint32_t target = 0, change = 0, cuts = 0, tick = 0;
+        std::uint32_t flight_start = 0, flight_frames = 0;
         bool flight_presented = false, shown_presented = false;  // the bake in flight and the shown one are a presented sky's
         std::uint32_t flight_cuts = 0, shown_cuts = 0;     // FrameOverride::sky_cuts of the two
         bool stand = false;                                // stand_environment() for the next frame

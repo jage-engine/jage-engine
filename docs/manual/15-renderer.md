@@ -13875,7 +13875,7 @@ ambient colour that is dragged. With `RenderSettings::environment_beside` no fra
   sky that does not bind ends the wait. Test: `runtime.the_first_light_is_the_one_with_the_sky_the_scene_names`.
 - With `environment_amortised` off, a later change is baked whole in the frame that sees it, into the second
   reflection atlas and the second probe texture. The frames keep the last environment and switch to both together as
-  soon as the copy is through. A turning light over a cloud deck fades in as described below. One bake is in flight at a time and the newest change follows it, so a
+  soon as the copy is through. Light from a moving sun fades in as described below. One bake is in flight at a time and the newest change follows it, so a
   dragged value shows some of its steps and always the last. With `environment_amortised` on, a change is spread over
   frames as described above.
 - `Renderer::environment_comes` holds while the last frame shaded with an older environment than its scene's: whoever
@@ -14014,7 +14014,7 @@ in one Slang function and maps the pair to a GGX half-vector.
   the CPU (`Renderer::ambient_probe`) into the camera constants (`CameraData::ambient_sh`),
   seven rows of SH as constants; the bake runs at start and on a sky or ambient
   change only, so a frame pays the round trip only then. That is the bake at once, the default
-  (`RenderSettings::environment_amortised` false). Except for a turning light over a cloud deck, a frame that bakes shades with its own bake, which
+  (`RenderSettings::environment_amortised` false). Except while the sun turns, a frame that bakes shades with its own bake, which
   one-shot renders, captures and the tests need, and the caller waits for the GPU once in that frame
   (a window's frames do not, section "The ambient probe beside the frames").
   A host that presents frame after frame sets `environment_amortised` (the player does, chapter 26),
@@ -14029,7 +14029,11 @@ in one Slang function and maps the pair to a GGX half-vector.
   sun's and the altitude's steps, chapter 38) fades in instead of standing at once: over
   `kEnvironmentFadeFrames` (16) frames, the switch the last of them, the probe constants take even
   steps on the CPU and `fsFade` blends the baked atlas into the shown one by the same share, one pass
-  over the atlas's texels a frame, so both stay the same mixture; no other bake starts meanwhile. An
+  over the atlas's texels a frame, so both stay the same mixture. For a moving sun the next
+  spread bake can start during the fade. Slot 2 keeps the completed atlas and probe for the
+  fade. The next bake has its own pair and the front remains the one every camera reads.
+  Only overlapping bakes need a third pair. The interval covers at least the frames the bake
+  took, including its copy. A faster bake waits for the current fade to finish. An
   authored environment stands at once, and so does the first presented sky, one that does not follow
   from the sky shown (`FrameOverride::sky_cuts`, which the weather raises with the first sky after a
   camera's cut or jump and after a jump of the sun of more than 2.6 degrees; the bake holds no
@@ -14039,10 +14043,10 @@ in one Slang function and maps the pair to a GGX half-vector.
   target's sky is another where the tier draws the clouds as a layer, and no fade from the running tier's runs into the commit. The fade's pass declares the baked atlas and both probe textures: a device
   with texture slots binds nothing else. Test: `renderer.environment`
   `a_presented_skys_fade_stays_between_its_two_skies_and_a_jump_or_a_cover_has_none`.
-  A cloud deck under a turning light arrives in eight bands even with whole bakes. In this case the
+  A moving sun changes the presented sky between whole bakes. The
   presenter gives the interval in `FrameOverride::sky_fade_frames`. The whole bake goes into the back
-  atlas. Once the copy has finished, the reflection and ambient probe take the same eight steps as
-  above, the last one switching to the exact new textures. A newer request stays due during the
+  atlas. Once the copy has finished, the reflection and ambient probe take the same steps over
+  that interval, at least eight frames with a cloud deck. The last step takes the new textures. A newer request stays due during the
   fade. The next bake takes the latest sky, even if the light has stopped. An on-demand view keeps
   drawing through the copy and the fade. A first sky, a cut and an explicit whole bake still stand
   at once. Test `water.tiers.cloud_deck` follows a sunset until the last deck lights the sea.
