@@ -30,14 +30,16 @@ if(JAGE_CSHARP)
     list(APPEND _jage_cs_sources
         "${JAGE_ROOT}/engine/framework/starter/assets/ui/hud/framework.xml"
         "${JAGE_ROOT}/engine/framework/starter/assets/ui/hud/framework.uss")
-    set(_jage_cs_outputs "${JAGE_CSHARP_BIN}/Jage.Runtime.dll" "${JAGE_CSHARP_BIN}/Jage.Analyzers.dll" "${JAGE_CSHARP_BIN}/TestGame.dll" "${JAGE_CSHARP_BIN}/TestGame.Imports.dll" "${JAGE_CSHARP_BIN}/Jage.Testing.dll" "${JAGE_CSHARP_BIN}/Jage.Editor.dll" "${JAGE_CSHARP_BIN}/Jage.Editor.xml" "${JAGE_CSHARP_BIN}/Jage.Runtime.xml" "${JAGE_CSHARP_BIN}/Jage.Testing.xml" "${JAGE_CSHARP_BIN}/RunnerFixture.dll" "${JAGE_CSHARP_BIN}/RunnerBeside.dll"
+    set(_jage_cs_outputs "${JAGE_CSHARP_BIN}/Jage.Runtime.dll" "${JAGE_CSHARP_BIN}/Jage.Analyzers.dll" "${JAGE_CSHARP_BIN}/TestGame.dll" "${JAGE_CSHARP_BIN}/TestGame.Imports.dll" "${JAGE_CSHARP_BIN}/Jage.Testing.dll" "${JAGE_CSHARP_BIN}/Jage.Runtime.xml" "${JAGE_CSHARP_BIN}/Jage.Testing.xml" "${JAGE_CSHARP_BIN}/RunnerFixture.dll" "${JAGE_CSHARP_BIN}/RunnerBeside.dll"
         "${JAGE_CSHARP_BIN}/depgame/DepGame.dll" "${JAGE_CSHARP_BIN}/depgame/DepLib.dll" "${JAGE_CSHARP_BIN}/depgame-v2/DepLib.dll" "${JAGE_CSHARP_BIN}/depgame-throws/DepLib.dll"
         "${JAGE_CSHARP_BIN}/Jage.Game.targets" "${JAGE_CSHARP_BIN}/Directory.Build.props")
-    # the player probes and engine services' fixture: not in the server profile, which has no UI or services
+    # the C# editor library, the player probes and engine services' fixture: not in the server profile, which has no UI or services
     set(_jage_services_fixture "")
     if(NOT JAGE_PROFILE STREQUAL "server")
-        list(APPEND _jage_cs_outputs "${JAGE_CSHARP_BIN}/Jage.Framework.dll" "${JAGE_CSHARP_BIN}/Jage.Framework.xml" "${JAGE_CSHARP_BIN}/TestGameProbes.dll" "${JAGE_CSHARP_BIN}/ServicesFixture.dll" "${JAGE_CSHARP_BIN}/JageSequenceFixture.dll")
+        list(APPEND _jage_cs_outputs "${JAGE_CSHARP_BIN}/Jage.Editor.dll" "${JAGE_CSHARP_BIN}/Jage.Editor.xml" "${JAGE_CSHARP_BIN}/Jage.Framework.dll" "${JAGE_CSHARP_BIN}/Jage.Framework.xml" "${JAGE_CSHARP_BIN}/TestGameProbes.dll" "${JAGE_CSHARP_BIN}/ServicesFixture.dll" "${JAGE_CSHARP_BIN}/JageSequenceFixture.dll")
         set(_jage_services_fixture
+            COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${JAGE_ROOT}/csharp/Jage.Editor/Jage.Editor.csproj" ${JAGE_DOTNET_ARGS}
+                -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
             COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${JAGE_ROOT}/csharp/Jage.Framework/Jage.Framework.csproj" ${JAGE_DOTNET_ARGS}
                 -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
             COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${CMAKE_CURRENT_SOURCE_DIR}/probes/TestGameProbes.csproj"
@@ -51,8 +53,6 @@ if(JAGE_CSHARP)
         COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${CMAKE_CURRENT_SOURCE_DIR}/csharp/TestGame.csproj" ${JAGE_DOTNET_ARGS}
             -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
         COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${JAGE_ROOT}/csharp/Jage.Testing/Jage.Testing.csproj" ${JAGE_DOTNET_ARGS}
-            -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
-        COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${JAGE_ROOT}/csharp/Jage.Editor/Jage.Editor.csproj" ${JAGE_DOTNET_ARGS}
             -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
         COMMAND ${CMAKE_COMMAND} -E env ${JAGE_DOTNET_ENV} "${JAGE_DOTNET}" build "${JAGE_ROOT}/tests/testrunner/RunnerFixture.csproj" ${JAGE_DOTNET_ARGS}
             -o "${JAGE_CSHARP_BIN}" "-p:JageGeneratedDir=${JAGE_CSHARP_GENERATED}"
@@ -69,7 +69,7 @@ if(JAGE_CSHARP)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${JAGE_ROOT}/csharp/Jage.Game.targets" "${JAGE_ROOT}/csharp/Directory.Build.props" "${JAGE_CSHARP_BIN}/"
         DEPENDS "${JAGE_BINARY_ROOT}/csharp/generated.stamp" ${_jage_cs_sources}
         WORKING_DIRECTORY "${JAGE_BINARY_ROOT}/csharp"
-        COMMENT "Building Jage.Runtime, the C# test game, Jage.Testing, Jage.Editor, the runner fixture, the services fixture and the dependency game")
+        COMMENT "Building Jage.Runtime, the C# test game, Jage.Testing, the runner fixture, the services fixture and the dependency game")
     add_custom_target(jage_csharp ALL DEPENDS ${_jage_cs_outputs})
     # the assemblies scripting.csharp_pathmap reads; anything else below csharp/bin is a leftover
     set(_jage_cs_assemblies ${_jage_cs_outputs})

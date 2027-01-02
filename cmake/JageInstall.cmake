@@ -118,9 +118,9 @@ install(DIRECTORY "${JAGE_BINARY_ROOT}/player/runtimes/" DESTINATION player/runt
     REGEX "/player/runtimes/[^/]+/fonts$" EXCLUDE)
 if(JAGE_CSHARP)
     set(_jage_install_csharp "${JAGE_ROOT}/csharp/Jage.Game.targets" "${JAGE_ROOT}/csharp/Directory.Build.props" "${JAGE_BINARY_ROOT}/csharp/bin/Jage.Analyzers.dll")
-    set(_assemblies Jage.Runtime Jage.Testing Jage.Editor)
+    set(_assemblies Jage.Runtime Jage.Testing)
     if(NOT JAGE_PROFILE STREQUAL "server")
-        list(APPEND _assemblies Jage.Framework)
+        list(APPEND _assemblies Jage.Editor Jage.Framework)
     endif()
     foreach(_a IN LISTS _assemblies)
         list(APPEND _jage_install_csharp "${JAGE_BINARY_ROOT}/csharp/bin/${_a}.dll" "${JAGE_BINARY_ROOT}/csharp/bin/${_a}.pdb" "${JAGE_BINARY_ROOT}/csharp/bin/${_a}.deps.json" "${JAGE_BINARY_ROOT}/csharp/bin/${_a}.runtimeconfig.json"
