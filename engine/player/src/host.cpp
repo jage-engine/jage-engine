@@ -1272,6 +1272,10 @@ struct Host::Impl {
         return finish_device(profile_settings, error);
     }
 
+    // A start of the game itself, no run of the editor's and no census, where the device draws in software (manual 26, "Quality where the device draws in software").
+    [[nodiscard]] bool draws_in_software() const { return standalone && !options.shader_census && device->capabilities().software; }
+    [[nodiscard]] bool persons_run() const { return detail::watched(options) && !platform::batch_mode(); }
+
     // Everything after the device exists: the frame's target, graph, quality and renderer, the services' bindings.
     bool finish_device(const Value* profile_settings, std::string& error) {
         if (embedded) {
@@ -1292,6 +1296,8 @@ struct Host::Impl {
         const Value render_setting_keys(options.render_settings);
         q.tier = options.tier; q.command_keys = &options.quality_keys; q.command_renderer = &render_setting_keys; q.capabilities = &device->capabilities();
         const auto& caps = device->capabilities();
+        q.software_clouds = draws_in_software();
+        q.software_tier = draws_in_software() && (persons_run() || options.auto_tier);
         const std::string adapter = std::string(r::backend_name(caps.backend)) + ":" + caps.device_name;
         const std::string player_file = standalone ? detail::graphics_file(options, bench != nullptr) : "";
         {
@@ -1299,6 +1305,8 @@ struct Host::Impl {
             quality->configure_host(q, player_file, adapter, options.tier.empty());
         }
         quality_tier = quality->active().tier;
+        if (quality->active().tier_source == renderer::QualitySource::Capability)
+            core::emit(core::Severity::Info, "player", caps.device_name + " draws in software: the game starts at the quality tier " + quality_tier + "; --tier or the game's settings choose another");
         report.adapter = caps.device_name;
         report.adapter_driver = caps.driver_version;
         report.quality_tier = quality_tier;
@@ -7344,8 +7352,7 @@ struct Host::Impl {
     // A person's run on a desktop system where nobody chose the tier: on this machine's first start, and when the picture has grown by more than a
     // quarter since (manual 26, "The first start's tier").
     [[nodiscard]] bool first_start_due() const {
-        const bool persons = detail::watched(options) && !platform::batch_mode();
-        if (first_start || !standalone || !(persons || options.auto_tier) || options.hardware_test || !options.change_tiers.empty() || !quality->tier_is_default() ||
+        if (first_start || !standalone || !(persons_run() || options.auto_tier) || options.hardware_test || !options.change_tiers.empty() || !quality->tier_is_default() ||
             (!options.family.empty() && options.family != "desktop") || (first_start_pixels != 0 && picture_pixels() * 4 <= first_start_pixels * 5)) return false;
         const renderer::QualitySettings::Advice& known = quality->advice();
         return known.tier.empty() || known.lowered_ms > 0 || (known.pixels != 0 && picture_pixels() * 4 > known.pixels * 5);

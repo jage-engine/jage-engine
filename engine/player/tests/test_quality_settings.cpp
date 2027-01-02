@@ -427,6 +427,75 @@ JAGE_TEST(quality_settings, a_choice_of_a_check_under_way_is_drawn_and_the_file_
     JAGE_CHECK(settings.save_recommendation("high") && later().active().tier == "high");
 }
 
+// A player on a device that draws in software (manual 26): low where nobody names a tier, a named tier as it is, and the clouds' layer at every one of them.
+JAGE_TEST(quality_settings, a_software_device_begins_at_low_unless_a_tier_is_named_and_marches_clouds_only_for_the_command_line) {
+    const auto file = file_path("quality-software-device");
+    json::Value project(json::Object{});
+    rn::QualityRequest q;
+    q.project_settings = &project;
+    const auto start = [&](std::string_view tier = {}, const json::Value* command = nullptr) {
+        q.tier = tier;
+        q.command_keys = command;
+        rn::QualitySettings s;
+        s.configure(q, file.path, "test", tier.empty());
+        return s;
+    };
+    const json::Value none(json::Object{}), marched = parsed(R"({"weather.clouds": "volumetric"})"), as_the_tier = parsed(R"({"weather.clouds": "auto"})");
+    JAGE_CHECK(start().active().tier == "high" && !start().active().settings.clouds_as_layer);
+    JAGE_CHECK(start({}, &marched).active().settings.quality_clouds == 2);
+
+    q.software_tier = q.software_clouds = true;
+    for (const std::string_view profile : {"desktop", "deck", "low"}) {
+        q.profile = profile;
+        const rn::QualitySettings s = start();
+        JAGE_CHECK(s.active().tier == "low" && s.default_tier() == "low" && s.project_tier() == "low" && s.tier_is_default() && s.tier_is_free() && s.active().settings.clouds_as_layer);
+        JAGE_CHECK(start("auto").active().tier == "low");
+    }
+    q.profile = "desktop";
+    JAGE_CHECK(start().active().tier_source == rn::QualitySource::Capability);
+    const std::vector<std::string> offered = start().tiers();
+    for (const std::string& tier : offered) {
+        const rn::QualitySettings named = start(tier);
+        JAGE_CHECK(named.active().tier == tier && named.active().settings.clouds_as_layer && start().resolve_change(tier, none).settings.clouds_as_layer);
+    }
+    // a run nobody watches keeps the project's tier, with the layer
+    q.software_tier = false;
+    JAGE_CHECK(start().active().tier == "high" && start().active().settings.clouds_as_layer);
+    q.software_tier = true;
+    project = parsed(R"({"quality": {"default": "medium"}})");
+    JAGE_CHECK(start().active().tier == "medium" && start().default_tier() == "medium" && !start().tier_is_free() && start().active().settings.clouds_as_layer);
+    project = none;
+    const json::Value names_medium = parsed(R"({"quality": {"default": "medium"}})"), offers_high = parsed(R"({"quality": {"tiers": ["high"]}})");
+    q.profile_settings = &names_medium;
+    JAGE_CHECK(start().active().tier == "medium" && start().active().settings.clouds_as_layer);
+    q.profile_settings = &offers_high;  // the nearest tier on offer
+    JAGE_CHECK(start().active().tier == "high" && start().active().settings.clouds_as_layer);
+    q.profile_settings = nullptr;
+
+    // no choice in a menu or of the game marches them, and the state says so
+    for (const rn::QualitySource by : {rn::QualitySource::Game, rn::QualitySource::Player}) {
+        rn::QualitySettings s = start("high");
+        JAGE_CHECK(s.set("weather.clouds", "volumetric", by) && s.requested().settings.clouds_as_layer && s.requested().settings.quality_clouds == 1);
+        const rn::ResolvedFeature& clouds = feature(s.requested(), "weather.clouds");
+        JAGE_CHECK(clouds.state.state == "layer" && clouds.state.source == rn::QualitySource::Capability);
+        JAGE_CHECK(s.set("weather.clouds", "off", by) && s.requested().settings.quality_clouds == 3 && s.unset("weather.clouds", by));
+    }
+    JAGE_CHECK(!start("high", &marched).active().settings.clouds_as_layer && start("high", &marched).active().settings.quality_clouds == 2);
+    JAGE_CHECK(start("high", &as_the_tier).active().settings.clouds_as_layer);
+
+    // the player's pick is the tier in force and stays in the file; taken back, low is the default again
+    rn::QualitySettings menu = start();
+    JAGE_CHECK(menu.set_player_tier("high"));
+    std::string before, after;
+    JAGE_CHECK(p::read_text(file.path, before));
+    rn::QualitySettings picked = start();
+    JAGE_CHECK(picked.active().tier == "high" && picked.requested().tier == "high" && !picked.tier_is_default() && picked.active().settings.clouds_as_layer);
+    JAGE_CHECK(p::read_text(file.path, after) && before == after && before.find("\"tier\": \"high\"") != std::string::npos);
+    JAGE_CHECK(picked.default_tier() == "low" && picked.clear_player_tier() && picked.requested().tier == "low" && start().active().tier == "low");
+    // what was measured on this machine goes before the rule
+    JAGE_CHECK(picked.save_recommendation("medium") && start().active().tier == "medium" && start().active().settings.clouds_as_layer);
+}
+
 JAGE_TEST(quality_settings, a_hostile_graphics_file_is_reported_once_and_ignored) {
     const auto file = file_path("quality-hostile");
     const std::string& path = file.path;

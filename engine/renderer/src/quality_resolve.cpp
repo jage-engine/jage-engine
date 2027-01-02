@@ -62,9 +62,9 @@ QualityResolution resolve_quality(const QualityRequest& q) {
     QualityResolution r;
     const Value empty(Object{});
     const Value& project = q.project_settings != nullptr ? *q.project_settings : empty;
-    const QualityTier tier = resolve_quality_tier(project, q.profile_settings, q.profile, q.family, q.tier);
+    const QualityTier tier = resolve_quality_tier(project, q.profile_settings, q.profile, q.family, q.tier, q.software_tier);
     r.tier = tier.name;
-    static constexpr QualitySource kTierSource[] = {QualitySource::CommandLine, QualitySource::Profile, QualitySource::Family, QualitySource::EngineProfile, QualitySource::Project, QualitySource::Default};
+    static constexpr QualitySource kTierSource[] = {QualitySource::CommandLine, QualitySource::Profile, QualitySource::Family, QualitySource::EngineProfile, QualitySource::Project, QualitySource::Default, QualitySource::Capability};
     r.tier_source = kTierSource[static_cast<int>(tier.source)];
     const std::vector<std::string> names = quality_tier_names(project, q.profile_settings);
     if (std::find(names.begin(), names.end(), r.tier) == names.end()) r.issues.push_back("quality: --tier takes one of the profile's tiers: " + [&] { std::string l; for (const std::string& n : names) l += (l.empty() ? "" : ", ") + n; return l; }());
@@ -159,6 +159,15 @@ QualityResolution resolve_quality(const QualityRequest& q) {
                 apply_quality_value(r, *k, Value(upscaler_name(runs)), QualitySource::Capability);
                 r.lacking.emplace_back(std::string(k->key), std::move(why));
             }
+        }
+    }
+    constexpr std::uint8_t kMarched = 2;  // weather.clouds = volumetric
+    if (const RenderFeatureKey* clouds = find_render_feature_key("weather.clouds"); q.software_clouds && clouds != nullptr) {
+        const bool marched = r.settings.quality_clouds == kMarched;
+        r.settings.clouds_as_layer = !marched || renderer_key_source(r, clouds->key) != QualitySource::CommandLine;
+        if (marched && r.settings.clouds_as_layer) {
+            apply_quality_value(r, *clouds, Value("layer"), QualitySource::Capability);
+            r.lacking.emplace_back(std::string(clouds->key), "a graphics chip to march them on");
         }
     }
     if (r.settings.aa_method == AaMethod::Temporal) {

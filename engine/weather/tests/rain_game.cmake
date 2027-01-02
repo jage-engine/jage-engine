@@ -87,6 +87,9 @@ function(_play name tier)
 endfunction()
 _play(high high)
 _play(medium medium)
+if(_platform STREQUAL linux)  # a device that draws in software took the clouds' layer: the march by name, which the pack holds too
+    _play(high-marched high --set weather.clouds=volumetric)
+endif()
 _play(low low)
 set(_low "${_picture}")
 # the same frame again and without one part of the rain: the picture repeats, and only that part tells the two apart

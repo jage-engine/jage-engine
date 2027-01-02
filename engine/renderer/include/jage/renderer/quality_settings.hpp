@@ -30,7 +30,7 @@ public:
     [[nodiscard]] bool set_player_tier(std::string_view tier);  // the player's pick, saved whichever tier it is
     [[nodiscard]] bool clear_player_tier();                     // no pick: the run draws with default_tier() or its --tier, the next start chooses by itself
     [[nodiscard]] QualityResolution player_defaults(std::string_view tier = {}) const;
-    // What nobody's choice gives this run: the tier of its advice, else the project's.
+    // What nobody's choice gives this run: the tier of its advice, else the project's, low where the request's device draws in software.
     [[nodiscard]] const std::string& default_tier() const { return advised_ ? advice_.tier : project_tier_; }
     [[nodiscard]] const std::string& project_tier() const { return project_tier_; }
     [[nodiscard]] std::vector<std::string> tiers() const;
@@ -96,6 +96,7 @@ private:
     rhi::Capabilities capabilities_;
     bool has_capabilities_ = false, pending_ = false, adapter_changed_ = false, live_change_needed_ = false, live_in_flight_ = false;
     bool run_opens_ = false;               // between begin_run and run_opened
+    bool software_tier_ = false, software_clouds_ = false;  // QualityRequest's
     std::string asked_tier_, host_tier_;   // the running game's SetTier, and the tier without the game's and the player's
     std::string player_tier_, project_tier_, forced_tier_, saved_profile_;
     std::string profile_, family_, tier_, platform_, file_, adapter_, refusal_;

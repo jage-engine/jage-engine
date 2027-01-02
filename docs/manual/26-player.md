@@ -68,6 +68,8 @@ A player who quits before that has ended is measured again at the next start. A 
 
 When a player picks a quality tier in the settings, the game keeps it and measures no more. That holds for your game's own tier too, also after the game had taken a lower one. When the player sets the tier back to its default, the game chooses by itself again, with what it has measured or by measuring at the next start. On phones it never measures.
 
+A computer without a graphics card draws your game with its processor, which is slow. The game begins there at the tier `low`, unless your project names another or does not offer `low`. At every tier it draws volumetric clouds as the flat layer of `low`, because a start with the full clouds can stand still there. The player can pick any tier, and the clouds stay a layer.
+
 - To aim for another rate, set `hardware_test_target_fps` under `settings.player` in `project.json`, for example to 30.
 - To start with the same tier on every computer, name it as `default` under `settings.quality`. A slow computer then only gets a smaller picture.
 
@@ -607,6 +609,32 @@ A lowered quality is one line in the log with the adapter, the picture, both tim
 What a step waits for is small. Another size of the same tier needs the one pass its hidden frame scales the picture with, which a job makes while the frames go on (`Renderer::settings_ready`), and no list. Another tier waits for the materials on screen, which the renderer's worker makes, and beside them for the renderer's own passes nobody has made yet, on a few jobs side by side. The rest of the build's list goes on beside play and stands back while a change is prepared (section "Prewarm"). A fixed-rate run and the hardware test make the whole list first, so that what they measure has no program left to make. A change asked in the start's first frame waits for the renderer's worker, which that frame starts, and is then prepared like one asked later. Before, every step made the whole list on that job: 188 pipelines took a built-in graphics chip half a minute at 19 frames a second, on the tier it was about to leave. `--auto-tier` asks for the check in a run nobody watches, for a test or a measurement; a scripted, a headless and a fixed-rate run never make it otherwise.
 
 Tests: `player.hardware_stats` `the_first_start_lowers_the_scale_then_the_tier_until_the_loaded_frames_fit`, which also covers the comparison at a later start, `a_chip_far_over_the_budget_has_a_smaller_picture_after_nine_calm_frames_and_never_a_larger_one_again`, `a_strong_chip_whose_first_frames_make_and_load_keeps_its_quality`, `a_larger_size_is_the_next_starts_and_three_starts_in_a_row_never_swing`, `the_first_start_keeps_the_quality_of_overlapping_frames_that_fit_and_ends_within_the_budget_where_they_do_not`, `a_saved_choice_of_an_earlier_measure_is_measured_again` and `highest_passing_or_fastest_fallback_and_settings_scope`; `player.quality_settings` `a_choice_of_a_check_under_way_is_drawn_and_the_file_keeps_the_last_ended_one`; `player.frame_host` `a_first_start_left_in_its_check_is_measured_again_and_keeps_the_players_settings` and `a_first_start_whose_check_ended_keeps_its_choice_beside_a_later_setting`, starts of one player with a chip's time the tests give (`detail::set_first_start_clock`).
+
+### Quality where the device draws in software
+
+On a computer without a graphics card the driver draws on the processor (`rhi::Capabilities::software`: WARP under Direct3D 12, Mesa's under Vulkan and OpenGL ES). There a start that marches the clouds (chapter 38, "The march") can stand before its first picture until the engine gives the device up, or end. Seen under Direct3D 12 at High and at Medium; single starts came through in seconds, and the cause is not known. So the marched clouds are not drawn there, and a start of the player follows two rules. The host decides both (`Host::Impl::draws_in_software`) and hands them to the resolver (`QualityRequest::software_tier`, `software_clouds`), so a change in play, the settings menu and the reported states of the keys follow them too. Every software device takes the same rules, whatever its backend: they all march every pixel on the processor.
+
+**The tier.** Where nobody names a tier, the run begins at `low`. Its source is then `capability`, and one Info line says so. The settings menu shows `low` as the default (`QualitySettings::default_tier`), and it is never written into graphics.json as a pick. A profile that does not offer `low` gives the nearest tier it offers, as for every default.
+
+| Who names a tier | On a device that draws in software |
+|---|---|
+| `--tier` | that tier |
+| the player's pick, `tier` in graphics.json | that tier, and the file stays as it is |
+| `quality.default` of the project or the profile | the tier every other device takes |
+| the advice of a hardware test or of an ended first start, saved for this device | that tier |
+| nobody, and the run is a person's or has `--auto-tier` | `low`, also in the profile `deck`; the first start's check begins there |
+| nobody, in a run no person watches (a fixed rate, a count of frames, `--offscreen`, a batch or CI run) | the tier every other device takes |
+
+**The clouds.** At every tier, named or not, watched or not, what would march the clouds draws their layer (`RenderSettings::clouds_as_layer`): the `Auto` and the `Volumetric` of `Weather.cloud_tier`, and the quality key `weather.clouds` at `auto` or `volumetric` from the game or the player. A `volumetric` of theirs reads `layer` with the source `capability`. `off` stays off. So no pick in a menu marches them. `--set weather.clouds=volumetric` on the command line does, for a test or a measurement.
+
+| Run | The rules |
+|---|---|
+| a start of the player itself: `jage play`, a built game, the recapture of a note | hold, also for a tier picked in play |
+| the editor and its Play, a game another program embeds | do not: Play shows the clouds its Scene view shows beside it on the same device |
+| a shader census, also a build's | does not: its lists are for the players' graphics cards, and it marches on the builder's device. The weather's census makes the layer's programs beside the march's at every tier, so a build holds what a software device asks for, whichever tiers its profile offers |
+| `jage weather capture` and the other tools, which draw without a player | do not |
+
+Tests: `player.software_clouds` starts a scene with an overcast sky and looks at the pipelines each start makes. On a software device High and Medium make the layer's and neither `weather-clouds-march` nor `weather-clouds-sky-deck`; a start with `--auto-tier` begins at `low`; a saved pick of High stays, with the layer, also where the scene asks for `Volumetric`; `--set weather.clouds=volumetric` marches; and a census of High leaves no program of clouds or sky to a start. The census and the start by name are left out under Direct3D 12 on a software device, where they can stand. On a graphics card the test expects every one of these starts to march, at the tier of the project. `player.quality_settings` `a_software_device_begins_at_low_unless_a_tier_is_named_and_marches_clouds_only_for_the_command_line` resolves the rows of the first table. `weather.rain_game` plays a built game at High and Medium, whose pack has to hold the layer where the device draws in software, and on Linux once more with the march by name.
 
 ### Report and sharing
 

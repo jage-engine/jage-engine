@@ -393,6 +393,13 @@ if(NOT JAGE_PROFILE STREQUAL "server" AND JAGE_SANITIZER STREQUAL "")
     set_tests_properties(player.left_out PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1;JAGE_BATCH=1")
     jage_player_test_needs_device(player.left_out)
 endif()
+# the clouds and the quality tier of a start where the device draws in software, and that any other device draws as its tier says (manual 26,
+# "Quality where the device draws in software"); a census among its runs, too long under a sanitizer
+if(NOT JAGE_PROFILE STREQUAL "server" AND JAGE_SANITIZER STREQUAL "")
+    jage_python_test(NAME player.software_clouds COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/software_clouds.py $<TARGET_FILE:jage> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/particles)
+    set_tests_properties(player.software_clouds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1;JAGE_BATCH=1")
+    jage_player_test_needs_device(player.software_clouds)
+endif()
 # a key of project.json that no reader takes: one warning with its path and the nearest known key, --fail-on warning stops on it (manual 11, "Unknown keys")
 add_test(NAME player.project_keys COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/particles
     -P ${CMAKE_CURRENT_SOURCE_DIR}/project_keys.cmake)

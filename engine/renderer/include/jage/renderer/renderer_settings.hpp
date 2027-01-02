@@ -68,14 +68,15 @@ inline constexpr std::string_view kQualityTiers[] = {"low", "deck", "medium", "h
 // The engine's default tier of a profile name and a family: low for mobile or low, deck for deck, else high.
 [[nodiscard]] std::string_view engine_default_tier(std::string_view profile, std::string_view family) noexcept;
 // Where a resolved tier comes from, highest first.
-enum class TierSource : std::uint8_t { Request, Profile, Family, ProfileName, Project, Engine };
+enum class TierSource : std::uint8_t { Request, Profile, Family, ProfileName, Project, Engine, Device };
 struct QualityTier {
     std::string name = "high";
     TierSource source = TierSource::Engine;
 };
 // The request (jage play --tier), the profile's quality.default, the family's tier, the profile name's, the project's quality.default, else high.
+// `software`: a person's run on a device that draws in software, low where neither quality.default names a tier (TierSource::Device).
 [[nodiscard]] QualityTier resolve_quality_tier(const core::json::Value& project_settings, const core::json::Value* profile_settings, std::string_view profile_name,
-                                               std::string_view family, std::string_view requested = {});
+                                               std::string_view family, std::string_view requested = {}, bool software = false);
 // Whether the project's or the profile's quality.default names a tier: the presets' reflection keys hold only then (manual 15, "Quality tiers").
 [[nodiscard]] bool names_quality_tier(const core::json::Value& project_settings, const core::json::Value* profile_settings);
 // The tiers a profile offers, which the census plays: the profile's quality.tiers, else the engine's and then the project's own names.

@@ -18002,7 +18002,7 @@ the tier (section "Quality tiers") and merges every layer in one order, each ove
 | order | layer | source | where its keys come from |
 |---|---|---|---|
 | 1 | registry default | `default` | `RenderSettings`' defaults, the registry's keys without a setting |
-| 2 | tier preset | `tier` | `quality_preset` of the resolved tier; the tier comes from `--tier`, the player's saved tier, the matching recommendation of the hardware test or the first start (chapter 26, "The first start's tier"; its render scale lies between the layers 6 and 7), the profile's `quality.default`, the family (mobile: `low`), the profile name (`low`: `low`, `deck`: `deck`), the project's `quality.default`, else `high` (section "Quality tiers") |
+| 2 | tier preset | `tier` | `quality_preset` of the resolved tier; the tier comes from `--tier`, the player's saved tier, the matching recommendation of the hardware test or the first start (chapter 26, "The first start's tier"; its render scale lies between the layers 6 and 7), the profile's `quality.default`, the family (mobile: `low`), the profile name (`low`: `low`, `deck`: `deck`), the project's `quality.default`, else `high` (section "Quality tiers"); a person's start on a device that draws in software takes `low` where no `quality.default` names a tier, with the source `capability` (chapter 26, "Quality where the device draws in software") |
 | 3 | project | `project` | project.json `settings.renderer` |
 | 4 | project tier | `project tier` | the project's `quality.tiers.<tier>` |
 | 5 | profile | `profile` | the profile's `settings.renderer` |
@@ -18010,7 +18010,7 @@ the tier (section "Quality tiers") and merges every layer in one order, each ove
 | 7 | game | `game` | `Quality.Set` from game code, for the run (chapter 22) |
 | 8 | player | `player` | `graphics.json` and `Quality.Set(..., playerChoice: true)`; a key the game locks (`Quality.Lock`) keeps the layers above (chapter 26, "Graphics settings") |
 | 9 | command line | `command line` | `--set key=value`; in a player also `--render-setting` (renderer keys) and, during the run, `--change-key` |
-| 10 | capability gate | `capability` | the device: MSAA by `rhi::supported_samples`, the shadow and reflection atlases and the probe resolution by `max_texture_size`, and every key whose capabilities the device lacks takes its off-state (section "Capability gates") |
+| 10 | capability gate | `capability` | the device: MSAA by `rhi::supported_samples`, the shadow and reflection atlases and the probe resolution by `max_texture_size`, and every key whose capabilities the device lacks takes its off-state (section "Capability gates"); in a player's start on a device that draws in software `weather.clouds` at `volumetric` becomes `layer`, unless the command line set it (chapter 26, "Quality where the device draws in software") |
 | 11 | shader profile | `process` | the shader profile (the key `shaders.profile`, else the process's): `shadows.penumbra` is `off` where its rules compile no variable penumbra (`ProfileRules::shadow_penumbra`; section "Shadow penumbra") |
 
 The design lists twelve layers; here the family's (its 3) is the tier preset the family

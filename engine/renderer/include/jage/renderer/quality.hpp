@@ -43,6 +43,8 @@ struct QualityRequest {
     const core::json::Value* command_renderer = nullptr;  // --render-setting: renderer keys of the command line, before the gate
     std::span<const std::string> locked_keys;
     const rhi::Capabilities* capabilities = nullptr;  // the capability gate, last; nullptr: no device
+    // a player on a device that draws in software (manual 26): low where nobody names a tier, and no marched clouds unless the command line names them
+    bool software_tier = false, software_clouds = false;
 };
 // Fills a key's state from the request and the resolved renderer object; Settings keys arrive prefilled.
 using QualityStateFn = void (*)(const QualityRequest& request, const QualityResolution& resolved, QualityState& state);

@@ -4383,6 +4383,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     CloudTier tier = f.weather ? f.resolved.cloud_tier : CloudTier::Layer;
     if (settings.quality_clouds != 255) tier = static_cast<CloudTier>(settings.quality_clouds);
     if (tier == CloudTier::Auto) tier = quality == rn::WaterWeatherTier::Low ? CloudTier::Layer : CloudTier::Volumetric;
+    if (tier == CloudTier::Volumetric && settings.clouds_as_layer) tier = CloudTier::Layer;
     bool zone_clouds = false;
     for (const ResolvedZone& z : sh.zones) zone_clouds = zone_clouds || z.weather.cloud_coverage > 0.001f;
     sh.second = f.weather && f.resolved.second_coverage > 0.001f && f.resolved.cloud_form != CloudForm::Field;
@@ -5170,6 +5171,7 @@ void cloud_state(const rn::QualityRequest&, const rn::QualityResolution& r, rn::
     s.state = "auto";
     s.source = rn::QualitySource::Component;
     s.reason = std::string("per Weather entity; auto is the layer at the low tier, the march elsewhere (profile tier ") + std::string(rn::water_weather_tier_name(r.settings.water_weather_tier)) + ")";
+    if (r.settings.clouds_as_layer) s.reason += "; this device draws in software: the layer in place of every march";
 }
 template <typename F> bool each_weather(ecs::World& w, F f) {
     bool any = false;

@@ -928,10 +928,11 @@ Value renderer_keys_of(const Value& block) {
 }  // namespace
 
 namespace {
-QualityTier default_tier(const Value& project_settings, const Value* profile_settings, std::string_view profile_name, std::string_view family) {
+QualityTier default_tier(const Value& project_settings, const Value* profile_settings, std::string_view profile_name, std::string_view family, bool software) {
     if (std::string d = named_tier(project_settings, profile_settings); !d.empty()) return {std::move(d), TierSource::Profile};
     if (family == "mobile") return {"low", TierSource::Family};
     if (profile_name == "low") return {"low", TierSource::ProfileName};
+    if (software && !names_quality_tier(project_settings, profile_settings)) return {"low", TierSource::Device};
     if (profile_name == "deck") return {"deck", TierSource::ProfileName};
     if (std::string d = named_tier(project_settings, &project_settings); !d.empty()) return {std::move(d), TierSource::Project};
     return {};
@@ -942,13 +943,13 @@ bool names_quality_tier(const Value& project_settings, const Value* profile_sett
     return !named_tier(project_settings, &project_settings).empty() || !named_tier(project_settings, profile_settings).empty();
 }
 
-QualityTier resolve_quality_tier(const Value& project_settings, const Value* profile_settings, std::string_view profile_name, std::string_view family, std::string_view requested) {
+QualityTier resolve_quality_tier(const Value& project_settings, const Value* profile_settings, std::string_view profile_name, std::string_view family, std::string_view requested, bool software) {
     if (!requested.empty() && requested != "auto") {
         const std::vector<std::string> names = quality_tier_names(project_settings, profile_settings);
         const std::string_view name = core::named_choice(names, requested);
         return {std::string(name.empty() ? requested : name), TierSource::Request};
     }
-    QualityTier t = default_tier(project_settings, profile_settings, profile_name, family);
+    QualityTier t = default_tier(project_settings, profile_settings, profile_name, family, software);
     const std::vector<std::string> offered = quality_tier_names(project_settings, profile_settings);
     if (offered.empty() || std::find(offered.begin(), offered.end(), t.name) != offered.end()) return t;
     // a default the profile does not offer: the nearest offered engine tier above it, else below it, else the profile's first

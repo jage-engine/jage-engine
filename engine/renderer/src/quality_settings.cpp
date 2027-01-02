@@ -43,6 +43,7 @@ QualityRequest QualitySettings::request(std::string_view tier) const {
     q.game_keys = &game_; q.player_keys = &player_; q.command_keys = &command_; q.command_renderer = &command_renderer_;
     q.locked_keys = locks_;
     q.capabilities = has_capabilities_ ? &capabilities_ : nullptr;
+    q.software_tier = software_tier_; q.software_clouds = software_clouds_;
     if (const double scale = run_scale_.value_or(advice_.render_scale); advised_ && scale > 0 && tier == advice_.tier && scale_is_free(tier)) {
         advised_keys_ = game_;
         advised_keys_.set(kScaleKey, Value(scale));
@@ -60,6 +61,7 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     file_ = file; adapter_ = adapter; adapter_changed_ = false; warnings_.clear();
     has_capabilities_ = q.capabilities != nullptr;
     if (has_capabilities_) capabilities_ = *q.capabilities;
+    software_tier_ = q.software_tier; software_clouds_ = q.software_clouds;
     advice_ = {};
     kept_advice_ = Value(Object{});
     run_scale_.reset();
@@ -67,7 +69,7 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     player_tier_.clear();
     saved_profile_ = profile_;
     forced_tier_ = q.tier;
-    const QualityTier own = resolve_quality_tier(project_, q.profile_settings, profile_, family_, {});
+    const QualityTier own = resolve_quality_tier(project_, q.profile_settings, profile_, family_, {}, software_tier_);
     project_tier_ = own.name;
     tier_free_ = own.source != TierSource::Project && own.source != TierSource::Profile;
     read();

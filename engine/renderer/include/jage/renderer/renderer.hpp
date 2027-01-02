@@ -356,6 +356,7 @@ struct RenderSettings {
     std::uint64_t frame_camera = 0;     // the camera entity (Entity::id) that renders the frame; 0: the highest priority screen camera
     // 255 preserves the component; other values override its rendered state without changing simulation data.
     std::uint8_t quality_weather_tier = 255, quality_ocean_tier = 255, quality_clouds = 255;
+    bool clouds_as_layer = false;  // what would march the clouds draws their layer (manual 26, "Quality where the device draws in software")
     WaterWeatherTier water_weather_tier = WaterWeatherTier::Auto;  // the profile's water and weather tier (manual 37, "Quality tiers and the sampled sea")
     AmbientOcclusionForm ambient_occlusion = AmbientOcclusionForm::Full;  // the AmbientOcclusion feature's form at most (manual 15, "Ambient occlusion"); off in low and deck
     SceneClipmapTier scene_clipmap = SceneClipmapTier::High;  // the scene clipmap and the sky light it shadows (manual 15, "Scene clipmap"); low in low and deck
