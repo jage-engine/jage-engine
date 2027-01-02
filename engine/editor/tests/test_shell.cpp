@@ -1377,7 +1377,7 @@ JAGE_TEST(panels, rendering_enables_bounced_light_and_its_requirements_in_one_st
     std::string error;
     jage::scene::Project project;
     JAGE_CHECK(project.open(root.path(), error));
-    project.settings().set("renderer", obj({{"scene_clipmap", "off"}, {"gi_bounce", "off"}, {"depth_normals_prepass", false}, {"msaa", 2}}));
+    project.settings().set("renderer", obj({{"scene_clipmap", "off"}, {"gi_bounce", "off"}, {"ambient_occlusion", "off"}, {"depth_normals_prepass", false}, {"msaa", 2}}));
     JAGE_CHECK(project.save(error));
     ed::Session s;
     s.autosave_enabled = false;
@@ -1402,6 +1402,10 @@ JAGE_TEST(panels, rendering_enables_bounced_light_and_its_requirements_in_one_st
     build();
     JAGE_CHECK(click("settings-rendering"));
     JAGE_CHECK(click("rendering-enable-ao.form") && fields()->find("features") != nullptr);
+    JAGE_CHECK(s.run("edit.undo").ok && j::write(*fields()) == before);
+    JAGE_CHECK(s.run("rendering.set", obj({{"key", "ao.thickness"}, {"value", 0.125}, {"enable", true}})).ok);
+    const auto* thickness = fields()->find("ao_thickness");
+    JAGE_CHECK(thickness && thickness->as_double() == 0.125 && fields()->find("ambient_occlusion")->as_string() == "half" && fields()->find("features"));
     JAGE_CHECK(s.run("edit.undo").ok && j::write(*fields()) == before);
     build();
     JAGE_CHECK(click("rendering-enable-gi.bounce") && fields()->find("scene_clipmap")->as_string() != "off");

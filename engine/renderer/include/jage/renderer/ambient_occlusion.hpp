@@ -66,6 +66,7 @@ private:
     rhi::TextureHandle history_[2];
     rhi::ResourceState history_state_[2] = {rhi::ResourceState::Undefined, rhi::ResourceState::Undefined};
     std::uint32_t history_width_ = 0, history_height_ = 0, history_write_ = 0;
+    float history_thickness_ = kAoThickness;
     bool history_valid_ = false, history_used_ = false, orthographic_ = false;
     std::uint64_t history_camera_ = 0, history_world_ = 0;
     std::uint32_t history_frame_ = 0, history_phase_ = 0;
@@ -79,7 +80,11 @@ struct AmbientOcclusionParameters {
     float top_left[4], x_extent[4], y_extent[4], z_extent[4];
     float right[4], down[4];
     float proj[4], target[4], source[4];
-    float ao[4], shape[4], noise[4];
+    float ao[4], shape[3];
+    std::uint32_t steps;
+    float noise[2];
+    std::uint32_t slices;
+    float thickness;
     float prev_row0[4], prev_row1[4], prev_row3[4], temporal[4];
     DepthPyramidInfo pyramid;
 };

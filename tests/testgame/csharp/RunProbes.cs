@@ -474,6 +474,7 @@ namespace TestGame
                 + $"shadows_filter={Quality.Get("shadows.filter") ?? ""}\n"
                 + $"shadows_filter_active={filterActive}\n"
                 + $"shadows_filter_source={filterSource}\n"
+                + $"ao_thickness={Quality.AoThickness == 0.125f}\n"
                 + $"shadow_half_texel={Quality.ShadowLodThreshold == 0.5f}\n"
                 + $"lod_bias_active={lodActive}\n"
                 + $"lod_bias_source={lodSource}\n";
@@ -492,6 +493,7 @@ namespace TestGame
             }
             if (_mode == "quality-layers" && _frame == 2)
             {
+                Quality.AoThickness = 0.125f;
                 Quality.ShadowLodThreshold = 0.5f;
                 Quality.TriangleBudget = 2000000000;
                 if (Quality.TriangleBudget != 2000000000) throw new global::System.InvalidOperationException("Triangle budget did not reach the requested settings");

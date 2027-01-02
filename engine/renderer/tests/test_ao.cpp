@@ -318,7 +318,7 @@ JAGE_TEST(aogpu, the_scenes_match_the_ray_traced_reference_without_halos_and_hol
     // the bound on the error where the reference occludes, as a share of that error without occlusion
     struct Bound { rn::AoSceneKind kind; double share; };
     const Bound bounds[] = {{rn::AoSceneKind::Room, 0.6}, {rn::AoSceneKind::Corner, 0.35}, {rn::AoSceneKind::Contact, 0.5}, {rn::AoSceneKind::Foliage, 0.6}};
-    for (const Bound& b : bounds) {
+    for (const Bound& b : bounds) for (const auto form : {rn::AmbientOcclusionForm::Full, rn::AmbientOcclusionForm::Half}) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error));
@@ -331,11 +331,13 @@ JAGE_TEST(aogpu, the_scenes_match_the_ray_traced_reference_without_halos_and_hol
         rn::AmbientOcclusionFeature& f = *feature;
         renderer.add_feature(std::move(feature));
         rn::RenderSettings s = rn::test_scene_settings();
-        s.width = 384; s.height = 216; s.msaa = 1;  // the search runs at half of it
+        s.width = 384; s.height = 216; s.msaa = 1; s.ambient_occlusion = form;
         rn::AoMeasure m;
         std::vector<float> buffer;
         JAGE_CHECK(rn::measure_ao_scene(renderer, world, scene, f, s, 64, 4, 12, m, buffer, error));
-        std::printf("    %s: MAE %.4f (none %.4f) over %zu pixels, where occluded %.4f (none %.4f) over %zu, frame change mean %.4f p95 %.4f\n", std::string(rn::ao_scene_kind_name(b.kind)).c_str(), m.mae,
+        JAGE_CHECK(m.form == form);
+        std::printf("    %s %s: MAE %.4f (none %.4f) over %zu pixels, where occluded %.4f (none %.4f) over %zu, frame change mean %.4f p95 %.4f\n",
+                    std::string(rn::ambient_occlusion_form_name(m.form)).c_str(), std::string(rn::ao_scene_kind_name(b.kind)).c_str(), m.mae,
                     m.mae_without, m.compared, m.mae_occluded, m.mae_occluded_without, m.occluded, m.frame_change_mean, m.frame_change_p95);
         JAGE_CHECK(m.compared > 1000 && m.occluded > 50 && m.mae < m.mae_without && m.mae_occluded < b.share * m.mae_occluded_without && m.frame_change_p95 < 0.015);
         if (b.kind == rn::AoSceneKind::Contact) {
@@ -378,23 +380,36 @@ JAGE_TEST(aogpu, thin_measures_each_receiver_and_the_leaves_at_rest_and_in_a_tur
     if (!h.ok) return;
     for (const auto form : {rn::AmbientOcclusionForm::Full, rn::AmbientOcclusionForm::Half}) {
         h.settings.ambient_occlusion = form;
-        const bool turn = form == rn::AmbientOcclusionForm::Half;
         rn::AoMeasure m;
         std::vector<float> buffer;
-        JAGE_CHECK(rn::measure_ao_scene(*h.renderer, h.world, h.scene, *h.feature, h.settings, 64, 1, turn ? 4u : 0u, m, buffer, h.error));
-        JAGE_CHECK(m.form == form && m.thin.size() == (turn ? 87u : 29u));
-        for (std::uint32_t frame = 0; frame <= (turn ? 4u : 0u); frame += 2) {
+        JAGE_CHECK(rn::measure_ao_scene(*h.renderer, h.world, h.scene, *h.feature, h.settings, 128, 1, 4, m, buffer, h.error));
+        JAGE_CHECK(m.form == form && m.thin.size() == 87);
+        for (std::uint32_t frame = 0; frame <= 4; frame += 2) {
             std::size_t behind = 0, beside = 0, leaves = 0;
             for (const auto& row : m.thin) {
                 if (row.frame != frame) continue;
                 JAGE_CHECK(row.pixels > 0 && row.peak_x < h.settings.width && row.peak_y < h.settings.height);
                 JAGE_CHECK(row.mean >= -1 && row.mean <= row.peak + 1e-9 && row.peak <= 1);
+                std::printf("    %s frame %u %s %s mean %+.5f peak %+.5f at %u,%u\n", std::string(rn::ambient_occlusion_form_name(form)).c_str(), frame,
+                            std::string(row.subject).c_str(), std::string(row.region).c_str(), row.mean, row.peak, row.peak_x, row.peak_y);
+                if (row.region == "behind" || row.region == "beside") JAGE_CHECK(row.mean <= 0.03);
                 if (row.region == "behind") ++behind;
                 if (row.region == "beside") ++beside;
                 if (row.region == "on" && row.subject == "leaves-10m") ++leaves;
             }
             JAGE_CHECK(behind == 14 && beside == 14 && leaves == 1);
         }
+        // Hold the geometry and the noise fixed and let the depth span reach the radius.
+        auto deep = h.settings;
+        std::vector<std::string> issues;
+        rn::render_settings_from_json(js::Value(js::Object{{"ao_thickness", js::Value(3.0)}}), deep, issues);
+        rn::AoMeasure thick;
+        JAGE_CHECK(issues.empty() && rn::measure_ao_scene(*h.renderer, h.world, h.scene, *h.feature, deep, 128, 1, 0, thick, buffer, h.error));
+        double gain = 0;
+        for (const auto& a : m.thin) if (a.frame == 0 && a.region == "behind") {
+            for (const auto& b : thick.thin) if (b.subject == a.subject && b.region == a.region) gain = std::max(gain, b.mean - a.mean);
+        }
+        JAGE_CHECK(thick.form == form && thick.thin.size() == 29 && gain > 0.005);
     }
 }
 
@@ -490,6 +505,88 @@ JAGE_TEST(aogpu, an_edge_at_four_samples_takes_its_own_faces_occlusion) {
                         std::string(rn::ambient_occlusion_form_name(form)).c_str(), edges, mean, dark);
             JAGE_CHECK(edges > 500 && mean < 0.02);
         }
+    }
+}
+
+JAGE_TEST(aogpu, the_floor_in_a_three_centimetre_gap_keeps_its_share_of_the_sky) {
+    auto dev = jage::test::try_create_native_device("ao-tests", true);
+    if (!jage::test::require_graphics_device(dev, "ambient occlusion")) return;
+    Jobs jobs;
+    rn::Renderer renderer(*dev);
+    std::string error;
+    const bool ready = renderer.init(error);
+    JAGE_CHECK(ready);
+    if (!ready) return;
+    rn::link_renderer_components();
+    jage::scene::link_builtin_components();
+    jage::ecs::World world;
+    rn::AoScene scene;
+    const auto cube = renderer.meshes().add_primitive("gap/cube", rn::make_cube(1));
+    rn::GpuMaterial grey;
+    grey.sampler = renderer.textures().sampler();
+    const auto material = renderer.materials().add("gap/grey", grey, "Lit", false, false);
+    const jage::schema::Vec3 boxes[][2] = {{{0, -0.05f, 0}, {4, 0.1f, 4}}, {{-0.065f, 0.045f, 0}, {0.1f, 0.09f, 0.23f}}, {{0.065f, 0.045f, 0}, {0.1f, 0.09f, 0.23f}}};
+    std::uint64_t id = 361200;
+    for (const auto& b : boxes) {
+        const auto e = world.create(std::vector<jage::ecs::TypeId>{jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>()});
+        auto& transform = *world.get<jage::scene::Transform>(e);
+        transform.position = b[0]; transform.scale = b[1];
+        auto& mesh = *world.get<rn::MeshRenderer>(e);
+        mesh.mesh.id = id++; mesh.material.id = id++;
+        renderer.bind_mesh(mesh.mesh.id, cube);
+        renderer.bind_material(mesh.material.id, material);
+        scene.shapes.push_back({rn::Mat4::trs(b[0], {}, b[1]), false, static_cast<std::uint32_t>(scene.shapes.size() + 1)});
+    }
+    scene.camera = world.create(std::vector<jage::ecs::TypeId>{jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Camera>()});
+    auto& eye = *world.get<jage::scene::Transform>(scene.camera);
+    eye.position = {0, 1.7207293f, 2.457456f};
+    eye.rotation = rn::quat_from_euler_degrees(-35, 0, 0);
+    auto& cam = *world.get<rn::Camera>(scene.camera);
+    cam.fov = 15; cam.near_plane = 0.05f; cam.far_plane = 10; cam.msaa = 1; cam.main = true; cam.post_processing = false;
+    rn::AmbientOcclusionSettings ao;
+    ao.radius = 0.6f;
+    auto feature = std::make_unique<rn::AmbientOcclusionFeature>(ao);
+    auto& f = *feature;
+    renderer.add_feature(std::move(feature));
+    rn::RenderSettings s = rn::test_scene_settings();
+    s.width = 224; s.height = 192; s.msaa = 1; s.debug_view = 9;
+    const auto ref = rn::ao_reference(scene, cam, rn::Mat4::trs(eye.position, eye.rotation, {1, 1, 1}), s.width, s.height, ao, 256, 1);
+    // The middle four columns of the seven-pixel gap, clear of either silhouette.
+    const auto gap = [&](const std::vector<float>& pixels, std::size_t channels) {
+        double sum = 0;
+        for (std::size_t y = 86; y < 106; ++y) for (std::size_t x = 110; x < 114; ++x) {
+            const std::size_t i = y * s.width + x;
+            JAGE_CHECK(ref.shape[i] == 1);
+            sum += static_cast<double>(pixels[i * channels]);
+        }
+        return sum / 80.0;
+    };
+    const double truth = gap(ref.visibility, 1);
+    JAGE_CHECK(truth > 0.05 && truth < 0.6);
+    for (const auto form : {rn::AmbientOcclusionForm::Full, rn::AmbientOcclusionForm::Half}) {
+        rn::RenderSettings view = s;
+        view.ambient_occlusion = form;
+        std::vector<float> pixels;
+        const auto draw = [&]() {
+            for (std::uint32_t k = 0; k < f.still_frames(); ++k) {
+                world.advance_tick();
+                if (!renderer.render_to_float(world, view, pixels, error)) return false;
+                if (k == 0) JAGE_CHECK(!f.history_used());
+            }
+            return f.history_used() && f.form() == form && pixels.size() >= s.width * s.height * 4;
+        };
+        const bool ok = draw();
+        JAGE_CHECK(ok);
+        if (!ok) return;
+        const double seen = gap(pixels, 4);
+        std::vector<std::string> issues;
+        rn::render_settings_from_json(js::Value(js::Object{{"ao_thickness", js::Value(0.005)}}), view, issues);
+        const bool changed = draw();
+        JAGE_CHECK(issues.empty() && changed);
+        if (!changed) return;
+        const double thin = gap(pixels, 4);
+        std::printf("    gap %s: rays %.4f, default %.4f, signed %+.4f, 5 mm %.4f\n", std::string(rn::ambient_occlusion_form_name(form)).c_str(), truth, seen, truth - seen, thin);
+        JAGE_CHECK(truth - seen <= 0.03 && seen - truth < 0.12 && thin > seen + 0.02);
     }
 }
 

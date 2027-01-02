@@ -121,6 +121,7 @@ constexpr std::string_view kRefused[] = {
     "geo_origin_attach", "geo_origin_set_focus", "geo_origin_request", "geo_origin_sync_transforms", "physics_force_at_world",
     "net_connect_token_simulated",
     "net_lan_search", "net_lan_search_state", "net_lan_search_games", "net_lan_search_end", "net_lan_join_code", "net_lan_join", "net_lan_join_state",
+    "quality_set",
     "reflection_probe_render",
     "audio_clip_load_memory",
 };

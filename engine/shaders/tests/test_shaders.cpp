@@ -5648,6 +5648,45 @@ JAGE_TEST(compile, shader_cache_concurrent_writers_and_trimmers_stay_consistent)
     }
 }
 
+JAGE_TEST(compile, the_visibility_mask_uses_both_depth_pyramids) {
+    const std::string lib = sh::engine_library_path();
+    const auto renderer = p::join(lib, "renderer");
+    const sh::Target targets[] = {sh::Target::Spirv, sh::Target::Metal
+#if defined(_WIN32)
+                                  , sh::Target::Dxil
+#endif
+    };
+    for (const auto target : targets) for (const auto* entry : {"fsHorizon", "fsUpsample"}) for (bool texture : {false, true}) {
+        sh::CompileRequest req;
+        req.source_path = p::join(renderer, "ambient_occlusion.slang");
+        req.search_paths = {p::join(lib, "rhi"), renderer};
+        req.entry = entry;
+        req.stage = sh::Stage::Fragment;
+        req.target = target;
+        if (texture) req.defines.emplace_back("JAGE_PYRAMID_TEXTURE=1");
+        const auto r = sh::compile(req);
+        const auto* name = target == sh::Target::Dxil ? "DXIL" : target == sh::Target::Spirv ? "SPIR-V" : "Metal";
+        if (!r.ok) std::printf("    %s %s: %s\n", name, entry, r.diagnostics.c_str());
+        JAGE_CHECK(r.ok && !r.code.empty());
+        if (!r.ok) continue;
+        std::uint64_t instructions = 0;
+        if (target == sh::Target::Spirv) instructions = spirv_instructions(r.code);
+        if (target == sh::Target::Dxil) {
+            sh::DxilMetrics metrics;
+            std::string error;
+            const bool read = sh::dxil_metrics(r.code, metrics, error);
+            JAGE_CHECK(read && metrics.indexable_arrays.empty());
+            if (read) instructions = metrics.instructions;
+        }
+        JAGE_CHECK(target == sh::Target::Metal || instructions > 0);
+        std::printf("    AO %s %s %s: %zu bytes", name, entry, texture ? "texture" : "buffer", r.code.size());
+        if (instructions > 0) std::printf(", %llu instructions", static_cast<unsigned long long>(instructions));
+        std::printf("\n");
+        const bool buffer = std::any_of(r.bindings.begin(), r.bindings.end(), [](const sh::Binding& b) { return b.name == "gDepthPyramid"; });
+        JAGE_CHECK(buffer != texture);
+    }
+}
+
 JAGE_TEST(compile, unused_parameter_buffers_are_omitted_from_reflection) {
     const std::string lib = sh::engine_library_path();
     const std::string rhi_dir = p::join(lib, "rhi");

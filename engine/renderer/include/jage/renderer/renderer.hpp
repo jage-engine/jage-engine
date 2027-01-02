@@ -127,6 +127,7 @@ enum class ForwardSplit : std::uint8_t { Auto, Always };
 enum class LinearDepthResolve : std::uint8_t { Nearest, Farthest, Sample0 };
 // The ambient occlusion's form (manual 15, "Ambient occlusion"): none, at half the prepass resolution, at its full resolution.
 enum class AmbientOcclusionForm : std::uint8_t { Off = 0, Half = 1, Full = 2 };
+inline constexpr float kAoThickness = 0.15f;  // metres at 3 m, manual 15 "Ambient occlusion"
 [[nodiscard]] bool parse_water_weather_tier(std::string_view name, WaterWeatherTier& out) noexcept;
 [[nodiscard]] std::string_view water_weather_tier_name(WaterWeatherTier tier) noexcept;
 [[nodiscard]] bool parse_water_surface_detail(std::string_view name, WaterSurfaceDetail& out) noexcept;
@@ -358,6 +359,7 @@ struct RenderSettings {
     // 255 preserves the component; other values override its rendered state without changing simulation data.
     std::uint8_t quality_weather_tier = 255, quality_ocean_tier = 255, quality_clouds = 255;
     WaterWeatherTier water_weather_tier = WaterWeatherTier::Auto;  // the profile's water and weather tier (manual 37, "Quality tiers and the sampled sea")
+    float ao_thickness = kAoThickness;
     AmbientOcclusionForm ambient_occlusion = AmbientOcclusionForm::Full;  // the AmbientOcclusion feature's form at most (manual 15, "Ambient occlusion"); off in low and deck
     SceneClipmapTier scene_clipmap = SceneClipmapTier::High;  // the scene clipmap and the sky light it shadows (manual 15, "Scene clipmap"); low in low and deck
     FinalGather final_gather = FinalGather::Off;

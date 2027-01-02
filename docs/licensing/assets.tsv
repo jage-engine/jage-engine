@@ -370,7 +370,7 @@ engine/renderer/tests/ref/aa-temporal-edge.vulkan.rgba	35cfcbd68841f0c4087200dd0
 engine/renderer/tests/ref/aa-temporal-still.d3d12.rgba	9a68c898d9354121b52c3d483532179b54a57369	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/aa-temporal-still.rgba	8221d18d6f2c497c6b276a07bfbfd804afed8cf0	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/aa-temporal-still.vulkan.rgba	fecfeb3893108157cc5726dd50791b611fd879ce	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/affine-transforms.rgba	8c1d5f2aa0d6b1dba152c10ced25bcc70588d67b	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/affine-transforms.rgba	1985b929b186c404c95065e3358072624053bb82	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/camera-rig-confiner.rgba	87e86abd31619de6560be0aa2acbf7911a520a61	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/camera-rig-group.rgba	dd6aa31761785f3e08bfcc7b58367c670f79c9d6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/camera-rig-wall.rgba	5e589225e5102fb1e8fa5a95ca44f40c358bfd6d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py

@@ -2539,6 +2539,7 @@ The editor, `jage edit` and MCP use the same commands.
 jage edit rendering.list --project .
 jage edit rendering.set --project . key=quality.default value=medium
 jage edit rendering.set --project . key=gi.bounce value=pixel enable=true
+jage edit rendering.set --project . key=ao.thickness value=0.125 enable=true
 jage edit rendering.set --project . tier=high key=shadows.contact_length value=0.4
 jage edit rendering.set --project . tier=high key=shadows.contact_length reset=true
 ```

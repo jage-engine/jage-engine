@@ -123,6 +123,7 @@ std::string turn_on(const Key& parent, std::string_view state, std::string_view 
     if (state == "false") return "true";
     if (state == "0") return "1";
     if (state != "off") return {};
+    if (parent.key == "ao.form") return "half";
     if (parent.key == "gi.bounce") return "pixel";
     if (parent.key == "reflections.traced") return "half";
     if (parent.key == "culling.occlusion") return "on";

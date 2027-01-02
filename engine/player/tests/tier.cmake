@@ -96,7 +96,7 @@ if(NOT _sha_gpu STREQUAL _sha_low)
     message(FATAL_ERROR "the frame after the change to the GPU cull stage differs from a fresh low start's (${_shots})")
 endif()
 # C# Quality.SetTier and live Quality.Set for variant and resource keys (manual 15, 22, 26)
-foreach(_cs "cs_high;quality-tier-high;--tier;low" "cs_round;quality-tier-round;--tier;low" "cs_keys;quality-keys;--tier;high" "cli_keys;;--tier;high;--change-key;render.scale=0.5@5,aa.msaa=1@5" "keys_fresh;;--tier;high;--set;render.scale=0.5;--set;aa.msaa=1" "cs_layers;quality-layers;--tier;low;--set;shadows.levels=2" "layers_fresh;;--tier;high;--set;shadows.levels=2;--set;shadows.filter=1;--set;lod.bias=0.5;--set;shadows.lod_threshold=0.5")
+foreach(_cs "cs_high;quality-tier-high;--tier;low" "cs_round;quality-tier-round;--tier;low" "cs_keys;quality-keys;--tier;high" "cli_keys;;--tier;high;--change-key;render.scale=0.5@5,aa.msaa=1@5" "keys_fresh;;--tier;high;--set;render.scale=0.5;--set;aa.msaa=1" "cs_layers;quality-layers;--tier;low;--set;shadows.levels=2" "layers_fresh;;--tier;high;--set;shadows.levels=2;--set;shadows.filter=1;--set;lod.bias=0.5;--set;shadows.lod_threshold=0.5;--set;ao.thickness=0.125")
     list(POP_FRONT _cs _name)
     list(POP_FRONT _cs _hook)
     set(_probe ${_shots}/${_name}.txt)
@@ -163,6 +163,7 @@ if(NOT _rc_cmp EQUAL 0)
 endif()
 if(NOT _probe_cs_layers MATCHES "tier=high" OR NOT _probe_cs_layers MATCHES "shadows_levels_active=2" OR NOT _probe_cs_layers MATCHES "shadows_levels_source=command line"
    OR NOT _probe_cs_layers MATCHES "shadows_filter_active=1" OR NOT _probe_cs_layers MATCHES "shadows_filter_source=player"
+   OR NOT _probe_cs_layers MATCHES "ao_thickness=True"
    OR NOT _probe_cs_layers MATCHES "shadow_half_texel=True"
    OR NOT _probe_cs_layers MATCHES "lod_bias_active=0.5" OR NOT _probe_cs_layers MATCHES "lod_bias_source=game" OR NOT _out_cs_layers MATCHES "\"objects_after_commit\": *0[,}]")
     message(FATAL_ERROR "C# Quality.SetTier did not preserve game, player and command-line layers:\n${_probe_cs_layers}\n${_out_cs_layers}")

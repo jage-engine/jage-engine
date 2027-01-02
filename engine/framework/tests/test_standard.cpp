@@ -493,6 +493,31 @@ JAGE_TEST(standard, a_saved_scale_shows_its_step_and_a_projects_own_number_stays
     }
 }
 
+JAGE_TEST(standard, occlusion_thickness_offers_the_project_value_and_saves_the_selection) {
+    Profile profile;
+    const auto file = platform::join(profile.temp.path(), "graphics.json");
+    core::json::Value project;
+    core::json::ParseError parse;
+    JAGE_CHECK(core::json::parse(R"({"renderer":{"ao_thickness":0.125}})", project, parse));
+    renderer::QualityRequest q;
+    q.project_settings = &project;
+    renderer::QualitySettings quality;
+    quality.configure(q, file, "device");
+    StandardOptions options;
+    options.quality = &quality;
+    StandardSettings standard(options);
+    Settings s;
+    std::string error;
+    JAGE_CHECK(s.install(R"({"format":"jage-settings","version":1,"settings":[],"quality_keys":["ao.thickness"]})", error, &standard));
+    const auto* row = s.find("graphics.ao.thickness");
+    JAGE_CHECK(row && row->desc.choices.size() == 4);
+    if (!row || row->desc.choices.size() != 4) return;
+    JAGE_CHECK(s.set("graphics.ao.thickness", row->desc.choices.front().value, error) && s.save());
+    renderer::QualitySettings loaded;
+    loaded.configure(q, file, "device");
+    JAGE_CHECK(loaded.active().settings.ao_thickness == 0.08f);
+}
+
 JAGE_TEST(standard, sun_levels_offer_auto_and_the_projects_distinct_placements) {
     Profile profile;
     const auto file = platform::join(profile.temp.path(), "graphics.json");

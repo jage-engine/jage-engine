@@ -246,6 +246,11 @@ Corners, creases and cavities such as an open mouth receive less light from arou
 
 The setting `ambient_occlusion` says how much of the feature the frame draws: `full` or `half` resolution, or `off`. In a volume, `Intensity` and `Radius` of the effect **AmbientOcclusion** multiply what the project sets: 1 leaves it alone.
 
+If grass or a rail darkens too much of the wall behind it, lower `ao_thickness` in
+`settings.renderer`. Raise it if light comes through a solid edge. The value is a thickness
+in metres at a distance of 3 m. It starts at 0.15. Use `Quality.AoThickness` in C# or
+the quality key `ao.thickness` to change it while playing.
+
 ### Traced reflections
 
 Wet ground, polished floors and metal show what stands around them. The setting `reflections` is `off`, `half` or `full`. To turn tracing on, choose `medium` or `high` as your default tier in `project.json`, for example with `"quality": { "default": "high" }`. A tier of your own without a `base` keeps the reflection probes. Add `"base": "high"` or `"reflections": "full"` to its block for full-size tracing.
@@ -7033,20 +7038,35 @@ pass, and the forward pass applies the material's occlusion alone, as before the
 (`aogpu.off_records_no_prepass_no_pyramid_and_draws_the_image_without_the_feature`: the image is
 byte-equal to a renderer without the feature).
 
-| Profile | Form | Horizon search | Cost at 1920 x 1080 (GPU ms, Mac mini M5 Pro) |
-|---|---|---|---|
-| desktop (default) | full | half resolution, 2 slices x 8 steps per side, depth- and normal-aware upsample to full resolution | 1.14 (room: pyramid 0.05, horizon 0.60, filters and upsample 0.48) |
-| tier medium | half | half resolution, 1 slice x 8 steps (the slice turns every frame, the history gathers them), the same upsample | 0.86 (room: 0.06, 0.32, 0.48) |
-| tier low (the `low` and `deck` profiles, the mobile family) | off | none: material occlusion alone | 0 |
+The thickness of a depth sample is `RenderSettings::ao_thickness` (project and profile
+`settings.renderer.ao_thickness`, quality key `ao.thickness`, C# `Quality.AoThickness`).
+It defaults to 0.15 metres at 3 m on every tier. A project value outside the finite positive
+float range resets it to the default with one diagnostic. The graphics page offers the key
+through `quality_keys` (chapter 51). Changing it discards the frame camera's occlusion history.
+It leaves the choice of form, the sample count and the render targets alone.
 
-The costs are the pyramid, the horizon search and the filters together (the depth-normals prepass
-of the scene is listed apart), medians over 48 frames of `jage-dev ao room --timing` (one-minute load 7.8
-from other processes, no build running). The table and the profiles' costs above are from before the
-history compared its nine texels, which adds 0.10 ms to both forms: all five occlusion passes at
-1920 x 1080 with one figure went from 0.83 to 0.93 ms (full) and from 0.61 to 0.71 ms (half), with
-20 figures from 0.85 to 0.94 and from 0.63 to 0.72 (medians of 112 frames, 2026-12-26). Comparing
-five texels instead costs 0.07 ms and leaves about a quarter more jumping pixels on a running body.
-Both forms search at half resolution: the levers measured
+GPU time in milliseconds at 1920 x 1080 on Metal (M5 Pro). Both forms sample at half
+resolution and upsample with depth and normals. The half form turns its single slice each
+frame and gathers the results in history.
+
+| Profile | Form | Slices x steps per side | Two horizons | Visibility mask | Change |
+|---|---|---|---|---|---|
+| desktop (high) | full | 2 x 8 | 1.405 | 1.371 | -0.034 |
+| medium | half | 1 x 8 | 1.106 | 1.091 | -0.014 |
+| low (including deck and mobile) | off | none | 0 | 0 | 0 |
+
+Six pairs of `jage-dev ao room --size 1920x1080 --frames 120 --timing` with each
+`--form` alternated which version ran first. Each run sums the median times of the
+depth pyramid, search and filters including the upsample over the last 112 frames.
+The table reports the median of those sums and the change before rounding. It leaves out
+the shared depth-normals prepass. Both changes are within the 0.15 ms allowance for high.
+
+The earlier sampling comparison below used two horizons, before the history compared
+its nine texels. That comparison of texels added 0.10 ms to both forms. All five occlusion
+passes at 1920 x 1080 with one figure went from 0.83 to 0.93 ms (full) and from 0.61 to
+0.71 ms (half), with 20 figures from 0.85 to 0.94 and from 0.63 to 0.72 (medians of
+112 frames, 2026-12-26). Comparing five texels instead costs 0.07 ms and leaves about a
+quarter more jumping pixels on a running body. The sampling comparison varied the settings
 one by one at 1920 x 1080 (horizon search, then the error where occluded in room, corner, contact,
 foliage at 384 x 216, 128 rays):
 
@@ -7068,6 +7088,87 @@ quarter and loses nothing, since the radius in pixels halves with it; one slice 
 history gathering the others costs foliage stability. The low
 tier keeps no depth target budget for a prepass.
 
+### Sample thickness
+
+The base span is `min(radius, ao_thickness * max(D, min(radius, 1 m)) / 3 m)`.
+It grows with view depth D to keep a similar angle as an object recedes. The near limit
+keeps close cavities dark. At the centre of a 40 mm deep opening seen from 0.34 m it
+reduced excess light from 0.526 to 0.064 in the model below. An orthographic view
+uses its height for D, so translating its camera changes no thickness.
+
+The search walks inward from the edge of the disc. An isolated sample gets a tenth
+of the base span divided by the squared view cosine (floored at 1/16). This shortens
+the estimated back of a bar in front of a wall. It gives a surface seen edge-on
+more depth, up to 1.6 times the base span. The radius caps both spans.
+Support requires two consecutive points above
+the plane within one span in depth, separated across the view by at least 1/80
+of the lesser of D and the view height there. At a 15 degree field of view, counting
+that height reduced excess light in the model gap from 0.2205 to 0.0011.
+
+A supported sample takes the larger of the isolated span and the base span times
+`min(1, 960 / F)`. F is the focal length in pixels, or the prepass height in an
+orthographic view. At the default 0.15 m per 3 m, this limits the support estimate
+to 48 pixels beyond the near limit. Without the limit a small change in support
+between two posts made a step of 16 levels in full and 17 in half on the floor
+behind them. The isolated estimate and the search radius stay the same.
+
+A closed wall can rise by more than a span between taps, especially near the
+outside of the disc where the steps are widest. When the farther front rises in
+angle, the nearer sample covers the intervening sectors. The mean falloff of the
+two points scales that extension. A missing tap, a point below the plane, a falling
+angle or a depth step more than six times the separation across the slice breaks
+the connection. A rail against the wall can therefore end before the tangent.
+This test uses the same taps as the thickness estimate, with no additional fetch.
+
+The table is a CPU model of the sampling rule at individual receivers. Each number is a
+group mean of reference visibility minus estimated visibility. Positive means too dark.
+The reference traces 8192 cosine-weighted rays against finite boxes per point. The estimate
+averages 256 single slices with varying step offsets, eight samples per side, at 432 lines
+and 60 degrees vertical, radius 0.6 m and falloff 0.4. It uses exact point depths with no
+pyramid, rasterization, spatial filter or history. Room, corner, contact, ledge and foliage
+are small geometric probes of these features. Feet are 100 by 230 by 90 mm boxes 30 mm
+apart at 3 m. Gap repeats that geometry at 192 lines and 15 degrees. The cavity uses
+216 lines, 25 degrees and radius 1 m. N3 and N30 sample five 6 mm needles at 3 and 30 m.
+At 30 m they are narrower than a pixel and the error barely varies with thickness.
+Thin retains the sign of the largest error in magnitude among the 14 behind and 14
+beside groups of blades, bars, rail and cable.
+
+The point probes miss the footprint of a subpixel bar. Bars adds a separate estimate
+for the 5 and 10 mm bars 5 cm from the wall in the thin camera at 768 x 432. Take
+the largest of the six receiver means behind them at 0, 0.6 and 1.2 degrees. Each
+uses the measured full-form mean with separate spans plus the change predicted
+by projecting both rules over the same pixels with 16 rotation phases, two slices,
+level-zero depths and spatial weights. There is no temporal filter in the model.
+The largest measured mean for separate spans was +0.01992 at the 5 mm bar.
+The half form gave +0.01024 there. For selecting the default, allow one such
+observed difference (0.00968) above Bars. Upper is the larger of that estimate
+and the largest signed point mean. Worst retains the sign of the largest error
+in magnitude before this allowance.
+
+| m at 3 m | Room | Corner | Contact | Ledge | Foliage | Feet | N3 | N30 | Gap | Cavity | Thin | Bars | Upper | Worst |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.06 | -0.0878 | -0.0477 | -0.0645 | -0.0530 | -0.1126 | -0.5412 | -0.1125 | -0.1017 | -0.2801 | -0.4528 | -0.2264 | -0.0299 | +0.0000 | -0.5412 |
+| 0.08 | -0.0785 | -0.0467 | -0.0644 | -0.0529 | -0.0829 | -0.3771 | -0.1064 | -0.1017 | -0.1702 | -0.2727 | -0.2127 | -0.0183 | +0.0000 | -0.3771 |
+| 0.1 | -0.0660 | -0.0473 | -0.0646 | -0.0529 | -0.0623 | -0.2755 | -0.0982 | -0.1017 | -0.0928 | -0.1409 | -0.1999 | -0.0074 | +0.0022 | -0.2755 |
+| 0.12 | -0.0573 | -0.0476 | -0.0646 | -0.0529 | -0.0565 | -0.1731 | -0.0922 | -0.1017 | -0.0381 | -0.0645 | -0.1849 | +0.0032 | +0.0129 | -0.1849 |
+| 0.13 | -0.0541 | -0.0477 | -0.0646 | -0.0529 | -0.0538 | -0.1336 | -0.0872 | -0.1017 | -0.0210 | -0.0642 | -0.1777 | +0.0087 | +0.0184 | -0.1777 |
+| 0.14 | -0.0517 | -0.0482 | -0.0646 | -0.0529 | -0.0513 | -0.1054 | -0.0819 | -0.1017 | -0.0116 | -0.0642 | -0.1710 | +0.0139 | +0.0236 | -0.1710 |
+| 0.15 | -0.0509 | -0.0486 | -0.0646 | -0.0529 | -0.0485 | -0.0862 | -0.0779 | -0.1017 | -0.0011 | -0.0638 | -0.1653 | +0.0193 | +0.0290 | -0.1653 |
+| 0.16 | -0.0505 | -0.0483 | -0.0646 | -0.0529 | -0.0454 | -0.0735 | -0.0741 | -0.1017 | +0.0036 | -0.0631 | -0.1552 | +0.0245 | +0.0342 | -0.1552 |
+| 0.17 | -0.0494 | -0.0485 | -0.0646 | -0.0529 | -0.0425 | -0.0704 | -0.0689 | -0.1017 | +0.0039 | -0.0624 | -0.1486 | +0.0297 | +0.0394 | -0.1486 |
+| 0.18 | -0.0491 | -0.0485 | -0.0646 | -0.0529 | -0.0398 | -0.0671 | -0.0628 | -0.1017 | +0.0043 | -0.0624 | -0.1416 | +0.0343 | +0.0440 | -0.1416 |
+| 0.2 | -0.0472 | -0.0488 | -0.0646 | -0.0529 | -0.0344 | -0.0618 | -0.0519 | -0.1017 | +0.0047 | -0.0624 | -0.1263 | +0.0438 | +0.0535 | -0.1263 |
+| 0.24 | -0.0425 | -0.0499 | -0.0646 | -0.0529 | -0.0234 | -0.0514 | -0.0253 | -0.1017 | +0.0056 | -0.0624 | -0.1103 | +0.0616 | +0.0712 | -0.1103 |
+| 0.3 | -0.0332 | -0.0500 | -0.0646 | -0.0529 | -0.0075 | -0.0341 | +0.0210 | -0.1017 | +0.0063 | -0.0621 | -0.0848 | +0.0863 | +0.0960 | -0.1017 |
+
+Among rows with Upper at most +0.03, 0.15 m minimises the magnitude of the worst
+signed mean. Bars gives +0.01927, or +0.02895 with the allowance. The largest
+excess light is 0.16529 behind the widest blade. At 0.16 m the estimate with
+the allowance reaches +0.03420. The allowance is a sensitivity check on the model.
+The rendered scenes below apply the original limits directly to the measured values.
+
+### Occlusion passes
+
 The passes (`ambient_occlusion.slang`, parameters `ambient_occlusion_parameters`):
 
 - Horizon search (`ao-horizon`) starts from the prepass position (camera-relative, world
@@ -7087,18 +7188,33 @@ The passes (`ambient_occlusion.slang`, parameters `ambient_occlusion_parameters`
   The sample at the cell's centre takes the depth midway between the
   cell's min and max on one surface, the min (the nearest surface) where they differ by more than
   5 %, so a silhouette is never averaged into a floating depth between occluder and background
-  (`aogpu.the_pyramid_is_read_at_a_large_radius_without_halos_and_with_the_reference`). Each side starts at the tangent plane,
-  and a sample's horizon fades from there towards its own over the falloff. A sample read at a texel's centre
-  lies up to half a texel beside the slice, and on a face seen at a grazing angle its angle to the view then
-  stands far above the slice's tangent plane though it lies on the same face: such samples drew dark dots along
-  every edge before a farther surface. So a sample counts by its height over the tangent plane, turned into the
-  slice; in the slice itself both are the same angle. The sine in that turn keeps its sign: a normal map can turn a
-  grazing face's normal more than 90 degrees from the view, and with a positive sine the face would shut out its own light
-  (`scene.affine_transforms_scene_matches_reference_across_cull_and_passes`). Visibility and bent
-  normal are the paper's analytic slice integrals; the visibility is the slices' sum over their
-  unoccluded sum, exactly 1 on open ground (a ratio estimator: a clamp per pixel would bias a flat
-  surface darker), then the intensity power and the distance fade; the bent normal moves towards the
-  normal with the fade and with an intensity below 1. The texel stores visibility, bent normal and
+  (`aogpu.the_pyramid_is_read_at_a_large_radius_without_halos_and_with_the_reference`).
+  A slice has 32 equal angular sectors across the hemisphere of the projected normal
+  ("Screen Space Indirect Lighting with Visibility Bitmask", 2023, arXiv 2301.11376, figure 5).
+  Each step covers the interval from the front point to a point one thickness farther
+  along the viewing ray. Falloff shrinks an isolated interval about its midpoint.
+  Adjacent rising fronts share the intervening sectors as described above.
+  The rounded endpoints delimit a half-open range of bits. Empty intervals contribute
+  nothing and both shifts stay below 32 even for the full range. The union counts overlap once.
+  A sky sample, a point on or below the receiver plane and a degenerate projection contribute
+  nothing. A tap within eight single-precision epsilons times the greater of eye depth and D
+  counts as on the plane and breaks the run. This allows for rounding in the depth gather
+  and the two reconstructed positions. Otherwise moving an orthographic camera back can
+  make a tap on the receiver join a blocker and fill the sectors between them.
+  The search checks this height before dividing by the projected normal length, retaining
+  the projected height floor of 0.00001 m. Using the actual plane keeps an off-slice sample
+  on the correct side at grazing angles. The projection retains
+  its sign when a normal map tips a surface away from the eye.
+  JAGE approximates each angle in sector units by folding into the first 45 degrees and using
+  `r (8 + 2.78 (1 - r))` on the shorter component over the longer (error under 0.04 sector
+  in 10,001 equally spaced directions). Each group of four free bits contributes its count
+  times the cosine and spherical area at the group's midpoint. The weighted directions give
+  the bent normal and the weighted sum over the sum with every bit free gives visibility.
+  GLSL ES 3.00 counts the same 32 sectors without `bitCount`. In each half of the mask it
+  adds adjacent bits in pairs, then adds adjacent pairs to get four independent counts.
+  Open ground thus gives exactly one. The intensity power and distance fade apply to visibility.
+  The bent normal moves towards the normal with the fade and with intensity below one.
+  The texel stores visibility, bent normal and
   the eye depth over the far plane, so a half float holds any far plane
   (`aogpu.a_far_plane_beyond_half_float_range_gives_the_same_occlusion`, far 300 against 100000).
   The search reads depth first. Sky needs no normal, and a radius below one pixel keeps
@@ -7293,9 +7409,30 @@ The sheet shows the converged still at native size. The camera then turns 0.1 de
 in place with the same history. The middle and last frames each have their own ray reference
 and rows. `ao.a_thin_bar_covers_only_its_own_angle_even_inside_its_footprint` checks the reference
 against a strip of known angular width. `aogpu.thin_measures_each_receiver_and_the_leaves_at_rest_and_in_a_turn`
-checks the coverage in both forms and through the half form's turn.
+requires every receiver mean at or below +0.03 in both forms at rest and through the turn.
+`aogpu.the_floor_in_a_three_centimetre_gap_keeps_its_share_of_the_sky` measures the middle of
+a 30 mm gap between two solids against 256 rays per pixel. It also checks that changing thickness
+clears history and that 5 mm admits more light than the default. The default admits more
+light behind at least one thin object than a sample that extends to the radius.
 
-Measured at 384 x 216, 128 rays per pixel, radius 0.6 m (mean absolute error over pixels whose
+On Metal the thin scene above gives 84 receiver means per form across the still and
+two frames of the turn. With two horizons 57 exceeded +0.03 in full and 58 in half.
+The worst means were +0.38646 and +0.38404 behind the railing. With the mask none
+exceeded +0.03. The largest means were +0.01805 and +0.01380 behind a 5 mm bar.
+
+Mean absolute visibility error against rays in the still, with a radius of 0.6 m.
+The other five scenes use 384 x 216, stride 4 and 128 rays per pixel.
+
+| Scene | Full, two horizons | Full, mask | Half, two horizons | Half, mask |
+|---|---|---|---|---|
+| thin | 0.0559 | 0.0187 | 0.0577 | 0.0201 |
+| room | 0.0246 | 0.0219 | 0.0252 | 0.0223 |
+| corner | 0.0036 | 0.0026 | 0.0036 | 0.0025 |
+| contact | 0.0030 | 0.0023 | 0.0030 | 0.0023 |
+| foliage | 0.0064 | 0.0060 | 0.0075 | 0.0065 |
+| ledge | 0.0032 | 0.0028 | 0.0032 | 0.0030 |
+
+With two horizons at 384 x 216, 128 rays per pixel, radius 0.6 m (mean absolute error over pixels whose
 neighbours see the same shape; in brackets the error with no occlusion at all; then the same over
 the pixels the reference occludes by more than 0.1):
 

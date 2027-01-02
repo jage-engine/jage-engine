@@ -95,6 +95,7 @@ bool validate_quality_value(std::string_view name, const Value& value, std::stri
             low = lower.as_double(); high = upper.as_double();
             if (low > high) std::swap(low, high);
         }
+        if (name == "ao.thickness") low = static_cast<double>(std::numeric_limits<float>::denorm_min());
         if (name == "hlod.switch_distance") { low = 1; high = 1.0e6; }
         if (name == "hlod.cell_size") { low = 1; high = 65536; }
         valid = number_in(value, low, high, integer);

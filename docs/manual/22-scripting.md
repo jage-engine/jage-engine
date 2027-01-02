@@ -1955,6 +1955,8 @@ conditions for the pass to run and the cost of the extra textures.
 Low and Deck at `off`. The mode is a variant. `Quality.Set("culling.occlusion", "on")` can
 therefore leave `auto` active until the change commits (chapter 15, "Occlusion culling").
 
+`Jage.Quality.AoThickness` sets the estimated thickness of occluders in metres at 3 m (chapter 15, "Sample thickness").
+
 `Jage.Quality.TriangleBudget` reads and writes the frame key `lod.triangle_budget`.
 Zero turns it off. Read `Jage.Rendering.RendererDebug.Stats()` for the camera and shadow
 triangle counts, factor and excess (chapter 15, "Triangle budget").

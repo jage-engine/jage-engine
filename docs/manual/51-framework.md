@@ -1105,6 +1105,11 @@ Keep game declarations in `settings`. Each key belongs to one source.
 | Controls | `controls.sensitivity` takes 0.1 to 5 in steps of 0.1. `controls.invert_y` reverses vertical look. The game passes look deltas to `controls().look(delta, vertical)` or uses both handles for its own camera. `controls.vibration` enables gamepad rumble from scripts. |
 | Accessibility | `accessibility.reduced_motion` toggles the `jage-reduced-motion` class on the active menu root. |
 
+Add `ao.thickness` to `quality_keys` to offer `graphics.ao.thickness`. The choices are
+0.08, 0.15 and 0.24 metres at a view depth of 3 m, plus any distinct values from the project,
+its tiers and the current selection. The setting affects views with ambient occlusion enabled
+(chapter 15, "Ambient occlusion").
+
 ### Changing the display
 
 Window mode and resolution belong to the desktop profile. Choose

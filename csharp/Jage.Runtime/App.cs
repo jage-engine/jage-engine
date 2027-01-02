@@ -829,6 +829,12 @@ namespace Jage
                 Set("shadows.level_ends", "{\"" + unit + "\":[" + list + "]}");
             }
         }
+        /// <summary>Estimated occluder thickness in metres at a view depth of 3 m. Smaller values let more light through narrow gaps.</summary>
+        public static float AoThickness
+        {
+            get => float.TryParse(Get("ao.thickness"), NumberStyles.Float, CultureInfo.InvariantCulture, out float metres) ? metres : 0.15f;
+            set => Set("ao.thickness", value);
+        }
         /// <summary>The allowed error in shadow texels, 1 by default. Zero follows the camera. Cell plants always use the camera's mesh in the nearest sun ring.</summary>
         public static float ShadowLodThreshold
         {

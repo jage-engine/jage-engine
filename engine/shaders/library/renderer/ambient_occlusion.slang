@@ -13,8 +13,11 @@ struct AOParams {
     float4 target;          // the occlusion target: width, height, 1 / width, 1 / height
     float4 source;          // the prepass: width, height, 1 / width, 1 / height
     float4 ao;              // radius in metres, falloff share, prepass pixels per metre at depth 1, the largest radius in pixels
-    float4 shape;           // intensity, max distance, prepass pixels per target texel, steps per side
-    float4 noise;           // slice rotation and step offset of this frame, slices, 0
+    float intensity, max_distance, divider;
+    uint steps;
+    float2 noise;           // rotation, step offset
+    uint slices;
+    float thickness;        // metres at 3 m
     float4 prev_row0, prev_row1, prev_row3;  // last frame's clip x, y, w of a camera-relative position (perspective)
     float4 temporal;        // blend weight of the new frame, depth tolerance, history valid, 0
     DepthPyramidInfo pyramid;
@@ -33,7 +36,6 @@ struct AOPush { uint depth; uint normals; uint input; uint history; uint point_s
 ConstantBuffer<AOPush> gPush;
 
 static const float PI = 3.14159265;
-static const float HALF_PI = 1.57079633;
 
 // source: own, manual 15 "Ambient occlusion"
 [shader("vertex")]
@@ -118,25 +120,49 @@ float sample_depth(uint level, float2 at, out float2 where) {
 
 // the prepass pixel an occlusion texel stands for: the top-left one of its block
 // Scale pixel by block width (source: own, manual 15 "Ambient occlusion")
-int2 source_pixel(int2 t) { return t * int(gParams.shape.z); }
+int2 source_pixel(int2 t) { return t * int(gParams.divider); }
 
 // interleaved gradient noise (Jimenez 2014)
 // source: jimenez2014
 float gradient_noise(float2 pixel) { return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715)))); }
 
-// The slice integrals of the visibility and of the bent normal between the horizon angles h0 <= 0 <= h1 around the projected normal's angle n.
-// source: jimenez2016
-float visibility_term(float h, float n) { return 0.25 * (cos(n) - cos(2.0 * h - n) + 2.0 * h * sin(n)); }
-// source: jimenez2016
-float bent_sin_term(float h, float n) { float s = sin(h), c = cos(h); return cos(n) * s * s * s / 3.0 + sin(n) * (c * c * c / 3.0 - c); }
-// source: jimenez2016
-float bent_cos_term(float h, float n) { float s = sin(h), c = cos(h); return -cos(n) * c * c * c / 3.0 + sin(n) * s * s * s / 3.0; }
+// A quarter turn spans 16 sectors. Fold at 45 degrees before approximating atan.
+// source: own, manual 15 "Ambient occlusion"
+float sector(float up, float tangent) {
+    float x = abs(tangent);
+    float r = min(up, x) / max(max(up, x), 1e-9);
+    float a = r * (8.0 + 2.78 * (1.0 - r));
+    if (x < up) a = 16.0 - a;
+    return tangent < 0.0 ? a : 32.0 - a;
+}
+
+// The half-open interval of sector centres, with no shift by 32 even at the ends.
+// source: visibility-mask2023, own, manual 15 "Ambient occlusion"
+uint covered_sectors(float a, float b) {
+    uint first = uint(clamp(min(a, b) + 0.5, 0.0, 32.0));
+    uint end = uint(clamp(max(a, b) + 0.5, 0.0, 32.0));
+    uint bits = (0xffffffffu << (first & 31u)) & (0xffffffffu >> ((32u - end) & 31u));
+    return first < end ? bits : 0u;
+}
+
+// Weight four sectors at a time by the cosine and the spherical area at their common midpoint.
+// source: own, manual 15 "Ambient occlusion"
+float4 free_counts(uint bits) {
+#if JAGE_RECORD_TEXTURES && !JAGE_SLOT_INDEXED
+    // GLSL ES 3.00 has no bitCount. Sum pairs, then groups of four in the low half.
+    uint pairs = (bits & 0x5555u) + ((bits >> 1u) & 0x5555u);
+    uint groups = (pairs & 0x3333u) + ((pairs >> 2u) & 0x3333u);
+    return float4(groups & 15u, (groups >> 4u) & 15u, (groups >> 8u) & 15u, groups >> 12u);
+#else
+    return float4(countbits(bits & 15u), countbits(bits & 240u), countbits(bits & 3840u), countbits(bits & 61440u));
+#endif
+}
 
 // the eye depth over the far plane, for the history's disocclusion test (the filters read the prepass depth itself)
 // source: own, manual 15 "Ambient occlusion"
 float4 pack_occlusion(float3 bent, float visibility, float eye) {
 #ifdef JAGE_AO_WORK
-    return float4(is_sky(eye) ? 1.0 : 0.0, eye - gParams.shape.y, visibility, 1.0);
+    return float4(is_sky(eye) ? 1.0 : 0.0, eye - gParams.max_distance, visibility, 1.0);
 #else
     return float4(octahedral_encode(bent), visibility, eye * gParams.proj.y);
 #endif
@@ -147,7 +173,7 @@ float texel_eye(float4 t) { return t.w * gParams.proj.w; }
 float3 unpack_bent(float4 t) { return octahedral_decode(t.xy); }
 
 // the horizon search at prepass pixel p: oct bent normal, visibility, eye depth; `turn` rotates the slices and offsets the steps
-// source: jimenez2016, own, manual 15 "Ambient occlusion"
+// source: jimenez2016, visibility-mask2023, own, manual 15 "Ambient occlusion"
 float4 horizon(int2 p, float2 noise_at, float2 turn, float eye, float3 n) {
     if (dot(n, n) < 0.25) return pack_occlusion(float3(0.0, 1.0, 0.0), 1.0, eye);
     n = normalize(n);
@@ -158,16 +184,26 @@ float4 horizon(int2 p, float2 noise_at, float2 turn, float eye, float3 n) {
     float pixels = gParams.ao.z * radius / (orthographic() ? 1.0 : eye);
     pixels = min(pixels, gParams.ao.w);
     if (pixels < 1.0) return pack_occlusion(n, 1.0, eye);
-    if (eye >= gParams.shape.y) return pack_occlusion(normalize(n), 1.0, eye);  // the final normalization at zero fade
+    if (eye >= gParams.max_distance) return pack_occlusion(normalize(n), 1.0, eye);  // the final normalization at zero fade
 #ifdef JAGE_AO_WORK
     return pack_occlusion(n, 0.0, eye);  // visibility zero marks entry into the search
 #else
-    uint slices = min(uint(gParams.noise.z), 8u), steps = min(uint(gParams.shape.w), 32u);
+    uint slices = min(gParams.slices, 8u), steps = min(gParams.steps, 32u);
     float rotation = frac(gradient_noise(noise_at) + turn.x);
     float jitter = frac(gradient_noise(float2(-noise_at.y, noise_at.x)) + turn.y);
     float falloff_from = radius * (1.0 - gParams.ao.y);
     float falloff_scale = 1.0 / max(radius - falloff_from, 1e-4);
     uint levels = pyramid_levels(gParams.pyramid);
+    float scale = depth_scale(eye);
+    // Allow for rounding in the depth gather and both reconstructed positions.
+    float plane_error = (8.0 * 1.192092896e-7) * max(eye, scale);
+    float thickness = min(radius, gParams.thickness * (max(scale, min(radius, 1.0)) / 3.0));
+    float support_width = 0.0125 * scale * (orthographic() ? 1.0 : min(1.0, gParams.source.y / gParams.ao.z));
+    float facing = dot(n, v);
+    float isolated = min(radius, thickness * (0.1 / max(facing * facing, 0.0625)));
+    // At the default thickness, limit the extra span from a neighbour to a 48-pixel footprint.
+    float focal_pixels = orthographic() ? gParams.source.y : gParams.ao.z;
+    float supported_span = max(isolated, thickness * min(1.0, 960.0 / focal_pixels));
     float visibility = 0.0, open = 0.0;
     float3 bent = float3(0.0, 0.0, 0.0);
     for (uint s = 0u; s < slices; ++s) {
@@ -179,59 +215,68 @@ float4 horizon(int2 p, float2 noise_at, float2 turn, float eye, float3 n) {
         float3 projected = n - axis * dot(n, axis);
         float projected_length = length(projected);
         if (projected_length < 1e-4) continue;
-        float inv_projected_length = 1.0 / projected_length;
-        float cos_n = clamp(dot(projected, v) * inv_projected_length, -1.0, 1.0);
-        float angle_n = (dot(projected, o) < 0.0 ? -1.0 : 1.0) * acos(cos_n);
-        // each side starts at the tangent plane, and a fading sample lerps from there, never from behind it
-        float low0 = cos(angle_n + HALF_PI), low1 = cos(angle_n - HALF_PI);
-        float horizon0 = low0, horizon1 = low1;
+        float min_height = max(1e-5 * projected_length, plane_error);
+        float cos_n = dot(n, v) / projected_length, sin_n = dot(n, o) / projected_length;
+        float3 tangent = cos_n * o - sin_n * v;
+        uint blocked = 0u;
         for (uint side = 0u; side < 2u; ++side) {
             float toward = side == 0u ? 1.0 : -1.0;
-            float low = side == 0u ? low0 : low1, low_sin = cos_n;  // negative where the normal turns from the view
-            bool past = toward * angle_n > 0.0;  // the normal leans to this side: a sample can stand beyond it
-            float horizon = low;
-            for (uint k = 0u; k < steps; ++k) {
-                float f = (float(k) + jitter) / float(steps);
+            float4 outer = 0.0;  // position in the slice, front sector and falloff of the next tap out
+            bool adjacent = false;
+            for (uint remaining = steps; remaining > 0u; --remaining) {
+                float f = (float(remaining - 1u) + jitter) / float(steps);
                 float distance = 1.0 + f * f * (pixels - 1.0);
                 float2 at = centre + toward * d * distance;
                 int2 q = int2(floor(at));
-                if (any(q < int2(0, 0)) || any(q >= source_size())) break;
+                if (any(q < int2(0, 0)) || any(q >= source_size())) continue;
                 // Distance is at least one pixel. Its exponent gives the integer log directly.
                 uint level = min(uint(max(int(asuint(distance) >> 23u) - 131, 0)), levels - 1u);
                 float2 sample_centre;
                 float z = sample_depth(level, at, sample_centre);
-                if (is_sky(z)) continue;
+                if (is_sky(z)) { adjacent = false; continue; }
                 float3 delta = view_position(sample_centre * gParams.source.zw, z) - pos;
+                float height = dot(delta, n);
                 float len2 = dot(delta, delta);
-                if (len2 < 1e-10) continue;
-                float inv_len = rsqrt(len2);
-                float c = dot(delta, v) * inv_len;
-                // a texel's centre lies beside the slice: its height over the tangent plane counts, not its angle to the view
-                float up = clamp(dot(delta, n) * inv_len * inv_projected_length, -1.0, 1.0);
-                if (!past || c < cos_n) c = low * sqrt(1.0 - up * up) + low_sin * up;
-                float weight = saturate((radius - len2 * inv_len) * falloff_scale);
-                horizon = max(horizon, lerp(low, c, weight));
+                if (height <= min_height || len2 >= radius * radius || len2 < 1e-10) { adjacent = false; continue; }
+                float up = height / projected_length;
+                float2 offset = float2(dot(delta, o), dot(delta, v));
+                float2 gap = abs(outer.xy - offset);
+                bool supported = adjacent && gap.x >= support_width && gap.y <= thickness;
+                float t = supported ? supported_span : isolated;
+                float along = cos_n * offset.x - sin_n * offset.y;
+                float back_up = up - t * cos_n;
+                float front = sector(up, along);
+                float back = back_up > 0.0 ? sector(back_up, along + t * sin_n) : (side == 0u ? 32.0 : 0.0);
+                float fade = saturate((radius - sqrt(len2)) * falloff_scale);
+                float inset = (back - front) * (0.5 * (1.0 - fade));
+                // Join rising fronts on a continuous slope. A silhouette or a depth jump ends the run.
+                bool rising = adjacent && front != back && toward * (front - outer.z) > 0.0 && gap.y <= 6.0 * gap.x;
+                float start = rising ? lerp(front, outer.z, 0.5 * (fade + outer.w)) : front + inset;
+                blocked |= covered_sectors(start, back - inset);
+                outer = float4(offset, front, fade);
+                adjacent = true;
             }
-            if (side == 0u) horizon0 = horizon;
-            else horizon1 = horizon;
         }
-        float h1 = acos(clamp(horizon0, -1.0, 1.0));
-        float h0 = -acos(clamp(horizon1, -1.0, 1.0));
-        h0 = angle_n + max(h0 - angle_n, -HALF_PI);
-        h1 = angle_n + min(h1 - angle_n, HALF_PI);
-        visibility += projected_length * (visibility_term(h0, angle_n) + visibility_term(h1, angle_n));
-        open += projected_length * (cos(angle_n) + angle_n * sin(angle_n));
-        float gs = bent_sin_term(h1, angle_n) + bent_sin_term(h0, angle_n) - 2.0 * bent_sin_term(0.0, angle_n);
-        float gc = bent_cos_term(h1, angle_n) + bent_cos_term(h0, angle_n) - 2.0 * bent_cos_term(0.0, angle_n);
-        bent += projected_length * (gs * o + gc * v);
+        // Positive and negative angles about the projected normal, from the centre out.
+        float4 sn = float4(0.19509032, 0.55557023, 0.83146961, 0.98078528);
+        float4 cs = sn.wzyx;
+        float4 left = cs * abs(sin_n * cs - cos_n * sn);
+        float4 right = cs * abs(sin_n * cs + cos_n * sn);
+        float4 left_free = left * free_counts(~blocked).wzyx;
+        float4 right_free = right * free_counts((~blocked) >> 16u);
+        float4 sum = right_free + left_free;
+        visibility += projected_length * dot(sum, float4(1.0));
+        open += projected_length * dot(left + right, float4(4.0));
+        bent += projected * dot(sum, cs) + tangent * (projected_length * dot(right_free - left_free, sn));
     }
     // over the slices' unoccluded integrals: exactly 1 on open ground, so a clamp never biases the sum (ratio estimator)
     visibility = open > 1e-6 ? saturate(visibility / open) : 1.0;
     float3 b = dot(bent, bent) > 1e-12 ? normalize(bent) : n;
-    visibility = pow(max(visibility, 1e-6), gParams.shape.x);
-    float fade = saturate((gParams.shape.y - eye) / max(0.1 * gParams.shape.y, 1e-3));
+    visibility = pow(max(visibility, 1e-6), gParams.intensity);
+    float fade = saturate((gParams.max_distance - eye) / max(0.1 * gParams.max_distance, 1e-3));
     visibility = lerp(1.0, visibility, fade);
-    b = normalize(lerp(n, b, fade * min(gParams.shape.x, 1.0)));  // the bend weakens with the intensity below 1 as the visibility does
+    b = lerp(n, b, fade * min(gParams.intensity, 1.0));
+    b = dot(b, b) > 1e-12 ? normalize(b) : n;
     return pack_occlusion(b, visibility, eye);
 #endif
 }
@@ -243,7 +288,7 @@ float4 fsHorizon(FullscreenOut i) : SV_Target {
     int2 p = source_pixel(t);
     float eye = prepass_depth(p);
     if (is_sky(eye)) return pack_occlusion(float3(0.0, 1.0, 0.0), 1.0, eye);
-    return horizon(p, float2(t), gParams.noise.xy, eye, prepass_normal(p));
+    return horizon(p, float2(t), gParams.noise, eye, prepass_normal(p));
 }
 
 // the edge-aware weight of a neighbour: its distance from the centre's tangent plane relative to the depth, and its normal
@@ -328,7 +373,7 @@ float4 fsTemporal(FullscreenOut i) : SV_Target {
     float2 uv = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
     if (any(uv < float2(0.0, 0.0)) || any(uv >= float2(1.0, 1.0))) return c;
     // the held value: the four texels around the place, those of this surface's plane
-    float2 at = (uv * gParams.source.xy - 0.5) / gParams.shape.z, f = frac(at);
+    float2 at = (uv * gParams.source.xy - 0.5) / gParams.divider, f = frac(at);
     float tolerance = gParams.temporal.y, rounding = kDepthStep * gParams.proj.w, facing = dot(n, pos), held = 0.0, old = 0.0;
     float3 before = float3(0.0, 0.0, 0.0), now = unpack_bent(c);
     for (int k = 0; k < 4; ++k) {
@@ -337,7 +382,7 @@ float4 fsTemporal(FullscreenOut i) : SV_Target {
         float3 bent = unpack_bent(h);
         // the first row of a cube's top lies near the plane of its side: once the cube has moved on, it is no history of the side
         if (dot(bent, now) < kSameFace && !stood_still(input, history, place, last)) continue;
-        float3 ray = view_position((float2(p) + 0.5 + (float2(q) - at) * gParams.shape.z) * gParams.source.zw, eye);
+        float3 ray = view_position((float2(p) + 0.5 + (float2(q) - at) * gParams.divider) * gParams.source.zw, eye);
         float expected = there * clamp(facing / min(dot(n, ray), -1e-4), 0.8, 1.25);
         float w = saturate(1.0 - abs(texel_eye(h) - expected) / (tolerance * expected + rounding)) * (o.x == 0 ? 1.0 - f.x : f.x) * (o.y == 0 ? 1.0 - f.y : f.y);
         old += w * h.z;
@@ -389,7 +434,7 @@ float4 fsUpsample(FullscreenOut i) : SV_Target {
     float3 pos = view_position((float2(p) + 0.5) * gParams.source.zw, eye);
     BindlessTexture2D input = bindless_texture_ref(gPush.input);
     int2 size = int2(gParams.target.xy);
-    float2 at = float2(p) / gParams.shape.z;
+    float2 at = float2(p) / gParams.divider;
     int2 base = int2(floor(at));
     float2 f = at - float2(base);
     float total = 0.0, visibility = 0.0;

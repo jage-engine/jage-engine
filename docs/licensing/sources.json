@@ -1466,6 +1466,14 @@
     "url": "https://docs.unity.com/en-us/engine/6000.6/manual/post-processing-and-full-screen-effects/urp/effect-list/shadows-midtones-highlights",
     "read": "2026-12-29"
   },
+  "visibility-mask2023": {
+    "kind": "paper",
+    "title": "Screen Space Indirect Lighting with Visibility Bitmask",
+    "author": "Olivier Therrien, Yannick Levesque, Guillaume Gilet",
+    "year": 2023,
+    "where": "Figure 5, uniform sectors between the front and back angles of a sample",
+    "url": "https://arxiv.org/abs/2301.11376"
+  },
   "vlachos2010": {
     "kind": "paper",
     "title": "Water Flow in Portal 2",

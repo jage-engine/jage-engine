@@ -847,13 +847,17 @@ JAGE_RENDER_FEATURE_KEY(.key = "shaders.profile", .binding = "shaders::default_p
 JAGE_RENDER_FEATURE_KEY(.key = "ao.ssao", .binding = "the AmbientOcclusion renderer feature, which makes GTAO up to ao.form", .states = "absent|inactive|present", .off = "absent",
                         .sw = SwitchKind::FeatureList, .cost = CostClass::PerPixel, .status = OffStatus::Coherent, .off_image = "the materials' own occlusion stays; creases take their indirect light back",
                         .evidence = "renderer.aogpu off_records_no_prepass_no_pyramid_and_draws_the_image_without_the_feature; renderer.quality_calibration test-scene ao.ssao (expected pass)",
-                        .cost_note = "manual 15 \"Ambient occlusion\": 1.14 ms full, 0.86 ms half, 0 off at 1920 x 1080 (Mac mini M5 Pro)", .state = &ssao_state, .feature_type = "AmbientOcclusion");
+                        .cost_note = "manual 15 \"Ambient occlusion\": 1.371 ms full, 1.091 ms half, 0 off at 1920 x 1080 (Metal, M5 Pro, room)", .state = &ssao_state, .feature_type = "AmbientOcclusion");
 JAGE_RENDER_FEATURE_KEY(.key = "ao.form", .setting = "ambient_occlusion", .binding = "RenderSettings::ambient_occlusion, the AmbientOcclusion feature's form at most", .states = "off|half|full",
                         .off = "off", .cost = CostClass::PerPixel, .depends = "ao.ssao", .status = OffStatus::Coherent,
                         .off_image = "material occlusion alone: no depth-normals prepass, no pyramid, no horizon search; creases take their indirect light back",
                         .evidence = "renderer.aogpu zero_intensity_and_the_form_off_pay_nothing_and_still_frames_follow_the_form; renderer.quality_calibration test-scene ao.form off (expected pass)",
-                        .cost_note = "manual 15 \"Ambient occlusion\": 1.14 ms full, 0.86 ms half, 0 off at 1920 x 1080 (Mac mini M5 Pro)",
+                        .cost_note = "manual 15 \"Ambient occlusion\": 1.371 ms full, 1.091 ms half, 0 off at 1920 x 1080 (Metal, M5 Pro, room)",
                         .group = "Light", .label = "Ambient occlusion", .description = "Creases and places where surfaces meet look darker and more grounded.");
+JAGE_RENDER_FEATURE_KEY(.key = "ao.thickness", .setting = "ao_thickness", .binding = "RenderSettings::ao_thickness in metres at 3 m", .states = "positive metres",
+                        .cost = CostClass::PerPixel, .depends = "ao.form", .evidence = "renderer.quality occlusion_thickness_is_positive_on_every_tier",
+                        .cost_note = "manual 15 Ambient occlusion, same samples and attachments for every value",
+                        .group = "Light", .label = "Occluder thickness", .description = "Smaller values let more light reach the ground behind grass and railings. Measured in metres at a distance of 3 m.");
 JAGE_RENDER_FEATURE_KEY(.key = "gi.scene_clipmap", .setting = "scene_clipmap", .binding = "RenderSettings::scene_clipmap: the scene clipmap and the sky light it shadows", .states = "off|low|medium|high",
                         .off = "low", .apply = ApplyClass::Resource, .cost = CostClass::Fixed, .capabilities = "compute,storage_textures,bindless_tables", .status = OffStatus::Coherent,
                         .off_image = "the tier floor low: 64 voxels a level side, 32 rays a cell, a refresh every 2048 frames, the same 12.5 cm voxel of level 0, so the thinnest wall that holds is the same and closed rooms stay dark",

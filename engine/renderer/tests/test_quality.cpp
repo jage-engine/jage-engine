@@ -208,6 +208,44 @@ JAGE_TEST(quality, invalid_sun_level_ends_leave_the_previous_setting_whole) {
     JAGE_CHECK(rn::quality_issues(bad, nullptr).size() == 2);
 }
 
+JAGE_TEST(quality, occlusion_thickness_is_positive_on_every_tier) {
+    const auto command = parsed(R"({"ao.thickness":0.125})");
+    const auto project_keys = parsed(R"({"quality":{"tiers":{"high":{"ao.thickness":0}}},"renderer":{"ao_thickness":0.25}})");
+    rn::QualityRequest high;
+    high.tier = "high";
+    high.project_settings = &project_keys;
+    const auto invalid = rn::resolve_quality(high);
+    JAGE_CHECK(invalid.settings.ao_thickness == rn::kAoThickness && invalid.issues.size() == 1);
+    for (const auto tier : rn::kQualityTiers) {
+        rn::QualityRequest q;
+        q.tier = tier;
+        const auto base = rn::resolve_quality(q);
+        JAGE_CHECK(base.settings.ao_thickness == 0.15f);
+        q.command_keys = &command;
+        const auto own = rn::resolve_quality(q);
+        JAGE_CHECK(own.issues.empty() && own.settings.ao_thickness == 0.125f && own.settings.ambient_occlusion == base.settings.ambient_occlusion);
+        rn::RenderSettings again;
+        std::vector<std::string> issues;
+        rn::render_settings_from_json(rn::render_settings_to_json(own.settings), again, issues);
+        JAGE_CHECK(issues.empty() && again.ao_thickness == 0.125f);
+    }
+    for (const double bad : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), 1e300}) {
+        rn::RenderSettings settings;
+        settings.ao_thickness = 0.5f;
+        const json::Value value(bad);
+        std::vector<std::string> issues;
+        rn::render_settings_from_json(json::Value(json::Object{{"ao_thickness", value}}), settings, issues);
+        JAGE_CHECK(settings.ao_thickness == rn::kAoThickness && issues.size() == 1 && issues.front().contains("ao_thickness"));
+        std::string why;
+        const json::Value project(json::Object{{"renderer", json::Value(json::Object{{"ao_thickness", value}})}});
+        rn::QualityRequest q;
+        q.project_settings = &project;
+        const auto result = rn::resolve_quality(q);
+        JAGE_CHECK(result.issues.size() == 1 && result.issues.front().contains("ao_thickness") && result.settings.ao_thickness == rn::kAoThickness);
+        JAGE_CHECK(!rn::validate_quality_value("ao.thickness", value, why));
+    }
+}
+
 JAGE_TEST(quality, a_shadow_views_mesh_level_may_err_by_one_texel_on_every_tier) {
     const auto command = parsed(R"({"shadows.lod_threshold":0.5,"shadows.lod_groups":true})");
     for (const auto tier : rn::kQualityTiers) {

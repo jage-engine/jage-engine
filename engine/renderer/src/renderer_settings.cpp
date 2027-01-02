@@ -521,6 +521,14 @@ void render_settings_from_json(const Value& renderer, RenderSettings& s, std::ve
         else if (key == "cloud_far_deck") flag(s.cloud_far_deck);
         else if (key == "cloud_shadows") flag(s.cloud_shadows);
         else if (key == "water_weather_tier") { if (v.type() != core::json::Type::String || !parse_water_weather_tier(v.as_string(), s.water_weather_tier)) refuse("auto, low, medium or high"); }
+        else if (key == "ao_thickness") {
+            const double metres = number(v) ? v.as_double() : 0.0;
+            if (metres >= static_cast<double>(std::numeric_limits<float>::denorm_min()) && metres <= kFloatMax) s.ao_thickness = static_cast<float>(metres);
+            else {
+                s.ao_thickness = kAoThickness;
+                refuse("a finite positive thickness in metres, using the default");
+            }
+        }
         else if (key == "ambient_occlusion") { if (v.type() != core::json::Type::String || !parse_ambient_occlusion_form(v.as_string(), s.ambient_occlusion)) refuse("off, half or full"); }
         else if (key == "scene_clipmap") { if (v.type() != core::json::Type::String || !parse_scene_clipmap_tier(v.as_string(), s.scene_clipmap)) refuse("off, low, medium or high"); }
         else if (key == "final_gather") {
@@ -681,6 +689,7 @@ Value render_settings_to_json(const RenderSettings& s) {
     o.emplace_back("impostor_frames", Value(static_cast<std::int64_t>(s.impostor_frames)));
     o.emplace_back("impostor_frame_size", Value(static_cast<std::int64_t>(s.impostor_frame_size)));
     o.emplace_back("water_weather_tier", Value(std::string(water_weather_tier_name(s.water_weather_tier))));
+    o.emplace_back("ao_thickness", Value(static_cast<double>(s.ao_thickness)));
     o.emplace_back("ambient_occlusion", Value(std::string(ambient_occlusion_form_name(s.ambient_occlusion))));
     o.emplace_back("scene_clipmap", Value(std::string(scene_clipmap_tier_name(s.scene_clipmap))));
     o.emplace_back("final_gather", Value(std::string(final_gather_name(s.final_gather))));

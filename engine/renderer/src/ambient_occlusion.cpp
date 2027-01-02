@@ -108,6 +108,11 @@ Value ambient_occlusion_settings_to_json(const AmbientOcclusionSettings& s) {
     return Value(std::move(o));
 }
 
+static float thickness_at_three_metres(const RenderSettings& settings) noexcept {
+    const float t = settings.ao_thickness;
+    return t > 0 && std::isfinite(t) ? t : kAoThickness;
+}
+
 AmbientOcclusionParameters ambient_occlusion_parameters(const AmbientOcclusionSettings& s, AmbientOcclusionForm form, const FeatureFrame& frame, const DepthPyramidLayout& pyramid, bool history, std::uint32_t phase) noexcept {
     AmbientOcclusionParameters b{};
     const AmbientOcclusionBudget budget = ambient_occlusion_budget(form);
@@ -144,11 +149,15 @@ AmbientOcclusionParameters ambient_occlusion_parameters(const AmbientOcclusionSe
     put(b.source, static_cast<float>(w), static_cast<float>(h), 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h));
     const float pixels_per_metre = 0.5f * static_cast<float>(h) * p.at(1, 1);
     put(b.ao, s.radius, s.falloff, pixels_per_metre, kMaxRadiusShare * static_cast<float>(h));
-    put(b.shape, s.intensity, s.max_distance, static_cast<float>(budget.divider), static_cast<float>(budget.steps));
+    b.shape[0] = s.intensity; b.shape[1] = s.max_distance; b.shape[2] = static_cast<float>(budget.divider);
+    b.steps = budget.steps;
     // the rotation and step offsets walk the golden ratio and the plastic number per frame while the history accumulates them
     const bool moving_noise = s.temporal && (history || frame.temporal);
     const double i = moving_noise ? static_cast<double>(phase % 4096u) : 0.0;
-    put(b.noise, static_cast<float>(std::fmod(i * 0.6180339887498949, 1.0)), static_cast<float>(std::fmod(i * 0.7548776662466927, 1.0)), static_cast<float>(budget.slices), 0);
+    b.noise[0] = static_cast<float>(std::fmod(i * 0.6180339887498949, 1.0));
+    b.noise[1] = static_cast<float>(std::fmod(i * 0.7548776662466927, 1.0));
+    b.slices = budget.slices;
+    b.thickness = thickness_at_three_metres(frame.settings);
     if (history && !cam.orthographic) {
         const Mat4 inv = frame.view.inverse_rigid();
         const Mat4 to_prev = frame.prev_raster_view_projection * Mat4::translation(inv.at(0, 3), inv.at(1, 3), inv.at(2, 3));
@@ -235,7 +244,9 @@ void AmbientOcclusionFeature::record(FeatureFrame& frame) {
         history_width_ = aw; history_height_ = ah;
     }
     const std::uint64_t world = frame.world.id();
-    const bool use_history = reference ? temporal && history_used_ && history_valid_ && history_frame_ == frame.frame_index && history_world_ == world && history_camera_ == frame.camera.entity
+    const float thickness = thickness_at_three_metres(frame.settings);
+    if (temporal && !reference && thickness != history_thickness_) reset_history();
+    const bool use_history = reference ? temporal && thickness == history_thickness_ && history_used_ && history_valid_ && history_frame_ == frame.frame_index && history_world_ == world && history_camera_ == frame.camera.entity
                                        : temporal && history_valid_ && history_frame_ + 1 == frame.frame_index && history_world_ == world && history_camera_ == frame.camera.entity;
     if (temporal && !reference && !use_history) history_phase_ = 0;
     if (frame.history && !reference) history_used_ = use_history;
@@ -293,6 +304,7 @@ void AmbientOcclusionFeature::record(FeatureFrame& frame) {
         if (use_history) { frame.graph.export_resource(old, r::ResourceState::ShaderRead); history_state_[read] = r::ResourceState::ShaderRead; }
         history_write_ = read;
         history_valid_ = true;
+        history_thickness_ = thickness;
         history_frame_ = frame.frame_index;
         history_world_ = world;
         history_camera_ = frame.camera.entity;

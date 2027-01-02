@@ -457,6 +457,12 @@ std::string state_text(double value) {
     return text;
 }
 
+void add_thickness(SettingDesc& d, float metres) {
+    const auto value = state_text(static_cast<double>(metres));
+    if (std::ranges::find(d.choices, value, &SettingChoice::value) == d.choices.end())
+        d.choices.push_back({value, shortest_number(metres) + " m"});
+}
+
 void add_level_ends(SettingDesc& d, const r::QualityResolution& resolution) {
     const auto value = state_of(resolution, d.quality_key);
     if (value.empty() || std::ranges::find(d.choices, value, &SettingChoice::value) != d.choices.end()) return;
@@ -556,7 +562,15 @@ bool StandardSettings::add_quality(Settings& registry, const Value& config, std:
     for (const auto& name : keys) {
         const auto* key = r::find_render_feature_key(name);
         SettingDesc d;
-        if (name == "shadows.level_ends" && key) {
+        if (name == "ao.thickness" && key) {
+            d = choice("graphics." + name, order++, {}, {});
+            d.quality_key = name;
+            for (float metres : {0.08f, r::kAoThickness, 0.24f}) add_thickness(d, metres);
+            for (const auto& t : tiers) add_thickness(d, quality.player_defaults(t).settings.ao_thickness);
+            add_thickness(d, baseline.settings.ao_thickness);
+            add_thickness(d, quality.requested().settings.ao_thickness);
+            if (!settings_detail::parse(d, state_of(baseline, name), d.initial, error)) return false;
+        } else if (name == "shadows.level_ends" && key) {
             d = choice("graphics." + name, order++, {"auto"}, "auto");
             d.quality_key = name;
             for (const auto& t : tiers) add_level_ends(d, quality.player_defaults(t));
@@ -593,6 +607,10 @@ void StandardSettings::sync_quality(Settings& registry) {
     for (auto& [key, item] : registry.entries_) {
         auto& d = item.desc;
         if (d.quality_key.empty() || !item.visible) continue;
+        if (d.quality_key == "ao.thickness") {
+            add_thickness(d, baseline.settings.ao_thickness);
+            add_thickness(d, resolution.settings.ao_thickness);
+        }
         if (d.quality_key == "shadows.level_ends") {
             add_level_ends(d, baseline);
             add_level_ends(d, resolution);
