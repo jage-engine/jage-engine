@@ -377,13 +377,7 @@ if(_drawn)
         jage_test_fail("a change of player.android_graphics_classes alone played the census again")
     endif()
     if(NOT DEBUG_ENGINE)
-        # a build whose check fails names every stage the pack lacks (the variant and its cross-fading form, each also with its emission switched: four more fragments) and leaves no signed folder: the hook's variant exists in a shipping
-        # player only, so the census does not ask it and the check does (the script's other bytes make the build play its census); the census plays every tier
-        # the profile ships, so the fourteen stages miss in the low tier's reduced forms (Lit variant 36704416) and in medium's and high's (4256),
-        # each vertex stage in two forms (the prepass's, and that of a forward pass of several samples, which writes the position at the pixel's centre too),
-        # and the eight forward fragments of each miss in their shore forms too (305139872 and 268439712); the four others are the
-        # coverage pass's: medium's and high's opaque fragments; its every-path form is in every pack.
-        # No tier resolves the sun's shadow once per pixel, so no stage that reads it and no prepass stage with the plane is asked
+        # Only the shipping player clips the floor, so the check must name every missing form and leave no signed game.
         file(WRITE "${_project}/scripts/census.json" "[ ]\n")
         # A scene without a solo run still ships. The signed player must name every missing request.
         string(JSON _skip SET "${_project_json}" settings build shader_census skip_scenes "[\"Arena\"]")
@@ -405,7 +399,10 @@ if(_drawn)
         file(REMOVE_RECURSE "${OUT}-unchecked")
         string(REGEX MATCH "asks for [0-9]+ shaders its shader pack does not hold" _missing "${_build_out}")
         message(STATUS "Signed player check with an incomplete pack: ${_missing}")
-        if(_signed OR NOT _build_out MATCHES "asks for 60 shaders its shader pack does not hold" OR NOT _build_out MATCHES "fsLitDepthNormals<4256>" OR NOT _build_out MATCHES "fsLitDepthNormals<36704416>"
+        # The two light forms add a plain fragment with and without emission in both tier groups.
+        string(REGEX MATCHALL "JAGE_PLAIN_LIGHTS=1" _plain_lights "${_build_out}")
+        list(LENGTH _plain_lights _plain_count)
+        if(_signed OR NOT _plain_count EQUAL 4 OR NOT _build_out MATCHES "asks for 64 shaders its shader pack does not hold" OR NOT _build_out MATCHES "fsLitDepthNormals<4256>" OR NOT _build_out MATCHES "fsLitDepthNormals<36704416>"
            OR NOT _build_out MATCHES "JAGE_FORWARD_MOTION=1" OR NOT _build_out MATCHES "JAGE_FORWARD_COVERAGE=1" OR _build_out MATCHES "JAGE_SUN_READ=1" OR _build_out MATCHES "JAGE_PREPASS_PLANE=1" OR _build_out MATCHES "JAGE_SNOW=1" OR NOT _build_out MATCHES "fsLit<268439712>" OR NOT _build_out MATCHES "fsLit<305139872>")
             jage_test_fail("a failed shader check did not name the stages of the variant and of its cross-fading form in each tier's forms, or left a signed folder")
         endif()
@@ -1402,6 +1399,20 @@ if(_drawn)
     if(NOT _filled EQUAL 0 OR NOT _play_rc EQUAL 0 OR NOT _named_count EQUAL 4 OR NOT _line_count EQUAL 4 OR NOT _play_out MATCHES "every-path stages" OR _play_out MATCHES "handle is not alive" OR NOT _differs EQUAL 0)
         file(REMOVE_RECURSE "${OUT}-development")
         jage_test_fail("the shipping player did not name the four stages its pack lacks once each, or did not draw them through the every-path stages: exit ${_play_rc}, ${_named_count} named, ${_line_count} lines in missing.txt, cache filled ${_filled}, ${_compare}")
+    endif()
+    # Only the floor colour changes. The two pictures can differ only if the missing blended variant draws.
+    foreach(_colour red blue)
+        jage_play_built("${OUT}" blend-${_colour})
+        if(NOT _play_rc EQUAL 0 OR NOT _play_missing MATCHES "renderer/lit.slang\tfsLit<[^\n]*JAGE_BLENDED=1"
+           OR _play_missing MATCHES "renderer/lit.slang\tfsMain\t" OR NOT _play_out MATCHES "go through the every-path stages" OR _play_out MATCHES "draws are left out")
+            jage_test_fail("the blended floor did not fall back to the packed every-path fragment: exit ${_play_rc}, missing shaders: ${_play_missing}")
+        endif()
+        file(RENAME "${_run}-shot.png" "${_run}-${_colour}.png")
+    endforeach()
+    execute_process(COMMAND "${JAGE}" image compare "${_run}-red.png" "${_run}-blue.png" --rule 0.99,1.0,0.01 OUTPUT_VARIABLE _compare ERROR_VARIABLE _err RESULT_VARIABLE _differs)
+    file(REMOVE "${_run}-red.png" "${_run}-blue.png")
+    if(NOT _differs EQUAL 3)
+        jage_test_fail("changing the blended floor colour did not change the shipping picture: ${_compare}${_err}")
     endif()
 endif()
 set(_play_out "${_development_out}")

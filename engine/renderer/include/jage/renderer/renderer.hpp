@@ -2966,7 +2966,7 @@ private:
         std::vector<DepthNormalsKey> depth_normals;
         std::vector<OcclusionKey> occlusion;
     };
-    [[nodiscard]] static bool material_has_outline(const GpuMaterial& rec) noexcept;
+    [[nodiscard]] static bool material_has_outline(const GpuMaterial& rec, std::string_view shader) noexcept;
     // a transparent material the traced reflections draw into their own prepass: a glossy lit surface with a DepthNormals pass
     [[nodiscard]] bool material_reflects_through(std::uint32_t program, const GpuMaterial& rec, bool transparent, bool depth_normals_flag) const noexcept;
     [[nodiscard]] static bool material_takes_depth_normals(std::uint32_t program, bool transparent, std::uint32_t queue, bool depth_normals_flag) noexcept;

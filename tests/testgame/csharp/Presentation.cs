@@ -227,6 +227,12 @@ namespace TestGame
             // leaf cards clip with them), so a built player asks for a shader its pack lacks; "alpha-test-shipping" switches it on in a shipping
             // player only, which the build's own check plays and its census does not
             if (hook == "alpha-test" || (hook == "alpha-test-shipping" && !Application.IsDebugBuild)) ClipWithoutReflections(floor);
+            if (hook == "blend-red" || hook == "blend-blue")
+            {
+                ClipWithoutReflections(floor);
+                floor.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                floor.SetColor("_BaseColor", hook == "blend-red" ? new Color(1f, 0f, 0f, 0.8f) : new Color(0f, 0f, 1f, 0.8f));
+            }
             if (hook == "graph-late") MakeLateObjects();
             bool bootImage = hook == "upload-in-play";  // Game.Setup sets SwitchUploads after this runs
             Renderers.SetMaterial(world, ground, floor);

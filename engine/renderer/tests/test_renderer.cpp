@@ -11,7 +11,9 @@
 #include <cstdio>
 #include <chrono>
 #include <limits>
+#include <initializer_list>
 #include <map>
+#include <string_view>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +23,7 @@
 #include <thread>
 #include <tuple>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cache_frame.hpp"
@@ -11648,22 +11651,57 @@ JAGE_TEST(shaderentries, a_census_batch_asks_every_material_stage_its_pipelines_
     for (const std::string_view shader : {"Lit", "SimpleLit", "Unlit", "ParticlesLit", "ParticlesUnlit"}) {
         rn::RuntimeMaterial opaque(shader), blended(shader);
         (void)blended.set_keyword("_SURFACE_TYPE_TRANSPARENT", true);
+        if (shader == "Lit") JAGE_CHECK(blended.set_keyword("_RECEIVE_SHADOWS_OFF", true));  // a glass prepass with no opaque twin
         (void)renderer.create_material("batch-opaque-" + std::string(shader), opaque);
         (void)renderer.create_material("batch-blended-" + std::string(shader), blended);
     }
+    // Only blended surfaces clip. Both Toon widths need the opaque hull.
+    rn::RuntimeMaterial clip("Lit"), toon("Toon");
+    JAGE_CHECK(clip.set_keyword("_SURFACE_TYPE_TRANSPARENT", true) && clip.set_keyword("_ALPHATEST_ON", true));
+    JAGE_CHECK(clip.set_keyword("_ENVIRONMENTREFLECTIONS_OFF", true));
+    JAGE_CHECK(toon.set_keyword("_SURFACE_TYPE_TRANSPARENT", true) && toon.set_float("_OutlineWidth", 0.04f));
+    (void)renderer.create_material("batch-blended-clip", clip);
+    (void)renderer.create_material("batch-blended-hull", toon);
+    JAGE_CHECK(toon.set_float("_OutlineWidth", 0.0f) && toon.set_keyword("_ALPHATEST_ON", true));
+    (void)renderer.create_material("batch-blended-late-hull", toon);
     const jage::test::TempDir tmp("census-batch");
     const std::string log = p::join(tmp.path(), "requests.txt");
     std::set<std::string> batch;
-    const rn::CensusReport report{.stage = [&](const jage::shaders::CompileRequest&, const jage::shaders::CompileResult& r) { batch.insert(jage::shaders::key_hex(r.key)); }, .next = [](std::size_t) { return true; }};
+    bool clipped = false, plain_clip = false;
+    bool glass_base = false, glass_depth = false, glass_motion = false;
+    std::set<std::uint32_t> hulls, surfaces;
+    const rn::CensusReport report{.stage = [&](const jage::shaders::CompileRequest& q, const jage::shaders::CompileResult& r) {
+        batch.insert(jage::shaders::key_hex(r.key));
+        if (!q.entry.starts_with("fsLit<")) return;
+        const auto v = static_cast<std::uint32_t>(std::strtoul(q.entry.c_str() + 6, nullptr, 10));
+        const bool blend = std::find(q.defines.begin(), q.defines.end(), "JAGE_BLENDED=1") != q.defines.end();
+        if ((v & rn::kLitStylised) != 0) (blend ? surfaces : hulls).insert(v & rn::kLitAlphaClip);
+        else if ((v & rn::kLitAlphaClip) != 0) (blend ? clipped : plain_clip) = true;
+        else if (!blend && (v & (rn::kLitPbr | rn::kLitReflections | rn::kLitShadows)) == (rn::kLitPbr | rn::kLitReflections)) {
+            const auto has = [&](const char* def) { return std::find(q.defines.begin(), q.defines.end(), def) != q.defines.end(); };
+            if (has("JAGE_FORWARD_DEPTH=1")) glass_depth = true;
+            else if (has("JAGE_FORWARD_MOTION=1")) glass_motion = true;
+            else glass_base = true;
+        }
+    }, .next = [](std::size_t) { return true; }};
     rn::ShaderCensus asked = mesh_census();
     asked.report = &report;
     rn::RenderSettings small;
     small.width = 64; small.height = 36; small.scene_clipmap = rn::SceneClipmapTier::Off;
+    small.reflections = rn::ReflectionsTier::Half;
+    small.forward_targets = rn::ForwardTargets::Motion;
     jage::shaders::set_request_log(log);
+    jage::rhi::record_pipelines(true);
     (void)renderer.census(small, asked);
+    jage::rhi::record_pipelines(false);
     jage::shaders::set_request_log("");
     std::string text;
     JAGE_CHECK(p::read_text(log, text));
+    std::string capture;
+    if (p::get_env("JAGE_CENSUS_CAPTURE", capture) && !capture.empty()) {
+        JAGE_CHECK(p::write_file(capture + ".pipelines", jage::rhi::recorded_pipelines()));
+        JAGE_CHECK(p::write_text(capture + ".requests", text));
+    }
     std::size_t stages = 0, blended = 0, alone = 0;
     for (std::size_t at = 0; at < text.size();) {
         const std::size_t end = std::min(text.find('\n', at), text.size());
@@ -11678,6 +11716,9 @@ JAGE_TEST(shaderentries, a_census_batch_asks_every_material_stage_its_pipelines_
     }
     std::printf("    %zu stages of the materials, %zu of them blended, %zu outside the batch\n", stages, blended, alone);
     JAGE_CHECK(stages > 0 && blended > 0 && alone == 0);
+    JAGE_CHECK(clipped && !plain_clip);
+    JAGE_CHECK(!glass_base || (glass_depth && glass_motion));
+    JAGE_CHECK(hulls.contains(0u) && hulls.contains(rn::kLitAlphaClip) && surfaces == hulls);
 }
 
 // Bug: a pack without a blended surface held no blended every-path stages, so a surface a script made transparent was left out.
@@ -11995,6 +12036,101 @@ JAGE_TEST(shaderentries, a_list_only_census_gives_the_same_requests_and_the_same
     std::printf("    material pipelines the driver made: %zu, list only %zu; %zu pipelines listed\n", materials[0], materials[1], jage::rhi::pipeline_list_size(lists[0]));
     JAGE_CHECK(materials[0] > 0 && materials[1] == 0 && made[1] < made[0]);
     JAGE_CHECK(!requests[0].empty() && requests[0] == requests[1] && !lists[0].empty() && lists[0] == lists[1]);
+}
+
+// Compare actual fragment keys from an opaque control with the pack requests made before the switch.
+static void check_surface_switch(rn::Renderer& renderer, std::initializer_list<std::uint64_t> ids, std::initializer_list<std::string_view> files) {
+    namespace sh = jage::shaders;
+    std::map<std::string, std::set<std::string>> packed, control;
+    std::set<std::string> blended;
+    bool switched = false, set_only = false;
+    const rn::CensusReport report{.stage = [&](const sh::CompileRequest& q, const sh::CompileResult& result) {
+        const std::string file(p::file_name(q.source_path));
+        if (std::find(files.begin(), files.end(), file) == files.end()) return;
+        const bool blend = std::find(q.defines.begin(), q.defines.end(), "JAGE_BLENDED=1") != q.defines.end();
+        if (file == "water.slang" && q.entry == "fsMain4" && !switched) {
+            JAGE_CHECK(blend);
+            set_only = true;
+        }
+        if (q.entry.starts_with("fsLit<") || q.entry.starts_with("fsGroundSplatLit<")) {
+            const auto v = std::strtoul(q.entry.c_str() + q.entry.find('<') + 1, nullptr, 10);
+            if ((v & rn::kLitStochastic) == 0) return;
+        } else if (!(file == "water.slang" && q.entry == "fsMain0") && !(file == "particles.slang" && q.entry == "fsMain")) return;
+        JAGE_CHECK(result.ok);
+        if (!blend) (switched ? control : packed)[file].insert(sh::key_hex(result.key));
+        else if (!switched) blended.insert(file);
+    }, .next = [](std::size_t) { return true; }};
+    rn::ShaderCensus asked = mesh_census();
+    asked.report = &report;
+    rn::RenderSettings settings;
+    settings.width = 64; settings.height = 36; settings.forward_targets = rn::ForwardTargets::Motion;
+    settings.scene_clipmap = rn::SceneClipmapTier::Off;
+    settings.lod_cross_fade = false;
+    JAGE_CHECK(renderer.census(settings, asked) > 0);
+    for (const auto id : ids) JAGE_CHECK(renderer.materials().transparent(renderer.bound_material(id)));
+    switched = true;
+    for (const bool transparent : {false, true}) {
+        for (const auto id : ids) {
+            auto* mat = renderer.runtime_material(id);
+            if (mat->asset().shader == rn::kJageWater) mat->set_render_queue(transparent ? 2990 : 2500);
+            else JAGE_CHECK(mat->set_float("_Surface", transparent ? 1.0f : 0.0f));
+        }
+        renderer.sync_runtime_assets();
+        for (const auto id : ids) JAGE_CHECK(renderer.materials().transparent(renderer.bound_material(id)) == transparent);
+        if (!transparent) JAGE_CHECK(renderer.census(settings, asked) > 0);
+    }
+    for (const std::string_view name : files) {
+        const std::string file(name);
+        JAGE_CHECK(blended.contains(file) && !control[file].empty());
+        for (const auto& key : control[file]) JAGE_CHECK(packed[file].contains(key));
+        if (file == "water.slang") JAGE_CHECK(set_only);
+    }
+}
+
+JAGE_TEST(shaderentries, a_transparent_particle_keeps_its_opaque_fragment_before_the_first_draw) {
+    Shared scene;
+    if (!jage::test::require_graphics_device(scene.device, "renderer") || !scene.renderer) return;
+    rn::Renderer& renderer = *scene.renderer;
+    rn::RuntimeMaterial particle("ParticlesUnlit");
+    JAGE_CHECK(particle.set_float("_Surface", 1));
+    const auto particles = renderer.create_material("particles", particle);
+    check_surface_switch(renderer, {particles}, {"particles.slang"});
+}
+
+JAGE_TEST(shaderentries, a_water_mesh_can_cross_the_opaque_queue_but_a_census_set_stays_blended) {
+    Shared scene;
+    if (!jage::test::require_graphics_device(scene.device, "renderer") || !scene.renderer) return;
+    rn::Renderer& renderer = *scene.renderer;
+    struct WaterSet final : rn::RendererFeature {
+        std::string_view name() const noexcept override { return "water set"; }
+        rn::RenderPassEvent event() const noexcept override { return rn::RenderPassEvent::AfterRenderingOpaques; }
+        void record(rn::FeatureFrame&) override {}
+        void census(rn::Renderer& r, const rn::RenderSettings&, rn::FeatureCensus&) override {
+            rn::MaterialAsset low;
+            low.shader = rn::kJageWater;
+            low.water.surface_detail = 1;
+            r.census_material(rn::RuntimeMaterial(low));
+        }
+    };
+    renderer.add_feature(std::make_unique<WaterSet>());
+    const auto water = renderer.create_material("mesh-water", rn::RuntimeMaterial(rn::kJageWater));
+    check_surface_switch(renderer, {water}, {"water.slang"});
+}
+
+JAGE_TEST(shaderentries, lit_and_ground_splat_keep_stochastic_sampling_after_a_surface_switch) {
+    Shared scene;
+    if (!jage::test::require_graphics_device(scene.device, "renderer") || !scene.renderer) return;
+    rn::Renderer& renderer = *scene.renderer;
+    const std::uint8_t pixels[] = {40, 40, 40, 255, 200, 200, 200, 255};
+    JAGE_CHECK(renderer.textures().add_rgba8("test/stripes", 2, 1, pixels, true) != 0);
+    rn::MaterialAsset tile;
+    tile.surface.surface = rn::SurfaceType::Transparent;
+    tile.surface.stochastic.enabled = true;
+    tile.textures["_BaseMap"] = "test/stripes";
+    const auto lit = renderer.create_material("tile", rn::RuntimeMaterial(tile));
+    tile.surface.ground_splat = true;
+    const auto ground = renderer.create_material("ground", rn::RuntimeMaterial(tile));
+    check_surface_switch(renderer, {lit, ground}, {"lit.slang", "ground_splat.slang"});
 }
 
 JAGE_TEST(shaderentries, the_renderer_requests_only_entries_its_shader_files_declare) {

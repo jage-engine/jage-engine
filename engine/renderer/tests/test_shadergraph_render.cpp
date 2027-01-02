@@ -2107,6 +2107,17 @@ JAGE_TEST(shadergraphrender, half_covered_cutouts_in_a_row_hide_what_lies_behind
     JAGE_CHECK(full > 0 && std::fabs(one - 0.5) < 0.03 && two > 0.68 && two < 0.85 && four > 0.85);
 }
 
+static G census_keyword_graph(std::string_view reference = "_SG_ALERT") {
+    G g;
+    std::string kw, error;
+    JAGE_CHECK(sg::add_keyword(g.g, "boolean", "Alert", reference, kw, error));
+    g.g.keywords.back().scope = sg::KeywordScope::Global;
+    const std::string k = g.node("Keyword", setting("keyword", json::Value(kw))), on = g.node("Vector3"), off = g.node("Vector3");
+    g.set(on, 1, arr({1})); g.set(off, 2, arr({1}));
+    g.link(on, 0, k, 1); g.link(off, 0, k, 2); g.out(k, 0);
+    return g;
+}
+
 // jage build's shader census (manual 28): what no frame drew is asked all the same, each material in every form it can draw in.
 JAGE_TEST(shadergraphrender, the_shader_census_asks_every_form_of_every_material_without_a_frame) {
     Harness h;
@@ -2123,13 +2134,7 @@ JAGE_TEST(shadergraphrender, the_shader_census_asks_every_form_of_every_material
     const rn::MaterialTextureLoader none;
     (void)rn::add_material_asset(h.renderer->materials(), h.renderer->textures(), "sgr/census-lit", lit, none, issues);
     (void)h.renderer->create_material("census-source", rn::RuntimeMaterial("Lit"));
-    G g;
-    std::string kw, error;
-    JAGE_CHECK(sg::add_keyword(g.g, "boolean", "Alert", "_SG_ALERT", kw, error));
-    g.g.keywords.back().scope = sg::KeywordScope::Global;
-    const std::string k = g.node("Keyword", setting("keyword", json::Value(kw))), on = g.node("Vector3"), off = g.node("Vector3");
-    g.set(on, 1, arr({1})); g.set(off, 2, arr({1}));
-    g.link(on, 0, k, 1); g.link(off, 0, k, 2); g.out(k, 0);
+    G g = census_keyword_graph();
     (void)h.material(g.g);
     rn::DecalSettings decals;
     decals.technique = rn::DecalSettings::Technique::DBuffer;
@@ -2194,6 +2199,81 @@ JAGE_TEST(shadergraphrender, the_shader_census_asks_every_form_of_every_material
     }
     // the drawn selection of the graph is as before: its keyword is still unset
     JAGE_CHECK(h.renderer->materials().global_keyword("_SG_ALERT", 7) == 7);
+}
+
+JAGE_TEST(shadergraphrender, a_blended_graph_keeps_only_its_registration_base_plain_for_each_global_selection) {
+    Harness h;
+    if (!h.ok) return;
+    namespace sh = jage::shaders;
+    G g = census_keyword_graph();
+    g.g.target.surface = sg::SurfaceType::Transparent;
+    (void)h.material(g.g);
+    std::set<std::string> registered, drawn;
+    bool extra_plain = false;
+    const rn::CensusReport report{.stage = [&](const sh::CompileRequest& q, const sh::CompileResult&) {
+        if (q.entry != "fsMain" || !jage::platform::file_name(q.source_path).starts_with("sg_")) return;
+        const auto has = [&](const char* def) { return std::find(q.defines.begin(), q.defines.end(), def) != q.defines.end(); };
+        if (has("JAGE_BLENDED=1")) {
+            if (has("JAGE_GRAPH_OPAQUE=1")) drawn.insert(q.source_path);
+        } else {
+            registered.insert(q.source_path);
+            extra_plain = extra_plain || has("JAGE_GRAPH_OPAQUE=1") || has("JAGE_FORWARD_DEPTH=1") || has("JAGE_FORWARD_MOTION=1") || has("JAGE_SCENE_LDR=1");
+        }
+    }, .next = [](std::size_t) { return true; }};
+    rn::ShaderCensus census = mesh_census();
+    census.report = &report;
+    rn::RenderSettings settings;
+    settings.width = settings.height = 32;
+    JAGE_CHECK(h.renderer->census(settings, census) > 0);
+    JAGE_CHECK(registered.size() == 2 && drawn == registered && !extra_plain);
+}
+
+JAGE_TEST(shadergraphrender, a_local_surface_override_keeps_motion_and_depth_for_both_global_selections) {
+    Harness h;
+    if (!h.ok) return;
+    namespace sh = jage::shaders;
+    const jage::test::TempDir tmp("surface-override");
+    const std::string file = "switch.shadergraph.json";
+    auto source = std::make_shared<rn::GraphMaterialSource>();
+    source->assets_dir = tmp.path();
+    source->graph = census_keyword_graph("_Surface").g;
+    source->graph.target.allow_material_override = true;
+    source->graph.target.alpha_clip = true;
+    std::string error;
+    JAGE_CHECK(sg::save_graph(tmp.child(file), source->graph, error));
+    json::Value material = sg::default_material(source->graph, file, "switch");
+    material.find("properties")->set("_Surface", json::Value(1));
+    const auto id = h.renderer->create_material("switch", rn::RuntimeMaterial(source, material));
+    std::set<std::string> plain_depth, plain_motion, blended_depth, blended_motion;
+    const rn::CensusReport report{.stage = [&](const sh::CompileRequest& q, const sh::CompileResult&) {
+        if (q.entry != "fsMain" || !jage::platform::file_name(q.source_path).starts_with("sg_")) return;
+        const auto has = [&](const char* def) { return std::find(q.defines.begin(), q.defines.end(), def) != q.defines.end(); };
+        if (has("JAGE_GRAPH_OPAQUE=1")) return;
+        const bool blend = has("JAGE_BLENDED=1");
+        if (has("JAGE_FORWARD_DEPTH=1")) (blend ? blended_depth : plain_depth).insert(q.source_path);
+        if (has("JAGE_FORWARD_MOTION=1")) (blend ? blended_motion : plain_motion).insert(q.source_path);
+    }, .next = [](std::size_t) { return true; }};
+    rn::ShaderCensus census = mesh_census();
+    census.report = &report;
+    rn::RenderSettings settings;
+    settings.width = settings.height = 32;
+    settings.forward_targets = rn::ForwardTargets::Motion;
+    JAGE_CHECK(h.renderer->census(settings, census) > 0);
+    JAGE_CHECK(blended_motion.size() == 2 && blended_depth == blended_motion);
+    JAGE_CHECK(plain_depth == blended_depth && plain_motion == blended_motion);
+    auto& store = h.renderer->materials();
+    JAGE_CHECK(store.transparent(h.renderer->bound_material(id)));
+    JAGE_CHECK(h.renderer->runtime_material(id)->set_float("_Surface", 0));
+    h.renderer->sync_runtime_assets();
+    const auto handle = h.renderer->bound_material(id);
+    std::set<std::string> selected;
+    for (const int value : {0, 1}) {
+        store.set_global_keyword("_Surface", value);
+        (void)store.refresh_graph_variants();
+        JAGE_CHECK(!store.transparent(handle));
+        selected.emplace(store.shader_of(handle));
+    }
+    JAGE_CHECK(selected.size() == 2);
 }
 
 // Bug: the census asked the depth forms only while a frame had a depth reader and the velocity forms only for profiles a scene of the run

@@ -745,15 +745,32 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         graphs_lie = rec != nullptr && is_graph_shader(materials_->shader_of(m)) && takes_snow(kMaterialPrograms, *rec, materials_->transparent(m));
     }
     const bool sun_read = census_prepass_plane_;
-    for (const std::string& shader : materials_->graph_variant_shaders()) {
+    const auto ask_outputs = [&](std::string_view shader, std::uint32_t v, StageGroup group, bool split = false) {
+        (void)ask_material(shader, v, false, false, false, false, false, false, group);
+        if (census_ldr && !split) (void)ask_material(shader, v, false, false, false, true, false, false, group);
+        if (motion && census_hdr) (void)ask_material(shader, v, false, true, false, false, false, false, group);
+        if (census_hdr) (void)ask_material(shader, v, false, false, true, false, false, false, group);
+    };
+    // a script can turn a blended material of the content opaque; a census set's surfaces stay as their subsystem makes them
+    std::set<std::uint32_t> of_sets;
+    for (const auto& [id, m] : material_binding_) if (census_only_materials_.contains(id)) of_sets.insert(m);
+    for (const auto& [id, m] : material_binding_) if (!census_only_materials_.contains(id)) of_sets.erase(m);
+    // A graph keyword can also be the material's local surface override.
+    std::set<std::uint32_t> switchable_graphs;
+    const auto note_graph = [&](std::uint32_t m, const RuntimeMaterial& mat) {
+        if (mat.is_graph() && mat.graph()->graph.target.allow_material_override && mat.has_keyword("_Surface") && !of_sets.contains(m)) switchable_graphs.insert(m);
+    };
+    for (const auto& [id, slot] : graph_asset_materials_) note_graph(slot.index, slot.shared->material);
+    for (const auto& [id, slot] : runtime_materials_) note_graph(slot.index, slot.material);
+    const auto selections = materials_->graph_variant_material_shaders();
+    std::set<std::string_view> opaque_graphs;
+    for (const auto& [m, shader] : selections) {
+        if ((materials_->transparent(m) && !switchable_graphs.contains(m)) || !opaque_graphs.insert(shader).second) continue;
         for (const std::uint32_t lying : lying_forms(kMaterialPrograms, scene, graphs_lie, samples_terrain(shader))) for (std::uint32_t form = 0; form < 8u; ++form) {
             const bool dry = (lying & lying_bits(kMaterialPrograms)) == 0u;
             if (((form & 2u) != 0u && bounce_bit(settings) == 0u) || ((form & 4u) != 0u && !settings.shadow_straight_edges)) continue;
             const std::uint32_t v = ((form & 1u) != 0u ? static_cast<std::uint32_t>(kLitGraphOpaque) : 0u) | ((form & 2u) != 0u ? static_cast<std::uint32_t>(kLitBounce) : 0u) | ((form & 4u) != 0u ? static_cast<std::uint32_t>(kLitStraightEdges) : 0u) | lying;
-            (void)ask_material(shader, v);
-            if (census_ldr) (void)ask_material(shader, v, false, false, false, true);
-            if (motion && census_hdr) (void)ask_material(shader, v, false, true);
-            if (census_hdr) (void)ask_material(shader, v, false, false, true);
+            ask_outputs(shader, v, 0);
             if ((v & ~static_cast<std::uint32_t>(kLitGraphCells)) == 0u && census_equal) (void)ask_material(shader, v, false, false, false, false, true);
             if (dry && scene.rendering_layers) (void)ask_material(shader, v, true);
             if (dry && sun_read) (void)ask_material(shader, v, false, false, false, false, false, true);
@@ -761,22 +778,14 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             // the frame's whole form is the one that also reads the resolved sun shadow
             if (!sun_read || ((form & 2u) == 0u && bounce_bit(settings) != 0u) || ((form & 4u) == 0u && settings.shadow_straight_edges)) continue;
             const std::uint32_t reads = v | static_cast<std::uint32_t>(kLitSunRead);
-            (void)ask_material(shader, reads);
-            if (census_ldr) (void)ask_material(shader, reads, false, false, false, true);
-            if (motion && census_hdr) (void)ask_material(shader, reads, false, true);
-            if (census_hdr) (void)ask_material(shader, reads, false, false, true);
+            ask_outputs(shader, reads, 0);
         }
     }
-    // a script can turn a blended material of the content opaque; a census set's surfaces stay as their subsystem makes them
-    std::set<std::uint32_t> of_sets;
-    for (const auto& [id, m] : material_binding_) if (census_only_materials_.contains(id)) of_sets.insert(m);
-    for (const auto& [id, m] : material_binding_) if (!census_only_materials_.contains(id)) of_sets.erase(m);
     bool water_start = false;
-    for (std::uint32_t slot = 0; slot < materials_->count(); ++slot) {
-        const std::uint32_t m = materials_->handle_at(slot);
+    const bool trace_glass = census_hdr && settings.reflections_transparent && reflections_wanted(settings);
+    const auto ask_surface = [&](std::uint32_t m, std::string_view shader) {
         const GpuMaterial* rec = materials_->record(m);
-        const std::string shader(materials_->shader_of(m));
-        if (rec == nullptr || shader.empty()) continue;
+        if (rec == nullptr || shader.empty()) return;
         const std::uint32_t program = is_graph_shader(shader) ? kMaterialPrograms : program_of(shader);
         if (program == kWaterProgram && !water_start) {
             water_start = true;
@@ -786,6 +795,10 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         const bool lit = program == 0 || program == kGroundSplatProgram;
         const bool fades = settings.lod_cross_fade && (lit || program == kHlodProgram || program == kImpostorProgram || (program >= kMaterialPrograms && !is_terrain_graph_shader(shader)));
         const bool opaque = !materials_->transparent(m);
+        const bool glass = trace_glass && material_reflects_through(program, *rec, !opaque, materials_->depth_normals(m));
+        const bool content = !of_sets.contains(m);
+        const bool needs_plain = material_has_outline(*rec, shader) || (content && (program == kParticlesProgram || program == kWaterProgram || switchable_graphs.contains(m)));
+        if (!opaque && is_graph_shader(shader)) (void)ask_material(shader, 0);  // material_program checks the plain base on registration
         // a Lit-family form with its emission switched too: a colour a script sets reaches it
         for (const std::uint32_t form : {0u, 1u, 2u, 3u}) {
             const bool fading = (form & 1u) != 0, switched = (form & 2u) != 0;
@@ -800,9 +813,10 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             const LyingForms grounds = lying_forms(program, scene, false, samples);
             const std::uint32_t queue = rec->queue != 0 ? rec->queue : (opaque ? 2000u : 3000u);
             const bool reads_sun = sun_read && takes_sun_read(program, variant, *rec, !opaque, queue, materials_->depth_normals(m));
-            // a blended surface's pipelines draw with stages of their own; the forms of the inputs and the clipmap are ask_material's
-            const StageGroup own = static_cast<StageGroup>(stage_group(program, variant, !opaque, settings, 1) & ~(kCoveredStages | kNoClipmapStages | kLightStages | kNoPenumbraStages));
-            const bool plain = own == 0 || !of_sets.contains(m) || material_has_outline(*rec) || shader == "Toon";  // an outline draws with the opaque ones
+            // ask_material selects the input, clipmap, light and penumbra forms.
+            const auto surface_group = [&](std::uint32_t v, bool blended) {
+                return static_cast<StageGroup>(stage_group(program, v, blended, settings, 1) & ~(kCoveredStages | kNoClipmapStages | kLightStages | kNoPenumbraStages));
+            };
             const auto ask_forward = [&](std::uint32_t base, bool split) {
                 // a tier with gi.bounce or straight shadow edges also draws without them: a player's option and the frames until the form is made
                 for (const std::uint32_t lying : on_it) for (std::uint32_t turned = 0; turned < 8u; ++turned) {
@@ -812,13 +826,16 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                     // the frame's whole form, with the shore's bit and without, is the one that also reads the resolved sun shadow
                     for (const std::uint32_t asked : {drawn, drawn | static_cast<std::uint32_t>(kLitSunRead)}) {
                         if (asked != drawn && ((turned & 6u) != 0u || !reads_sun)) continue;
-                        for (const StageGroup group : {StageGroup{0}, own}) {
-                            if (group == 0 && !plain) continue;
-                            (void)ask_material(shader, asked, false, false, false, false, false, false, group);
-                            if (census_ldr && !split) (void)ask_material(shader, asked, false, false, false, true, false, false, group);
-                            if (motion && census_hdr) (void)ask_material(shader, asked, false, true, false, false, false, false, group);
-                            if (census_hdr) (void)ask_material(shader, asked, false, false, true, false, false, false, group);
-                            if (own == 0) break;
+                        const StageGroup own = surface_group(asked, !opaque);
+                        ask_outputs(shader, asked, own, split);
+                        // The every-path fragment cannot reproduce stochastic sampling after a surface switch.
+                        const bool cells = content && lit && (asked & kLitStochastic) != 0u;
+                        if ((needs_plain || cells) && (own & kBlendedStages) != 0) ask_outputs(shader, asked, surface_group(asked, false), split);
+                        // The glass prepass loads a plain base. A Lit surface switched to opaque can then select that base.
+                        if (glass) {
+                            const auto prepass = depth_normals_variant(program, asked);
+                            if (content && lit) ask_outputs(shader, prepass, 0);
+                            else (void)ask_material(shader, prepass);
                         }
                     }
                 }
@@ -836,14 +853,14 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                 ask_forward(variant | kLitDBuffer, false);
                 if (turn != 0u) ask_forward((variant ^ turn) | kLitDBuffer, false);
             }
-            if (scene.rendering_layers && opaque && program_has_depth_normals(program)) {
+            if (scene.rendering_layers && (opaque || glass) && program_has_depth_normals(program)) {
                 for (const std::uint32_t ground : grounds) (void)ask_material(shader, variant | ground, true);
                 if (shore && (variant & kLitAlphaClip) != 0u) (void)ask_material(shader, variant | kLitShore, true);
             }
             // every surface of the prepass writes the plane there, one that reads no shadow too
             const auto ask_plane = [&](std::uint32_t v) {
                 for (const bool layers : {false, true}) {
-                    if (!sun_read || !opaque || !program_has_depth_normals(program) || (layers && !scene.rendering_layers)) continue;
+                    if (!sun_read || (!opaque && !glass) || !program_has_depth_normals(program) || (layers && !scene.rendering_layers)) continue;
                     for (const std::uint32_t ground : grounds) (void)ask_material(shader, v | ground, layers, false, false, false, false, true);
                     if (shore && (v & kLitAlphaClip) != 0u) (void)ask_material(shader, v | kLitShore, layers, false, false, false, false, true);
                 }
@@ -862,7 +879,13 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                 }
             }
         }
+    };
+    for (std::uint32_t slot = 0; slot < materials_->count(); ++slot) {
+        const std::uint32_t m = materials_->handle_at(slot);
+        ask_surface(m, materials_->shader_of(m));
     }
+    for (const auto& [m, shader] : selections)
+        if (materials_->transparent(m) && shader != materials_->shader_of(m)) ask_surface(m, shader);
     flush_census_shaders();
     if (census_stopped_) return census_stages_;
     settle_named_graphs();
@@ -1121,8 +1144,8 @@ std::vector<std::string> Renderer::census_unlisted_groups() const {
     return out;
 }
 
-bool Renderer::material_has_outline(const GpuMaterial& rec) noexcept {
-    return (rec.flags & kOutline) != 0;
+bool Renderer::material_has_outline(const GpuMaterial& rec, std::string_view shader) noexcept {
+    return (rec.flags & kOutline) != 0 || shader == "Toon";
 }
 
 bool Renderer::material_takes_depth_normals(std::uint32_t program, bool transparent, std::uint32_t queue, bool depth_normals_flag) noexcept {
@@ -1297,7 +1320,7 @@ Renderer::MaterialPassKeys Renderer::material_pass_keys(std::uint32_t program, s
     }
     const std::uint32_t queue = rec.queue != 0 ? rec.queue : (transparent ? 3000u : 2000u);
     const bool after_depth = material_is_after_depth_copy(transparent, queue);
-    const bool has_outline = material_has_outline(rec) || shader == "Toon";
+    const bool has_outline = material_has_outline(rec, shader);
     const bool outline_after_depth = material_is_after_depth_copy(false, queue);
     const bool independent_blend = device_.capabilities().independent_blend;
     const TemporalResponse resp = resolved_temporal_response(rs.response, transparent);
