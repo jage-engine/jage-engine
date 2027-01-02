@@ -9,7 +9,7 @@ struct Overlay { float4 a; float4 b; float4 color; };   // a, b: pixel x and y, 
 StructuredBuffer<Overlay> gOverlay;
 
 // depth: the layer in fsLayer; ground: the frame's linear depth, at ground_scale of the view's pixels; has: 1 the id pass's depth, 2 the ground
-struct OverlayPush { float2 size; uint depth; uint ground; float2 ground_scale; uint has; uint pad; };
+struct OverlayPush { float2 size; uint depth; uint ground; float2 ground_scale; uint has; uint water; };
 ConstantBuffer<OverlayPush> gPush;
 
 struct OverlayVaryings {
@@ -63,4 +63,11 @@ float4 fsLayer(FullscreenOut i) : SV_Target0 { return bindless_texture(gPush.dep
 float4 fsDrawn(FullscreenOut i) : SV_Target0 { return float4(bindless_texture(gPush.depth).Load(int3(int2(floor(i.position.xy) * gPush.size), 0)).r, 0.0, 0.0, 1.0); }
 
 [shader("fragment")]
-float4 fsCover(FullscreenOut i) : SV_Target0 { return float4(nearest(int3(int2(i.position.xy), 0)), 0.0, 0.0, 1.0); }
+float4 fsCover(FullscreenOut i) : SV_Target0 {
+    float depth = nearest(int3(int2(i.position.xy), 0));
+    if ((gPush.has & 4u) != 0u) {
+        float water = abs(bindless_texture(gPush.water).Load(int3(int2(i.position.xy * gPush.ground_scale), 0)).r);
+        if (water > 0.0 && water < 1e29 && (depth <= 0.0 || water < depth)) depth = -water;
+    }
+    return float4(depth, 0.0, 0.0, 1.0);
+}

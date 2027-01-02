@@ -262,6 +262,7 @@ public:
     bool pick_through(std::uint32_t x, std::uint32_t y, std::vector<Under>& out, std::string& error, std::string* opening = nullptr);
     // pick() and pick_through() from the drawn words on, for a view of another camera; false while `opening` names a document that is read.
     [[nodiscard]] std::vector<std::uint64_t> drawn_entities(std::span<const std::uint32_t> ids, const renderer::ViewPicture* picture = nullptr) const;
+    void pick_surface(const Camera& camera, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y, float cover, std::vector<std::uint64_t>& hits);
     bool resolve_ids(const std::vector<std::uint64_t>& entities, std::vector<scene::LocalId>& out, bool active_only, std::string& document, std::string* opening);
     void pass_through(const Camera& camera, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y, std::span<const scene::LocalId> front, const std::string& document,
                       std::vector<Under>& out, std::string* opening);

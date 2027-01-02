@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -950,6 +951,53 @@ schema::Vec3 quat_rotate(schema::Quat q, schema::Vec3 v) noexcept {
 
 schema::Quat quat_conj(schema::Quat q) noexcept { return {-q.x, -q.y, -q.z, q.w}; }
 }  // namespace
+
+// A negative cover depth marks a water pixel. Ground patches lie on the terrain, in draw order.
+void SceneView::pick_surface(const Camera& camera, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y, float cover, std::vector<std::uint64_t>& hits) {
+    if (!renderer_ || camera.mode_2d || !(std::abs(cover) > 0 && std::abs(cover) < 1e29f)) return;
+    if (cover > 0 && (!hits.empty() || renderer_->ground_patches().empty())) return;
+    ecs::World* world = shown_world();
+    if (!world) return;
+    const auto locked = marked_entities(s_.edit_marks.locked);
+    const auto pickable = [&](std::uint64_t id) {
+        return id != 0 && !renderer_->is_entity_held(world->id(), id) && std::find(locked.begin(), locked.end(), id) == locked.end();
+    };
+    float eye[3], dir[3], right[3], up[3], forward[3];
+    view_ray(camera, static_cast<float>(width), static_cast<float>(height), static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, eye, dir);
+    camera_axes(camera, right, up, forward);
+    const float t = std::abs(cover) / (dir[0] * forward[0] + dir[1] * forward[1] + dir[2] * forward[2]);
+    const schema::Vec3 point{eye[0] + dir[0] * t, eye[1] + dir[1] * t, eye[2] + dir[2] * t};
+    if (cover < 0) {
+        // The depth already includes the waves. Ask for the lake or river at that place without building an ocean sampler.
+        const auto ocean = water::ocean_at(*world, 0, 60, false);
+        water::SurfaceSample body;
+        const bool local = water::sample_surface(*world, ocean, point, 0, body);
+        if (local && pickable(body.surface.id()) && (!ocean.present || std::abs(point.y - body.height) <= std::abs(point.y - ocean.level))) hits = {body.surface.id()};
+        else if (ocean.present && pickable(ocean.entity.id())) hits = {ocean.entity.id()};
+        return;
+    }
+    const auto* origin = scene::world_space(*world) == scene::WorldSpace::Flat ? scene::find_scene_origin(*world) : nullptr;
+    const double px = double(point.x) + (origin ? origin->ecef.x : 0), pz = double(point.z) + (origin ? origin->ecef.z : 0);
+    const auto inside = [px, pz](D3 a, D3 b, D3 c) {
+        const auto side = [px, pz](D3 u, D3 v) { return (v.x - u.x) * (pz - u.z) - (v.z - u.z) * (px - u.x); };
+        const double ab = side(a, b), bc = side(b, c), ca = side(c, a);
+        return (ab + bc + ca != 0) && ((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0));
+    };
+    const auto edge = [](const renderer::GroundPatchCut& cut, double side) {
+        return D3{cut.middle.x + side * double(cut.side.x), 0, cut.middle.z + side * double(cut.side.y)};
+    };
+    for (const auto& patch : std::views::reverse(renderer_->ground_patches())) {
+        if (!pickable(patch.entity)) continue;
+        for (std::size_t i = 1; i < patch.cuts.size(); ++i) {
+            const auto& a = patch.cuts[i - 1];
+            const auto& b = patch.cuts[i];
+            if (inside(edge(a, -1), edge(a, 1), edge(b, -1)) || inside(edge(b, -1), edge(a, 1), edge(b, 1))) {
+                hits = {patch.entity};
+                return;
+            }
+        }
+    }
+}
 
 void batch_drop_ground(Session& s, std::span<const std::uint64_t> skip, std::span<const DropQueryItem> items,
                        const DropQueryOptions& options, std::vector<DropQueryResult>& out) {

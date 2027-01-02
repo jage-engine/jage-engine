@@ -11,7 +11,7 @@ bool GroundPatchCut::operator==(const GroundPatchCut& o) const noexcept {
     return middle.x == o.middle.x && middle.y == o.middle.y && middle.z == o.middle.z && side.x == o.side.x && side.y == o.side.y && along == o.along;
 }
 bool GroundPatchDraw::operator==(const GroundPatchDraw& o) const noexcept {
-    return material == o.material && repeat == o.repeat && depth == o.depth && level == o.level && edge == o.edge && water == o.water && ends == o.ends && cuts == o.cuts;
+    return entity == o.entity && material == o.material && repeat == o.repeat && depth == o.depth && level == o.level && edge == o.edge && water == o.water && ends == o.ends && cuts == o.cuts;
 }
 
 std::vector<GroundPatchCut> ground_patch_cuts(std::span<const schema::Vec3d> way, float width) {

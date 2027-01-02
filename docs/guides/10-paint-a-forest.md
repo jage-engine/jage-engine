@@ -92,7 +92,7 @@ An area is two corners in metres: x and z of the first, then of the second. An A
 
 ## A river at the edge of the wood
 
-1. Select the river. In **Water**, click **Meadow River**. This fills both banks. Use **Mountain Stream** for more large stones, **Lake Shore** for a broad beach or **Built Quay** for blocks.
+1. Click the river surface in the Scene view or select the river in the Hierarchy. In **Water**, click **Meadow River**. This fills both banks. Use **Mountain Stream** for more large stones, **Lake Shore** for a broad beach or **Built Quay** for blocks.
 2. Check the strip behind the stones. The ready rules use a ground layer named **Gravel** and a cover with a single plant named **Grass**. If your world calls them something else, change the names in `assets/water/banks/meadow-river.bank.json` and click **Lay Bank**.
 3. Move a point of the river. The stones follow. A tree you painted by hand stays put.
 

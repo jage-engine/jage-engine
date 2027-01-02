@@ -2296,7 +2296,8 @@ void SceneView::record_overlay(rg::Graph& g, rg::TextureId display) {
 }
 
 rg::TextureId IdPass::record_cover(rg::Graph& g, rg::TextureId ground, const float* ground_scale) {
-    if (!ground.valid() || !depth_.valid()) return {};
+    const auto water = renderer_->water_depth(g);
+    if ((!ground.valid() && !water.valid()) || !depth_.valid()) return {};
     std::string error;
     renderer::Renderer::PostProgram* program = view_program(*renderer_, "fsCover", error);
     if (program == nullptr) return {};
@@ -2311,8 +2312,9 @@ rg::TextureId IdPass::record_cover(rg::Graph& g, rg::TextureId ground, const flo
         if (!cover_tex_.valid()) return {};
     }
     const rg::TextureId cover = g.import_texture(cover_tex_, cover_state_, "editor-viewport-cover");
-    renderer_->add_fullscreen_pass(g, "editor-viewport-cover", program, {depth_, ground}, cover, width_, height_, [gx = ground_scale[0], gy = ground_scale[1]](const std::uint32_t* idx, std::uint32_t, std::uint8_t* out) {
-        const std::uint32_t push[8] = {0, 0, idx[0], idx[1], std::bit_cast<std::uint32_t>(gx), std::bit_cast<std::uint32_t>(gy), 3, 0};
+    const std::uint32_t has = 1u | (ground.valid() ? 2u : 0u) | (water.valid() ? 4u : 0u);
+    renderer_->add_fullscreen_pass(g, "editor-viewport-cover", program, {depth_, ground.valid() ? ground : depth_, water.valid() ? water : depth_}, cover, width_, height_, [gx = ground_scale[0], gy = ground_scale[1], has](const std::uint32_t* idx, std::uint32_t, std::uint8_t* out) {
+        const std::uint32_t push[8] = {0, 0, idx[0], idx[1], std::bit_cast<std::uint32_t>(gx), std::bit_cast<std::uint32_t>(gy), has, idx[2]};
         std::memcpy(out, push, sizeof push);
         return sizeof push;
     });
@@ -3679,7 +3681,7 @@ void SceneView::record_picture_ids(renderer::FeatureFrame& f) {
     std::sort(locked.begin(), locked.end());
     const float scale[2] = {1, 1};
     ViewportStats own;
-    const rg::TextureId ground = draws_terrain() ? f.linear_depth : rg::TextureId{};
+    const rg::TextureId ground = draws_terrain() || !renderer_->ground_patches().empty() ? f.linear_depth : rg::TextureId{};
     picture_ids_->record(f, {}, locked, false, false, ground, scale, own, error);
     if (!error.empty()) s_.log(core::Severity::Error, "viewport", error);
     if (!picture_ids_->ids_id_.valid()) return;
@@ -3712,7 +3714,7 @@ void SceneView::record_ids(renderer::FeatureFrame& f) {
     linear_height_ = f.height;
     const bool observe = why_wants(s_, false);
     ids_partial_ = !observe && !ids_full_ && f.linear_depth.valid();
-    ground_ = draws_terrain() || ids_partial_ ? f.linear_depth : rg::TextureId{};
+    ground_ = draws_terrain() || !renderer_->ground_patches().empty() || ids_partial_ ? f.linear_depth : rg::TextureId{};
     std::vector<std::uint64_t> locked;
     if (!ids_partial_) {
         locked = marked_entities(s_.edit_marks.locked);
@@ -3759,6 +3761,8 @@ void IdPass::record(renderer::FeatureFrame& f, std::span<const std::uint64_t> ou
     for (const renderer::Bucket& b : rr.buckets()) {
         const std::uint32_t program = b.stands_for != 0xFFFFFFFFu ? b.stands_for : b.program;
         if (b.outline || (b.id_skip && !stencil) || b.procedural || b.draw_buffer.valid() || program == renderer::Renderer::kImpostorProgram || program == renderer::Renderer::kHlodProgram) continue;
+        // A water grid has no store owner and takes its position from its own shader. Its front depth supplies the hit.
+        if (b.sort_class == 1 && renderer::Renderer::program_is_water(program)) continue;
         // what no pass draws yet hides nothing of the grid and takes no click
         if (b.undrawn && b.sprite_stencil != 1 && b.sprite_stencil != 2) continue;
         if (b.gpu_arg == 0xFFFFFFFFu && b.instance_count == 0) continue;
@@ -4008,7 +4012,7 @@ bool IdPass::read(std::uint32_t x, std::uint32_t y, std::uint32_t& w, std::uint3
 
 namespace {
 // A marker's distance against what is drawn at its pixel.
-bool behind(float distance, float drawn) { return drawn > 0 && distance > drawn * 1.01f + 0.05f; }
+bool behind(float distance, float drawn) { return drawn != 0 && distance > std::abs(drawn) * 1.01f + 0.05f; }
 std::uint32_t pixel_in(float v, std::uint32_t size) { return static_cast<std::uint32_t>(std::clamp(v, 0.0f, static_cast<float>(size - 1))); }
 struct PixelBox {
     std::uint32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // both ends inside
@@ -4100,6 +4104,11 @@ bool SceneView::pick(std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uin
     std::vector<std::uint32_t> ids;
     if (!read_ids(x, y, w, h, ids, error)) return false;
     std::vector<std::uint64_t> entities = drawn_entities(ids);
+    if (cover_drawn_ && ids.size() == 1 && !(ids.front() & 0x80000000u) && (renderer_->water_frame().front_depth != 0 || !renderer_->ground_patches().empty())) {
+        std::vector<std::uint32_t> words;
+        if (!id_pass_->read_words(id_pass_->cover_tex_, id_pass_->cover_state_, x, y, w, h, words, error)) return false;
+        pick_surface(s_.camera, width_, height_, x, y, std::bit_cast<float>(words.front()), entities);
+    }
     std::string in_document;
     if (!resolve_ids(entities, out, active_only, in_document, opening)) {
         pick_hits_ = {std::move(entities), activate, active_only};
@@ -5336,7 +5345,7 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
                                                    static_cast<float>(p.rect_height), 10 * scale, scale, &camera);
     PixelBox box = asked;
     for (const Reached& m : reached) box.add(pixel_in(m.at[0], picture->width), pixel_in(m.at[1], picture->height));
-    picture->two = !reached.empty();
+    picture->two = !reached.empty() || (p.rect_width == 1 && p.rect_height == 1);
     picture->x = box.x0;
     picture->y = box.y0;
     picture->rect_width = box.x1 - box.x0 + 1;
@@ -5370,7 +5379,12 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
             out = markers.empty() ? *gizmo_miss : CommandResult::success(obj({{"handle", Value("none")}, {"entity", Value(markers.front().str())}, {"document", Value(before.document)}}));
             return true;
         }
-        if (!v.resolve_ids(v.drawn_entities(ids, picture.get()), drawn, p.adding(), document, &opening)) return false;
+        auto entities = v.drawn_entities(ids, picture.get());
+        if (ids.size() == 1 && picture->two && !(ids.front() & 0x80000000u)) {
+            const std::size_t at = (asked.y0 - box.y0) * row + (asked.x0 - box.x0);
+            v.pick_surface(camera, picture->width, picture->height, asked.x0, asked.y0, std::bit_cast<float>(picture->read_second[at]), entities);
+        }
+        if (!v.resolve_ids(entities, drawn, p.adding(), document, &opening)) return false;
         if (gizmo_miss) {
             out = drawn.empty() ? *gizmo_miss : CommandResult::success(obj({{"handle", Value("none")}, {"entity", Value(drawn.front().str())}, {"document", Value(document)}}));
             return true;

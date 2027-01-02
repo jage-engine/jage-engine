@@ -3144,6 +3144,67 @@ void loop_frame(ed::SceneView& v) {
 float hill(std::int64_t sx, std::int64_t sz, const void*) { return sx >= 34 && sx <= 42 && sz >= 26 && sz <= 30 ? 3.0f : 0.0f; }
 }  // namespace
 
+JAGE_TEST(viewport, a_click_selects_the_water_ocean_or_ground_patch_unless_a_mesh_stands_in_front) {
+    if (!jage::test::require_native_backend("picking surfaces in the Scene view")) return;
+    const Fixture f = make_project("editor-pick-surfaces");
+    sc::Document doc;
+    std::vector<sc::Issue> issues;
+    const std::string scene = p::join(f.dir, "scenes/main");
+    JAGE_CHECK(doc.load(scene, issues));
+    const auto surface = [&](const char* type, const char* position, j::Value data) {
+        auto& e = doc.create(type, {});
+        e.components["Transform"] = obj({{"position", json(position)}});
+        e.components[type] = std::move(data);
+        return e.id;
+    };
+    const auto lake = surface("Water", "[0,-0.7,0]", json(R"({"size":[4,2,4]})"));
+    const auto ocean = surface("Ocean", "[0,-1,0]", json("{}"));
+    const auto patch = surface("GroundPatch", "[3,0,0]", obj({{"width", j::Value(1.5)}, {"material", *doc.find(f.red)->components.at("MeshRenderer").find("material")}}));
+    JAGE_CHECK(doc.save(scene, issues));
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    ed::EditorApp app(s, true);
+    if (!app.init(error) || !app.open_project(f.dir, error) || (!s.active() && !s.open_scene("main", error))) { JAGE_CHECK(false); return; }
+    frame_boxes(s);
+    s.camera.y = 4;
+    s.camera.pitch = -0.55f;
+    auto& view = ed::scene_view(s);
+    view.set_size(kW, kH);
+    for (const jage::test::HangDeadline limit; view.stale() && limit.open();) JAGE_CHECK(view.render_now(error));
+    JAGE_CHECK(view.renderer() && view.renderer()->water_frame().front_depth != 0);
+    if (!view.renderer()) return;
+    const auto click = [&](float x, float y, float z) {
+        double px = 0, py = 0;
+        pixel_of(s, x, y, z, px, py);
+        JAGE_CHECK(pick(s, px, py, "replace").ok);
+        return s.primary();
+    };
+    JAGE_CHECK(click(-3, -1, -1) == ocean);
+    JAGE_CHECK(click(0, 0.6f, 0.5f) == f.green);
+    JAGE_CHECK(click(0, 0.1f, 0.5f) == lake);
+    sc::WorldTerrain t;
+    t.set = true; t.samples = 65; t.quantum = 1.0 / 1024.0; t.layers = {"a"};
+    sc::WorldGrid g;
+    g.origin_x = g.origin_z = -32; g.cell = 64;
+    jage::terrain::WorldTiles tiles;
+    JAGE_CHECK(tiles.open_function(t, g, &hill, nullptr, error));
+    auto terrain = jage::terrain::TerrainRenderer::create(*view.renderer(), t, g, 1, jage::terrain::TerrainMaterial{}, error);
+    jage::terrain::RenderTile tile;
+    JAGE_CHECK(terrain && tiles.bake(0, 0, tile, error) && terrain->add(std::move(tile), error));
+    view.redraw();
+    JAGE_CHECK(click(3.2f, 0, 0) == patch);
+    JAGE_CHECK(click(0.7f, 0.3f, 1.4f) == lake);
+    if (const char* dir = std::getenv("JAGE_EDITOR_EVIDENCE")) {
+        app.set_size(1280, 800);
+        for (int i = 0; i < 4; ++i) JAGE_CHECK(app.frame(0.016f));
+        a::Image image;
+        image.width = 1280; image.height = 800;
+        JAGE_CHECK(app.screenshot(image.pixels, error) && p::write_file(p::join(dir, "pick.png"), a::encode_png(image)));
+    }
+}
+
 // The greybox was painted over the finished frame: one behind a mesh or a terrain showed through it.
 JAGE_TEST(viewport, a_greybox_behind_a_mesh_or_a_terrain_is_hidden_and_one_in_front_is_drawn) {
     if (!jage::test::require_native_backend("the greybox in the scene view")) return;

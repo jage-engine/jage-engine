@@ -189,6 +189,7 @@ private:
     }
     void lay(Patch& p, ecs::World& w, const GroundPatch& g, const scene::Mat4& m, const Vec3d& origin, const SplineCorridor* corridor, const SplineSweep* sweep) const {
         p.draw = {};
+        p.draw.entity = p.entity.id();
         p.draw.repeat = g.repeat; p.draw.depth = g.depth; p.draw.level = g.level; p.draw.edge = g.edge; p.draw.water = g.water;
         const auto turned = [&](Vec3d v) {
             const auto c = [&](std::size_t r) { return static_cast<double>(m.m[r]) * v.x + static_cast<double>(m.m[4 + r]) * v.y + static_cast<double>(m.m[8 + r]) * v.z; };

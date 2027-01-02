@@ -76,7 +76,7 @@ public:
     void drop_targets();
     void record(renderer::FeatureFrame& frame, std::span<const std::uint64_t> outlined, std::span<const std::uint64_t> locked,
                 bool partial, bool overlays, rendergraph::TextureId ground, const float* scale, ViewportStats& stats, std::string& error, Session* why = nullptr);
-    // The nearer of this pass's depth and the ground's into `cover_tex_`; none when it does not draw.
+    // The nearest depth of this pass, ground and water into `cover_tex_`, negative for water.
     rendergraph::TextureId record_cover(rendergraph::Graph& graph, rendergraph::TextureId ground, const float* ground_scale);
     bool read(std::uint32_t x, std::uint32_t y, std::uint32_t& w, std::uint32_t& h, std::vector<std::uint32_t>& ids, std::string& error);
     bool read_words(rhi::TextureHandle texture, rhi::ResourceState state, std::uint32_t x, std::uint32_t y, std::uint32_t& w, std::uint32_t& h, std::vector<std::uint32_t>& words, std::string& error);

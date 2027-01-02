@@ -1734,6 +1734,10 @@ public:
         const std::lock_guard lock(terrain_sources_mutex_);
         return !terrain_sample_sources_.empty() && terrain_sample_sources_.front()->terrain_relief(x, z, ground, height);
     }
+    [[nodiscard]] rendergraph::TextureId water_depth(const rendergraph::Graph& graph) const {
+        for (const ProceduralSource* source : procedural_sources_) if (auto id = source->water_depth(graph); id.valid()) return id;
+        return {};
+    }
     void still_waters(ecs::World& world, std::vector<StillWater>& out) const { for (const ProceduralSource* s : procedural_sources_) s->still_waters(world, out); }
     void air_sources(ecs::World& world, std::vector<AirSource>& out) const { for (const ProceduralSource* s : procedural_sources_) s->air_sources(world, out); }
     // From begin_frame of a source whose own pass reads the ground: this frame's terrain sample block is written whatever the materials read.

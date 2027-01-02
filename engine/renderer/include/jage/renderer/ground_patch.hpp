@@ -24,6 +24,7 @@ struct GroundPatchDraw {
     float edge = 0.4f;             // metres over which the patch joins the layers around it
     float water = 0;               // how full its low places stand in dry weather, 0 to 1
     bool ends = true;              // it joins at both ends too; a closed one has none
+    std::uint64_t entity = 0;         // world entity that laid the patch, for picking
     bool operator==(const GroundPatchDraw& o) const noexcept;
 };
 
