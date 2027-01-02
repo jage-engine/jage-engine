@@ -806,6 +806,12 @@ the same interval to mix the two complete lights. For a spread bake it can also 
 the following light during the mix (chapter 15, "The bake, the shading and the skybox pass").
 Test `water.tiers.cloud_deck` counts changes of the probe between samples in both modes.
 
+A CPU table records the sun's arc when its job starts. Only a jump between two source frames
+starts another arc. A delayed table on the same arc can blend into the last table over 16 frames
+even after a long turn. The switch between opposite bodies remains immediate. A result from
+before a jump stays in the cache and cannot replace a newer request for a different direction.
+Test `water.tiers.cloud_deck` follows the reference direction during a sweep of 0.75 degrees per frame.
+
 Measured on the dev Mac (test `weather.render.bakes`, one frame per quarter second): a static sky bakes once in 5 s (21 frames); a Clear to Storm transition of 12 seconds bakes 28 times in 49 frames (the first, the 24 stairs of `kTransitionSteps` and the 3 weather maps shown during it; at 30 frames a second the maps shown add up to 23, a bake each); the sun moving 7.5 degrees in 30 seconds (a day length of 24 real minutes) samples the sun every four frames at that pace. Every bake is on a frame whose key changed (the test asserts it). A frame that rebuilds the table and bakes costs 10.4 to 16.6 ms of CPU (1280 x 720), of which the table is 4 ms and the bake 4.9 to 8.2 ms (`rebuild_frame_ms` and `bake_ms` of `jage weather capture`), against 0.6 to 1.7 ms for a steady frame.
 
 ### Fog: the Weather's medium

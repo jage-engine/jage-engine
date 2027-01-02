@@ -14050,6 +14050,8 @@ in one Slang function and maps the pair to a GGX half-vector.
   fade. The next bake takes the latest sky, even if the light has stopped. An on-demand view keeps
   drawing through the copy and the fade. A first sky, a cut and an explicit whole bake still stand
   at once. Test `water.tiers.cloud_deck` follows a sunset until the last deck lights the sea.
+  On the CPU path the presenter tracks turns between source frames. A table built over several
+  such turns can fade in even if their sum exceeds the limit for a cut in one frame.
   Until the frames shade with the new bake `Renderer::environment_behind()` is true: the editor's Game view, which
   draws on demand in Edit Mode, draws on until it is false, and a picture read back from it bakes at
   once, so both views of a scene show one brightness, also when the sky's material is read after the

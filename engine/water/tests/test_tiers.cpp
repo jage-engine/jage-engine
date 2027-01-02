@@ -1533,6 +1533,37 @@ JAGE_TEST(cloud_deck, the_probe_moves_between_sky_keys) {
     check_sunset_light("sky-probe", probe, true);
 }
 
+JAGE_TEST(cloud_deck, a_table_built_over_many_small_turns_is_no_cut) {
+    Rig rig;
+    if (!rig.open("sun-cpu-table")) return;
+    e::World world;
+    const auto sky = sunset(world, false);
+    auto s = settings(90, 160, Tier::High);
+    s.cloud_shadows = false;
+    s.sky_gpu_tables = false;
+    s.environment_amortised = s.fixed_frames = true;
+    s.sim_base_hz = 60;
+    std::vector<float> pixels;
+    double previous = 0, worst = 0;
+    std::uint32_t changes = 0;
+    for (std::uint32_t i = 0; i < 192; ++i) {
+        s.sim_step = i + 1;
+        s.time_seconds = static_cast<double>(s.sim_step) / 60;
+        world.get<wk::Sky>(sky)->time_of_day = 14.0f + static_cast<float>(std::min(i, 60u)) * 0.05f;
+        if (!draw(rig, world, s, pixels)) { JAGE_CHECK(false); return; }
+        const auto w = wk::render_stats(*rig.rnd);
+        const double y = static_cast<double>(w.lut_sun_direction[1]);
+        if (i > 0) {
+            if (previous != y) ++changes;
+            worst = std::max(worst, std::abs(y - previous));
+        }
+        previous = y;
+    }
+    std::printf("CPU table: %u changes, largest step of the light's height %.6f\n", changes, worst);
+    JAGE_CHECK(changes > 40 && worst < 0.02);
+    JAGE_CHECK(!rig.rnd->environment_behind() && !wk::render_stats(*rig.rnd).table_pending);
+}
+
 JAGE_TEST(cloud_deck, measure_the_shadow_pass_on_alternate_turns) {
     std::string file;
     if (!platform::get_env("JAGE_SUN_GPU", file) || file.empty()) return;

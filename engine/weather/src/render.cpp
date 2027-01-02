@@ -2957,8 +2957,9 @@ private:
         Vec3 reference{0, 1, 0}, zenith{};
         std::uint64_t bake_key = 0;
         float bake_altitude = -1;
+        std::uint32_t arc = 0;
     };
-    struct CpuKeys { std::uint64_t key = 0, bake_key = 0; float bake_altitude = -1, ev100 = 15; };
+    struct CpuKeys { std::uint64_t key = 0, bake_key = 0; float bake_altitude = -1, ev100 = 15; std::uint32_t arc = 0; };
     struct Table {
         std::uint64_t key = 0;
         float altitude = 2;
@@ -3040,6 +3041,7 @@ private:
     std::uint64_t sky_shape_key_ = 0;  // the sky's shape without its light: what a new bake is asked by
     Vec3 previous_sun_{}, bake_sun_{}, bake_moon_{};
     std::uint32_t sun_interval_ = 0, sky_interval_ = 0;
+    std::uint32_t sun_arc_ = 0;
     std::uint64_t sun_sample_ = 0;
     bool drift_started_ = false;
     bool drift_anew_ = false;              // it was taken up anew since the last drawn sky
@@ -3353,7 +3355,7 @@ SkySource::Table SkySource::make_table(const SkyView& view, const CpuKeys& keys,
         const Vec3 a = view.ambient[i];
         t.ambient[i * 3] = a.x * k; t.ambient[i * 3 + 1] = a.y * k; t.ambient[i * 3 + 2] = a.z * k;
     }
-    t.light = {keys.ev100, view.horizon, reference, {t.rgb[0], t.rgb[1], t.rgb[2]}, keys.bake_key, keys.bake_altitude};
+    t.light = {keys.ev100, view.horizon, reference, {t.rgb[0], t.rgb[1], t.rgb[2]}, keys.bake_key, keys.bake_altitude, keys.arc};
     return t;
 }
 
@@ -3364,7 +3366,10 @@ void SkySource::show(const Table& t, bool fade) {
     lut_altitude_ = t.altitude;
     const Vec3 a = cpu_light_.reference, b = t.light.reference;
     const float stops = cpu_light_.ev100 - t.light.ev100;
-    fade = fade && !jumped_ && !gpu_bake_ && std::fabs(stops) <= kHistoryStops && t.rgb.size() == table_.size() && t.air.size() == table_air_.size() && a.x * b.x + a.y * b.y + a.z * b.z > 0.999f;
+    // Two tables of one sweep can stand many frames apart. A change to the opposite body still cuts.
+    const float dot = a.x * b.x + a.y * b.y + a.z * b.z;
+    const bool follows = cpu_light_.arc == t.light.arc && (dot > 0.999f || (sun_sample_ != 0 && dot > 0));
+    fade = fade && follows && !jumped_ && !gpu_bake_ && std::fabs(stops) <= kHistoryStops && t.rgb.size() == table_.size() && t.air.size() == table_air_.size();
     gpu_bake_ = false;
     if (fade) {
         // a table that comes before the last one has faded in leaves that one's bake due
@@ -3464,7 +3469,7 @@ bool SkySource::land(std::uint64_t wanted, bool wait) {
     }
     Table t = make_table(pending_->view, pending_keys_, pending_reference_);
     pending_.reset();
-    if (lut_key_ != wanted && (!pending_interrupted_ || t.key == wanted)) show(t, settled_);
+    if (lut_key_ != wanted && ((!pending_interrupted_ && t.light.arc == sun_arc_) || t.key == wanted)) show(t, settled_);
     keep(std::move(t));
     return true;
 }
@@ -3744,6 +3749,7 @@ void SkySource::cpu_table(rn::Renderer& r, const Sky& sky, const std::shared_ptr
         const auto hit = std::find_if(kept_.begin(), kept_.end(), [&](const Table& t) { return t.key == key; });
         if (hit != kept_.end()) {
             Table t = *hit;
+            t.light.arc = keys.arc;
             show(t, spread && settled_);
             keep(std::move(t));
             ++stats_.table_hits;
@@ -4113,6 +4119,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     if (air_world_ != world.id()) {
         drop_air();
         air_world_ = world.id();
+        previous_sun_ = {};
         jumped_ = true;
         sky_interval_ = 0;
     }
@@ -4328,7 +4335,9 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     const float turn = std::hypot(f.sun.x - previous_sun_.x, f.sun.y - previous_sun_.y, f.sun.z - previous_sun_.z);
     previous_sun_ = f.sun;
     const bool stop = turn == 0 && sun_interval_ != 0;
-    if (jumped_ || turn * turn >= 0.002f) {
+    const bool sun_cut = turn * turn >= 0.002f;
+    if (sun_cut) ++sun_arc_;
+    if (jumped_ || sun_cut) {
         sun_sample_ = sun_interval_ = 0;
     } else if (turn > 0 && (sun_interval_ == 0 || frame_ - sun_sample_ >= sun_interval_)) {
         const float span = static_cast<float>(kQuantumDegrees * kPi / 180.0) / turn;
@@ -4415,7 +4424,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
         pending_interrupted_ = pending_ != nullptr;
     } else {
         gpu_key_ = 0;
-        cpu_table(r, sky, tables, CpuKeys{key, bake_key, bake_altitude, requested_ev}, table_sun, table_moon, altitude, shade, airglow, spread, settings.fixed_frames, viewer.valid);
+        cpu_table(r, sky, tables, CpuKeys{key, bake_key, bake_altitude, requested_ev, sun_arc_}, table_sun, table_moon, altitude, shade, airglow, spread, settings.fixed_frames, viewer.valid);
         if (key == lut_key_ || !pending_) gpu_bake_ = false;
         stats_.table_altitude = lut_altitude_;
         if (lut_ == 0 || lut_air_ == 0) { present(requested_ev); o.active = f.weather; return; }
