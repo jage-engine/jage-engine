@@ -53,6 +53,7 @@ struct EnginePartResult {
 [[nodiscard]] std::string part_repair(std::string_view part);
 // The line a program shows before it fetches: "this engine lacks its part dotnet (the .NET SDK, which compiles a project's C#), a download of 100.4 MB".
 [[nodiscard]] std::string missing_part_text(const EnginePart& part);
+[[nodiscard]] std::string missing_part_text(std::string_view part, std::string_view purpose, std::uint64_t download);
 // The part such a line names, anywhere in a text; empty when there is none.
 [[nodiscard]] std::string missing_part_of(std::string_view text);
 // Set to "ask", the commands fetch nothing by themselves: they end with that line and the command that fetches the part. The editor sets it for its children.

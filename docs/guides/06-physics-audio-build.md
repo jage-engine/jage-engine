@@ -281,21 +281,15 @@ The folder holds your game as `<Name>.exe`, with its icon and version, your game
 
 ## Step 10: Build and run on an Android phone
 
-Android needs Google's tools, the JAGE player for Android and a phone. The player is two files, `android-arm64-v8a` and `android-armeabi-v7a`.
-
-> [!NOTE]
-> The download of JAGE has no player for Android. If you want to make games for phones, you build the player from the source of JAGE first; `docs/manual/01-building-and-cli.md` in the source says how. If you do not, go on with step 11.
+Android needs Google's tools, the JAGE player for Android and a phone. If you do not want to make games for phones, go on with step 11.
 
 1. Install Google's tools with the first line below. The first time it stops and names the licence of these tools. Read it with `jage engine module licence android`, then run the install again with the option that the message shows.
-2. Install each of the two player files with the second line. They must be made for your version of JAGE.
+2. Load the JAGE player for Android with the second line: one file for current phones and one for older ones. If you leave it out, the first build loads them.
 3. On your phone, turn on USB debugging in the developer options, connect it with a cable, and allow the computer when the phone asks.
 
 ```sh
 jage engine module install android
-```
-
-```text
-jage export install --from <file>
+jage export install android
 ```
 
 On a Linux PC the first line needs OpenSSL 3, which almost every desktop has. If it is missing, or if you want to fetch the files with a browser, see [Downloads on Linux](../manual/28-build.md#downloads-on-linux).

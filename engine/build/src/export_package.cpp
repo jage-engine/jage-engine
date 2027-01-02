@@ -198,12 +198,17 @@ std::vector<std::string> archive_components(const ExportManifest& m, const ZipTr
 }
 
 bool open_package_bytes(std::vector<std::uint8_t> archive_bytes, std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree, ExportManifest& m,
-                        std::string& signing, std::vector<std::string>& mismatches, std::string& error) {
+                        std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own) {
     tree = std::make_shared<ZipTree>();
+    const ListedPlayer* row = own != nullptr ? player_of_archive(*own, archive_bytes) : nullptr;
     if (!tree->open_owned(std::move(archive_bytes), "", error)) { error = std::string(archive) + ": " + error; return false; }
     std::string text, sig;
     if (!read_archive_meta(*tree, archive, text, sig, error)) return false;
-    if (!read_signed_manifest(text, sig, key_file, home, m, signing, error)) return false;
+    if (std::string engine; own != nullptr && listed_signature(sig, engine)) {
+        if (!read_listed_manifest(text, engine, row, m, signing, error)) return false;
+    } else if (!read_signed_manifest(text, sig, key_file, home, m, signing, error)) {
+        return false;
+    }
     const ZipTree& t = *tree;
     // an entry is inflated only to the size its signed manifest names
     check_files(m, t.names(), archive_components(m, t), [&](const std::string& path, std::uint64_t size, std::vector<std::uint8_t>& bytes) {
@@ -294,7 +299,8 @@ bool package_signing_key(std::string_view access, std::string_view given, Signin
     return true;
 }
 
-bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const SigningKey& key, const std::string& archive, ExportPackResult& out, std::string& error) {
+bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const SigningKey& key, const std::string& archive, ExportPackResult& out, std::string& error,
+                   std::string_view in_place_of_signature) {
     std::sort(sources.begin(), sources.end(), [](const PackageSource& a, const PackageSource& b) { return a.path < b.path; });
     std::vector<ZipEntry> entries;
     entries.reserve(sources.size() + 2);
@@ -310,13 +316,14 @@ bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const 
     }
     const std::string text = write_export_manifest(m);
     entries[0].data.assign(text.begin(), text.end());
-    const std::string sig = signature_text(key, entries[0].data, m.access);
+    const std::string sig = in_place_of_signature.empty() ? signature_text(key, entries[0].data, m.access) : std::string(in_place_of_signature);
     entries[1].data.assign(sig.begin(), sig.end());
     std::vector<std::uint8_t> zip;
     if (!write_zip(entries, zip, error)) return false;
     out.archive = archive;
     out.size = zip.size();
     out.sha256 = hash_hex(zip);
+    out.manifest_sha256 = hash_hex(entries[0].data);
     if (!platform::create_directories(std::string(platform::parent_path(archive))) || !platform::write_file(archive, zip)) { error = "cannot write " + archive; return false; }
     return true;
 }

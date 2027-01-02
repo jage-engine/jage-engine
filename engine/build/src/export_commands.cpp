@@ -1,4 +1,5 @@
 // jage export: pack, install, list, remove, verify, add to a feed, the feeds this user reads and what they offer (manual 28); the MCP tool cli.export is its twin.
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <span>
@@ -6,6 +7,8 @@
 #include <vector>
 
 #include "package_internal.hpp"
+#include "jage/build/devices.hpp"
+#include "jage/build/engine_parts.hpp"
 #include "jage/build/export_install.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/feed.hpp"
@@ -61,7 +64,7 @@ std::string binding(const ExportManifest& m) { return m.compatible_from.empty() 
 
 std::string line(const ExportManifest& m, std::string_view signing) {
     return m.platform + " (" + m.display_name + ") engine " + m.engine_version + "+" + m.engine_commit + ", " + binding(m) + ", class " +
-           m.access + ", " + std::string(signing) + " signed, builds on " + joined(m.hosts) + (m.plugins.empty() ? std::string() : ", exporter plug-in for " + plugin_hosts(m)) + ", " +
+           m.access + ", " + vouched_by(signing) + ", builds on " + joined(m.hosts) + (m.plugins.empty() ? std::string() : ", exporter plug-in for " + plugin_hosts(m)) + ", " +
            std::to_string(m.files.size()) + " files, " + mib(total(m));
 }
 
@@ -110,6 +113,8 @@ int cmd_pack(std::span<const std::string_view> args, bool json) {
             o.keep_commits.emplace_back(args[i]);
         }
         else if (a == "--exporter" && v) o.exporter = std::string(args[++i]);
+        else if (a == "--listed" && v) o.listed = std::string(args[++i]);
+        else if (a == "--address" && v) o.address = std::string(args[++i]);
         else if (a == "--json") continue;
         else { std::printf("unknown argument %s\n", platform::shown_argument(a).c_str()); return 2; }
     }
@@ -153,8 +158,9 @@ int cmd_install(std::span<const std::string_view> args, bool json) {
     ProgressSink* const sink = progress.on() ? &records : nullptr;
     if (!key_files.empty()) o.key_file = key_files.front();
     InstalledExport x;
+    std::vector<InstalledExport> more;
     std::string error;
-    bool installed = false;
+    bool installed = false, listed = false;
     const bool archive = !o.from.empty() && !is_feed_url(o.from) && ((platform::exists(o.from) && !platform::is_directory(o.from)) || export_archive_name(o.from));
     if (archive && key_files.size() > 1) { std::printf("an archive is of one class: one --key-file\n"); return 2; }
     if (archive) {
@@ -163,7 +169,10 @@ int cmd_install(std::span<const std::string_view> args, bool json) {
         FeedSource source;
         installed = resolve_feed({}, o.from, token_file, pin, source, error) && install_export_from_feed({}, source, o.platform, key_files, x, error, nullptr, sink);
     } else {
-        installed = install_export_from_feeds({}, o.platform, key_files, x, error, sink);
+        // the players of this engine's own release first: for Android those the project in this folder asks for
+        installed = install_listed_players({}, o.platform, android::project_abis(platform::current_directory()), more, listed, error, sink);
+        if (installed) { x = std::move(more.front()); more.erase(more.begin()); }
+        else if (!listed) installed = install_export_from_feeds({}, o.platform, key_files, x, error, sink);
     }
     if (!installed) {
         if (progress.on()) return progress.refuse("export install failed: " + error);
@@ -173,11 +182,20 @@ int cmd_install(std::span<const std::string_view> args, bool json) {
     if (json || progress.on()) {
         Value v = manifest_json(x.manifest, x.signing);
         v.as_object().emplace_back("folder", Value(x.folder));
+        if (!more.empty()) {
+            Array also;
+            for (const InstalledExport& m : more) {
+                also.push_back(manifest_json(m.manifest, m.signing));
+                also.back().as_object().emplace_back("folder", Value(m.folder));
+            }
+            v.as_object().emplace_back("also", Value(std::move(also)));
+        }
         if (progress.on()) return progress.succeed(v);
         std::printf("%s", core::json::write(v).c_str());
         return 0;
     }
     std::printf("installed %s\n  in %s\n", line(x.manifest, x.signing).c_str(), x.folder.c_str());
+    for (const InstalledExport& m : more) std::printf("installed %s\n  in %s\n", line(m.manifest, m.signing).c_str(), m.folder.c_str());
     print_tools(x.manifest);
     return 0;
 }
@@ -330,7 +348,7 @@ int cmd_add(std::span<const std::string_view> args, bool json) {
 
 Value state_json(const PlatformState& r) {
     return Value(Object{{"platform", Value(r.platform)}, {"display_name", Value(r.display_name)}, {"state", Value(r.state)}, {"class", Value(r.access)}, {"feed", Value(r.feed)},
-                        {"file", Value(r.file)}, {"size", Value(r.size)}, {"detail", Value(r.detail)}});
+                        {"file", Value(r.file)}, {"size", Value(r.size)}, {"release", Value(r.listed)}, {"detail", Value(r.detail)}});
 }
 
 int cmd_available(std::span<const std::string_view> args, bool json) {
@@ -361,7 +379,7 @@ int cmd_available(std::span<const std::string_view> args, bool json) {
     }
     std::vector<PlatformState> rows;
     std::vector<std::string> problems;
-    if (!platform_states({}, sources, key_files, rows, problems, error)) { std::printf("%s\n", error.c_str()); return 1; }
+    if (!platform_states({}, sources, key_files, rows, problems, error, android::project_abis(platform::current_directory()))) { std::printf("%s\n", error.c_str()); return 1; }
     if (json) {
         Array out, bad;
         for (const PlatformState& r : rows) out.push_back(state_json(r));
@@ -374,11 +392,12 @@ int cmd_available(std::span<const std::string_view> args, bool json) {
         std::printf("%s (%s): %s", r.platform.c_str(), r.display_name.empty() ? r.platform.c_str() : r.display_name.c_str(), r.state.c_str());
         if (!r.access.empty()) std::printf(", class %s", r.access.c_str());
         if (!r.feed.empty()) std::printf(", from %s", r.feed.c_str());
+        if (r.listed) std::printf(", %s", download_size(r.size).c_str());
         if (!r.detail.empty()) std::printf(", %s", r.detail.c_str());
         std::printf("\n");
     }
     for (const std::string& pr : problems) std::printf("problem: %s\n", pr.c_str());
-    if (sources.empty() && !local) std::printf("no feed is configured: jage export feeds add <name> <folder or URL>\n");
+    if (sources.empty() && !local && std::ranges::none_of(rows, [](const PlatformState& r) { return r.listed; })) std::printf("no feed is configured: jage export feeds add <name> <folder or URL>\n");
     return problems.empty() ? 0 : 1;
 }
 
@@ -471,13 +490,13 @@ JAGE_COMMAND("export", "build",
              "export packages: a platform's player runtime packed into one signed archive per platform and engine commit (access class public, licensed or nda:<vendor>), with the platform's exporter as a plug-in where the engine does not build it, "
              "bound to the engine commit it was built with unless it states a range, installed per user from an archive, a folder feed or a feed service and verified at install and at every jage build that takes it; list, remove and verify the installed ones; "
              "add archives packed elsewhere, export or engine packages, to the folder feed of their class, which with --keep keeps the newest of each kind and platform, every released version and every commit --keep-commit or the feed's keep-commits.txt names; the feeds this user reads, and every platform's state for this user (installed, available, needs-licence, needs-key, not-offered)",
-             "pack --runtime <dir> (--out <file> | --feed <dir> [--keep <n> [--keep-commit <commit>]...]) [--exporter <descriptor>] [--class public|licensed|nda:<vendor>] [--compatible <from>..<below>] [--host <platform>]... [--json] | "
+             "pack --runtime <dir> (--out <file> | --feed <dir> [--keep <n> [--keep-commit <commit>]...]) [--listed <players.json> --address <URL>] [--exporter <descriptor>] [--class public|licensed|nda:<vendor>] [--compatible <from>..<below>] [--host <platform>]... [--json] | "
              "install (--from <archive> [--key-file <file>] | <platform> [--from <feed dir, URL or name>] [--token-file <file>] [--pin <sha256>] [--key-file <file>]...) [--json | --progress] | "
              "list [--from <feed dir, URL or name> [--token-file <file>] [--pin <sha256>] [--key-file <file>]...] [--json] | remove (<platform> | --key nda:<vendor>) [--json] | "
              "verify (<platform> | <archive> [--key-file <file>]) [--json] | add <archive>... --feed <dir> [--keep <n> [--keep-commit <commit>]...] [--key-file <file>] [--json] | "
              "available [--local | --from <feed dir, URL or name> [--token-file <file>] [--pin <sha256>]] [--key-file <file>]... [--json] | "
              "feeds (add <name> <folder or URL> [--token-file <file>] [--pin <sha256>] | add <name> --access-file <file> | list [--json] | remove <name> | forget <name, folder or URL>)",
              &jage::build::cmd_export, None,
-             {.values = "keep keep-commit class compatible host pin key",
-              .paths = "runtime out feed exporter from key-file token-file access-file",
+             {.values = "keep keep-commit class compatible host pin key address",
+              .paths = "runtime out feed listed exporter from key-file token-file access-file",
               .flags = "json progress local"});

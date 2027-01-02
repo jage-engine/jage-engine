@@ -12,7 +12,6 @@ namespace {
 
 constexpr std::string_view kLacks = "this engine lacks its part ";
 
-// a line per tenth of the download, so a log of a build machine stays short
 class TenthsOnTheDiagnosticLine final : public ProgressSink {
 public:
     explicit TenthsOnTheDiagnosticLine(std::string_view part) : part_(part) {}
@@ -32,8 +31,11 @@ private:
 
 }  // namespace
 
-std::string missing_part_text(const EnginePart& part) {
-    return std::string(kLacks) + part.name + " (" + std::string(engine_part_purpose(part.name)) + "), a download of " + download_size(part.download);
+std::unique_ptr<ProgressSink> detail::download_tenths(std::string_view name) { return std::make_unique<TenthsOnTheDiagnosticLine>(name); }
+
+std::string missing_part_text(const EnginePart& part) { return missing_part_text(part.name, engine_part_purpose(part.name), part.download); }
+std::string missing_part_text(std::string_view part, std::string_view purpose, std::uint64_t download) {
+    return std::string(kLacks) + std::string(part) + " (" + std::string(purpose) + "), a download of " + download_size(download);
 }
 
 std::string missing_part_of(std::string_view text) {

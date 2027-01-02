@@ -1,20 +1,25 @@
 // Export packages and exporter plug-ins (manual 28): pack, install, jage build through the installed package and its plug-in, every refusal.
 // Keys are made by the test; the platforms are invented.
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "listed_build.hpp"
+#include "jage/assets/http.hpp"
 #include "jage/build/build.hpp"
+#include "jage/build/engine_parts.hpp"
 #include "jage/build/export_install.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/exporter.hpp"
 #include "jage/build/zip.hpp"
 #include "jage/core/command.hpp"
+#include "jage/core/engine_part.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/core/version.hpp"
 #include "jage/platform/file.hpp"
@@ -926,4 +931,170 @@ JAGE_TEST(export_package, android_abi_runtimes_pack_and_install_under_distinct_a
     std::string t64, t32;
     JAGE_CHECK(p::read_text(p::join(f64.runtime, "libjage_player.so"), t64) && t64 == "player-arm64-v8a");
     JAGE_CHECK(p::read_text(p::join(f32.runtime, "libjage_player.so"), t32) && t32 == "player-armeabi-v7a");
+}
+
+namespace {
+
+// a release on this machine: the files of one folder over http, each request counted
+class ReleaseServer {
+public:
+    explicit ReleaseServer(std::string folder) : folder_(std::move(folder)) {
+        std::string error;
+        JAGE_CHECK(server_.listen("127.0.0.1", 0, nullptr, error));
+        address = "http://127.0.0.1:" + std::to_string(server_.port()) + "/";
+        thread_ = std::thread([this] {
+            server_.run([this](const jage::assets::http::Request& q, jage::assets::http::Response& a) {
+                ++hits;
+                a.status = p::read_file(p::join(folder_, q.path.substr(1)), a.body) ? 200 : 404;
+                a.content_type = "application/octet-stream";
+            }, {}, {}, [this] { return stopped_.load(); });
+        });
+    }
+    ~ReleaseServer() { stop(); }
+    void stop() {
+        stopped_ = true;
+        if (thread_.joinable()) thread_.join();
+    }
+    ReleaseServer(const ReleaseServer&) = delete;
+    ReleaseServer& operator=(const ReleaseServer&) = delete;
+    std::string address;
+    std::atomic<int> hits{0};
+private:
+    std::string folder_;
+    jage::assets::http::Server server_;
+    std::atomic<bool> stopped_{false};
+    std::thread thread_;
+};
+
+struct ListGuard {
+    explicit ListGuard(const std::string& file) { b::detail::set_player_list_for_test(file); }
+    ~ListGuard() { b::detail::set_player_list_for_test({}); }
+    ListGuard(const ListGuard&) = delete;
+    ListGuard& operator=(const ListGuard&) = delete;
+};
+
+b::ExportPackOptions listed_pack(const std::string& runtime, const std::string& out, const std::string& list, const std::string& address) {
+    b::ExportPackOptions o;
+    o.runtime = runtime;
+    o.out = out;
+    o.listed = list;
+    o.address = address;
+    return o;
+}
+
+}  // namespace
+
+JAGE_TEST(export_package, a_player_of_the_engines_own_list_installs_without_a_key_and_no_other_engine_or_changed_byte_does) {
+    const CrateGuard crate;
+    const jage::test::TempDir temp("export-listed", false);
+    const std::string dir = temp.path(), home = p::join(dir, "home"), list = p::join(dir, "engine/players.json"), archive = p::join(dir, "crate.jageexport");
+    const std::string runtime = make_runtime(p::join(dir, "runtime"), "crate");
+    std::string error;
+    b::ExportPackResult r, again;
+    if (!check_step(b::pack_export(listed_pack(runtime, archive, list, "https://example.org/v1/"), r, error), error)) return;
+    JAGE_CHECK(b::pack_export(listed_pack(runtime, p::join(dir, "again/crate.jageexport"), p::join(dir, "again/players.json"), "https://example.org/v1/"), again, error) && again.sha256 == r.sha256);
+    JAGE_CHECK(r.signing == "listed" && r.manifest.access == "public");
+    b::ExportPackOptions ranged = listed_pack(runtime, archive, list, "https://example.org/v1/");
+    ranged.compatible = "0.0.1.." + minor_after(1);
+    JAGE_CHECK(!b::pack_export(ranged, again, error) && has(error, "states no range"));
+    JAGE_CHECK(!b::pack_export(listed_pack(make_runtime(p::join(dir, "other"), "crate", "0123456789ab"), archive, list, "https://example.org/v1/"), again, error) && has(error, "its own players alone"));
+
+    b::ExportInstallOptions io;
+    io.home = home;
+    io.from = archive;
+    b::InstalledExport x;
+    // this engine has no list: no key vouches for the package
+    JAGE_CHECK(!b::install_export(io, x, error) && has(error, "does not name these bytes"));
+    {
+        const ListGuard own(list);
+        if (!check_step(b::install_export(io, x, error), error)) return;
+        bool found = false;
+        JAGE_CHECK(x.signing == "listed" && b::installed_runtime(home, "crate", x, found, error) && found && x.signing == "listed");
+        // a changed file of the installed player, and one byte more or less in an archive
+        JAGE_CHECK(p::write_text(p::join(x.runtime, "shaders/common.slang"), "// changed\n"));
+        JAGE_CHECK(!b::installed_runtime(home, "crate", x, found, error) && found && has(error, "does not verify"));
+        JAGE_CHECK(b::install_export(io, x, error) && b::installed_runtime(home, "crate", x, found, error));
+        const auto set = [](std::vector<b::ZipEntry>& entries, std::string_view name, const std::string& text) {
+            for (b::ZipEntry& e : entries) if (e.name == name) e.data.assign(text.begin(), text.end());
+        };
+        io.from = p::join(dir, "changed.jageexport");
+        JAGE_CHECK(rezip(archive, io.from, [&](auto& e) { set(e, "runtime/jage-player", "another player"); }));
+        JAGE_CHECK(!b::install_export(io, x, error) && has(error, "does not name these bytes"));
+        // the player of another release names it, and so does the refusal
+        JAGE_CHECK(rezip(archive, io.from, [&](auto& e) { set(e, b::kArchiveNames.signature, "listed " + minor_after(1) + "+0123456789ab\n"); }));
+        JAGE_CHECK(!b::install_export(io, x, error) && has(error, "a player of JAGE " + minor_after(1)) && has(error, "this is JAGE " + b::engine_version_name()));
+        // a feed's index is signed for everybody: it takes no package that only one engine vouches for
+        std::vector<b::FeedEntry> added;
+        const std::vector<std::string> archives{archive};
+        JAGE_CHECK(!b::add_to_feed(p::join(dir, "feed"), archives, {}, 0, added, error));
+    }
+    // the same version built from other sources has another list: what was installed before is no longer taken
+    bool found = false;
+    JAGE_CHECK(!b::installed_runtime(home, "crate", x, found, error) && found && has(error, "does not name these bytes"));
+    std::string text;
+    JAGE_CHECK(p::read_text(list, text));
+    text.replace(text.find(b::engine_commit_name()), b::engine_commit_name().size(), "0123456789ab");
+    JAGE_CHECK(p::write_text(p::join(dir, "foreign.json"), text));
+    const ListGuard foreign(p::join(dir, "foreign.json"));
+    JAGE_CHECK(!b::installed_runtime(home, "crate", x, found, error) && has(error, "is the list of JAGE"));
+}
+
+JAGE_TEST(export_package, a_build_fetches_the_missing_player_of_its_release_once_and_without_a_network_says_what_to_load) {
+    const CrateGuard crate;
+    const jage::test::TempDir temp("export-release", false);
+    const std::string dir = temp.path(), home = p::join(dir, "home"), list = p::join(dir, "engine/players.json"), release = p::join(dir, "release");
+    ReleaseServer server(release);
+    std::string error;
+    b::ExportPackResult r;
+    if (!check_step(b::pack_export(listed_pack(make_runtime(p::join(dir, "runtime"), "crate"), p::join(release, "crate.jageexport"), list, server.address), r, error), error)) return;
+    std::uint64_t both_sizes = 0;
+    for (const std::string abi : {"arm64-v8a", "armeabi-v7a"}) {
+        const std::string rt = p::join(dir, "rt-" + abi);
+        JAGE_CHECK(p::create_directories(rt) && p::write_text(p::join(rt, "libjage_player.so"), "player-" + abi));
+        JAGE_CHECK(p::write_text(p::join(rt, "runtime.json"), "{\"platform\":\"android\",\"abi\":\"" + abi + "\",\"family\":\"mobile\",\"graphics\":\"vulkan\",\"commit\":\"" + b::engine_commit_name() + "\"}\n"));
+        JAGE_CHECK(check_step(b::pack_export(listed_pack(rt, p::join(release, abi + ".jageexport"), list, server.address), r, error), error));
+        both_sizes += r.size;
+    }
+    const ListGuard own(list);
+    const EnvVar env("JAGE_EXPORT_HOME", home), part_env("JAGE_ENGINE_PARTS", "ask");
+    struct Provider {
+        Provider() { jage::core::set_engine_part_provider({&b::engine_lacks, &b::fetch_for_command, &b::part_repair}); }
+        ~Provider() { jage::core::set_engine_part_provider({}); }
+    } const provider;
+    // every platform's state without a feed and without a request
+    const auto state_of = [&](std::string_view name, std::span<const std::string> abis = {}) {
+        std::vector<b::PlatformState> rows;
+        std::vector<std::string> problems;
+        JAGE_CHECK(b::platform_states(home, {}, {}, rows, problems, error, abis) && problems.empty());
+        const auto it = std::find_if(rows.begin(), rows.end(), [&](const b::PlatformState& s) { return s.platform == name; });
+        return it != rows.end() ? *it : b::PlatformState{};
+    };
+    JAGE_CHECK(state_of("crate").state == "available" && state_of("crate").listed && state_of("crate").size > 0 && state_of("crate").file == "crate.jageexport");
+    JAGE_CHECK(state_of("android").state == "available" && state_of("android").size == both_sizes && state_of("android-arm64-v8a").platform.empty());
+    const std::vector<std::string> nobodys{"x86_64"};
+    JAGE_CHECK(state_of("android", nobodys).state == "not-offered");
+
+    b::BuildOptions bo;
+    bo.project = make_project(p::join(dir, "project"));
+    bo.platform = "crate";
+    bo.out = p::join(dir, "out");
+    b::BuildResult built;
+    JAGE_CHECK(!listed_build(bo, built, error) && has(error, "this engine lacks its part crate (the player for Crate), a download of ") && has(error, "jage export install crate") && server.hits == 0);
+    JAGE_CHECK(p::set_env("JAGE_ENGINE_PARTS", ""));
+    JAGE_CHECK(check_step(listed_build(bo, built, error), error) && server.hits == 1);
+    JAGE_CHECK(check_step(listed_build(bo, built, error), error) && server.hits == 1 && state_of("crate").state == "installed");
+
+    // both ABIs by the platform's name, one that is there stays
+    std::vector<b::InstalledExport> installed;
+    bool named = false;
+    const std::vector<std::string> one{"arm64-v8a"}, both{"arm64-v8a", "armeabi-v7a"};
+    JAGE_CHECK(check_step(b::install_listed_players({}, "android", one, installed, named, error), error) && installed.size() == 1 && server.hits == 2);
+    JAGE_CHECK(check_step(b::install_listed_players({}, "android", both, installed, named, error), error) && installed.size() == 2 && server.hits == 3);
+    JAGE_CHECK(state_of("android").state == "installed");
+    JAGE_CHECK(!b::install_listed_players({}, "nothing", both, installed, named, error) && !named);
+
+    JAGE_CHECK(b::remove_export({}, "crate", error));
+    server.stop();
+    JAGE_CHECK(!b::install_listed_players({}, "crate", {}, installed, named, error) && named && has(error, "the server does not answer") && has(error, server.address + "crate.jageexport") &&
+               has(error, "jage export install --from <file>"));
 }

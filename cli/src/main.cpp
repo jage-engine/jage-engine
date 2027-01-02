@@ -3,6 +3,7 @@
 #endif
 #ifdef JAGE_CLI_ENGINE_PARTS
 #include "jage/build/engine_parts.hpp"
+#include "jage/build/export_install.hpp"
 #include "jage/build/shared_shaders.hpp"
 #endif
 #include <cstddef>
@@ -178,7 +179,7 @@ int main(int argc, char** argv) {
 #endif
     prepare_process_clr_env(argc, argv);
 #ifdef JAGE_CLI_ENGINE_PARTS
-    jage::core::set_engine_part_provider({&jage::build::running_engine_lacks, &jage::build::fetch_part_for_command, &jage::build::part_repair});
+    jage::core::set_engine_part_provider({&jage::build::engine_lacks, &jage::build::fetch_for_command, &jage::build::part_repair});
     jage::build::share_compiled_shaders();
 #endif
     const int code = dispatch(argc, argv);

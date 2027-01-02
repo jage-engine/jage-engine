@@ -12,6 +12,7 @@
         "feed": "string",
         "file": "string",
         "size": "integer",
+        "release": "boolean",
         "detail": "string"
       }
     ],

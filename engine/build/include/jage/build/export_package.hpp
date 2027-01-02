@@ -135,7 +135,8 @@ struct FeedPruned {
 struct ExportPackResult {
     ExportManifest manifest;
     std::string archive, sha256;
-    std::string signing;  // development, release or vendor; build for an engine's own folder with the key of that build (engine_build_key)
+    std::string manifest_sha256;
+    std::string signing;  // development, release or vendor; listed for a player this engine's list names; build for an engine's own folder with the key of that build (engine_build_key)
     std::uint64_t size = 0;
     FeedPruned pruned;    // of the feed it went into
 };

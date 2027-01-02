@@ -73,7 +73,16 @@ bool check_installed(const std::string& folder, std::string_view home, Installed
         error = folder + " holds no signed manifest: install the package again";
         return false;
     }
-    if (!detail::read_signed_manifest(text, sig, {}, home, out.manifest, out.signing, error) || !export_installs_here(out.manifest, error)) return false;
+    if (std::string engine; listed_signature(sig, engine)) {
+        PlayerList own;
+        if (!own_player_list(own, error)) return false;
+        const std::string hash = hash_hex(std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+        const auto row = std::find_if(own.players.begin(), own.players.end(), [&](const ListedPlayer& p) { return p.manifest == hash; });
+        if (!read_listed_manifest(text, engine, row != own.players.end() ? &*row : nullptr, out.manifest, out.signing, error)) return false;
+    } else if (!detail::read_signed_manifest(text, sig, {}, home, out.manifest, out.signing, error)) {
+        return false;
+    }
+    if (!export_installs_here(out.manifest, error)) return false;
     out.folder = folder;
     out.runtime = platform::join(folder, std::string(kExportRuntimeFolder));
     if (!files) return true;

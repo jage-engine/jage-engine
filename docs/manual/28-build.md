@@ -116,7 +116,7 @@ A release build is the one you give to players. A test build is for trying the g
 
 Make Linux builds on Linux. `jage build` also makes a Linux build on a Mac, and a Linux test build on a Windows PC and a Windows test build on Linux, but no game made that way has been started on the other system.
 
-A player is the part of JAGE that runs your game on a platform. The zip holds the one for your own computer. The players for Android and iOS are files of their own, and the download has none of them: you build them from the source of JAGE, where `docs/manual/01-building-and-cli.md` says how.
+A player is the part of JAGE that runs your game on a platform. The zip holds the one for your own computer. The players for Android and iOS are files of their own beside the zip, and JAGE loads the one it needs by itself: the first build for a phone names it with its size, loads it once and goes on. `jage export install android` or `ios` loads it before that.
 
 The players for Windows and Linux on another system come from a feed: `jage export install windows --from <feed>` (section "Export packages"). Without a feed a computer builds for its own system.
 
@@ -157,6 +157,7 @@ You can also download the files with a browser and give them to JAGE:
 | What you want | How |
 |---|---|
 | The Android tools | `jage engine module plan android` lists the files. Save them all in one folder, each under the name in the list, and add `--archives <folder>` to the install. |
+| The player for Android or iOS | Take the file `JAGE-<version>-player-android-arm64-v8a.jageexport`, `JAGE-<version>-player-android-armeabi-v7a.jageexport` or `JAGE-<version>-player-ios.jageexport` from the page of your version of JAGE on GitHub. `jage export install --from <file>` installs it. |
 | The licence of these tools | `jage engine module licence android --archives <folder>` reads it from the same folder. |
 | A player or an engine from a feed | Ask whoever runs the feed for the file. `jage export install --from <file>` takes a player, `jage engine install --from <file>` an engine. |
 | A pack of a shared library | Save its `index.json` and the pack file it names in one folder, and name that folder in place of the address. |
@@ -166,15 +167,15 @@ JAGE checks the size and the SHA-256 of a tool before it installs it. A wrong fi
 
 ### Android
 
-An Android build needs two things besides the zip: Google's tools and the player for Android. The player comes as two files, `android-arm64-v8a` for current phones and `android-armeabi-v7a` for older ones, and a build takes both. The download has neither: you build them from the source of JAGE, where `docs/manual/01-building-and-cli.md` says how.
+An Android build needs two things besides the zip: Google's tools and the player for Android. The player comes as two files, `android-arm64-v8a` for current phones and `android-armeabi-v7a` for older ones, and a build takes both.
 
 1. Install the tools once, as in "Platform modules" above.
-2. Install each of the two player files with the first command below. They must be made for your version of JAGE.
+2. Load both players with the first command below. You can leave this out: the build then loads them itself. A player belongs to one version of JAGE; the one of another version is refused.
 3. Set `settings.player.bundle_identifier` in `project.json`, for example to `com.example.mygame`. A store never lets you change it later.
 4. Build the app and check it.
 
-```text
-jage export install --from <file>
+```sh
+jage export install android
 ```
 
 ```sh
@@ -229,11 +230,11 @@ An iPhone or iPad:
 2. Open **Settings**, then **Privacy & Security**, and turn on **Developer Mode**. The device restarts and asks once more.
 3. In Xcode, open **Settings**, then **Accounts**, add your Apple ID and create an **Apple Development** certificate.
 4. Create a development profile for the app's identifier, with this device in it, and download it.
-5. Install the player for iOS with the first command below. The download has none: you build it from the source of JAGE, where `docs/manual/01-building-and-cli.md` says how.
+5. Load the player for iOS with the first command below, or leave it to the build. It is for devices: the simulator of Xcode cannot show a game.
 6. Build, install and start the game with your certificate and the profile. Without them the command does not install.
 
-```text
-jage export install --from <file>
+```sh
+jage export install ios
 ```
 
 ```sh
@@ -1241,7 +1242,7 @@ A Linux client is a plain folder that starts from any working directory and afte
 A platform's player runtime travels as an export package (slice E2): one archive per platform and engine commit, which `jage export install` puts below the user's own folder and `jage build --platform` takes without `--runtime`. The installed engine itself travels in the same format with the kind `engine` (chapter 01, "Engine packages"). All of it is tool code of `jage`, the editor and the MCP server (the library `jage::packages` and `jage::export_feed`, section "Run-time cost" below; `jage/build/export_package.hpp`, `export_install.hpp`, `feed.hpp`, `feed_service.hpp`): a built player runs none of it and ships nothing of it, so it costs a player nothing.
 
 ```sh
-jage export pack --runtime <dir> (--out <file> | --feed <dir> [--keep <n> [--keep-commit <commit>]...]) [--class public|licensed|nda:<vendor>] [--compatible <from>..<below>] [--host <platform>]... [--json]
+jage export pack --runtime <dir> (--out <file> | --feed <dir> [--keep <n> [--keep-commit <commit>]...]) [--listed <players.json> --address <URL>] [--class public|licensed|nda:<vendor>] [--compatible <from>..<below>] [--host <platform>]... [--json]
 jage export install (--from <archive> [--key-file <file>] | <platform> [--from <feed dir, URL or name>] [--token-file <file>] [--pin <sha256>] [--key-file <file>]...) [--json | --progress]
 jage export list [--from <feed dir, URL or name> [--token-file <file>] [--pin <sha256>] [--key-file <file>]...] [--json]
 jage export remove (<platform> | --key nda:<vendor>) [--json]
@@ -1303,6 +1304,18 @@ Each class has a key of its own. A development key's seed is the SHA-256 of "JAG
 Configure both public keys when packaging an engine for distribution. Keep the two signing identities separate.
 
 A key file is `{"format": "jage-export-key", "class": "nda:<vendor>", "public_key": "<64 hex digits>"}`. `jage export install --key-file <file>` checks the package with it and keeps it as `<home>/keys/<vendor>.json` for every build after; `jage export remove --key nda:<vendor>` removes it, and the installed packages of that class stop verifying. A vendor's name is lower-case letters, digits and hyphens. The engine tree names the two classes and holds their two public keys, nothing else: a vendor's packages, key and feed never pass through it, and the tests use an invented vendor.
+
+### The players of a release
+
+A release holds the players for Android and iOS as export packages of their own beside the engines, and each engine knows its players by itself: no key, no feed.
+
+- **The list.** `share/jage/players.json` of an installed engine names the engine (`engine`, `commit`), the `address` the release is loaded from, and for each player `name` (the platform its package installs), `platform`, `abi`, `display_name`, `file`, `size`, `sha256` of the archive and `manifest`, the SHA-256 of the manifest inside, which names every file with its own. The engine's signed manifest and, on a Mac, Apple's signature cover the list like every other file of the engine. `jage export pack --listed <players.json> --address <URL>` packs a player and puts its row into the list; it refuses a runtime of another commit, a range and a feed.
+- **The package.** In the place of the class signature `jage-export.sig` holds `listed <version>+<commit>`, the engine the player belongs to. An install and `jage export verify` take such a package only when the list of the running engine names exactly these bytes, and a build takes the installed one only when the list names its manifest, every file hashed again. Every other package needs its class's key as before, and no feed takes a listed one.
+- **Another version.** The refusal names both: "this is a player of JAGE 0.2.3, and this is JAGE 0.2.2: take the player of JAGE 0.2.2". Two engines of one version and different commits are named with their commits.
+- **Loading.** `jage build --platform android` without a player names it with its size, loads it once from `address` and goes on, as with a part of the engine (chapter 01, "Engine parts"); a part name such as `android-arm64-v8a` in a message is the player's. `JAGE_ENGINE_PARTS=ask` and a call of the MCP server end with the command instead; `jage build --load-player` loads it under `ask` too, as the editor's build does after a person said yes, and `--progress` counts the download in bytes. `jage export install android` takes the ABIs of the project in the current folder (`settings.player.android_abis`), elsewhere both; one that is installed and whole stays, and under `--json` the second player stands in `also`. Without a network the sentence names the file's address and `jage export install --from <file>`.
+- **What is there.** `jage export available` and `jage doctor` answer from the list without a feed: a player that is not installed is `available` from "the release of JAGE <version>" with its size. The row `android` is installed when both ABIs are.
+
+An engine you build yourself has no such list and takes a player of its own build through `JAGE_PLAYER_RUNTIMES`, `--runtime` or a signed package. Tests: `build.export_package` (`a_player_of_the_engines_own_list_installs_without_a_key_and_no_other_engine_or_changed_byte_does`, `a_build_fetches_the_missing_player_of_its_release_once_and_without_a_network_says_what_to_load`).
 
 ### Installed packages
 

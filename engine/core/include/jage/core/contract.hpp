@@ -12,7 +12,7 @@ struct ToolContract {
     int minor;
 };
 // cmake/JageContract.cmake reads this line for engine.json: keep its form
-inline constexpr ToolContract kToolContract{1, 23};
+inline constexpr ToolContract kToolContract{1, 24};
 
 // One shape file of cli/contract/v<major>/, compiled in.
 struct ContractShape {

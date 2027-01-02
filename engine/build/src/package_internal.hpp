@@ -15,6 +15,7 @@
 #include "jage/build/package_archive.hpp"
 #include "jage/build/zip.hpp"
 #include "jage/build/package_io.hpp"
+#include "jage/build/player_list.hpp"
 #include "jage/core/json.hpp"
 #include "jage/platform/file.hpp"
 
@@ -50,9 +51,10 @@ void restore_vendor_key(const KeptKey& kept);
 // an archive read once into memory, its stored manifest's signature verified, the manifest read, every file it holds against the manifest (inflated to the size it names at most)
 [[nodiscard]] bool open_package(std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree, ExportManifest& m, std::string& signing,
                                 std::vector<std::string>& mismatches, std::string& error);
-// the same over bytes already read and checked (a feed's archive against its index), which the tree keeps; `archive` names them in errors
+// the same over bytes already read and checked (a feed's archive against its index), which the tree keeps; `archive` names them in errors;
+// `own`: this engine's list, with which a player of its own may come without a class signature
 [[nodiscard]] bool open_package_bytes(std::vector<std::uint8_t> bytes, std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree,
-                                      ExportManifest& m, std::string& signing, std::vector<std::string>& mismatches, std::string& error);
+                                      ExportManifest& m, std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own = nullptr);
 // the signature of a manifest's text checked with the key of `kind` (export and engine share the export keys) and the class it names; no byte is parsed
 [[nodiscard]] bool verify_manifest_signature(std::string_view kind, std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportKey& key,
                                              std::string& error);
@@ -61,6 +63,8 @@ void restore_vendor_key(const KeptKey& kept);
                                           std::string_view what, ExportKey& key, std::string& error);
 // development, release or vendor
 [[nodiscard]] std::string signing_of(const ExportKey& key);
+// The manifest of a player without a class signature, which names `engine` in its place: read only when that is this engine and its list names these bytes (`row`, null for none).
+[[nodiscard]] bool read_listed_manifest(std::string_view text, const std::string& engine, const ListedPlayer* row, ExportManifest& m, std::string& signing, std::string& error);
 // a signature file's line: the Ed25519 signature of `bytes` as hex and the class whose key made it
 [[nodiscard]] std::string signature_text(const SigningKey& key, std::span<const std::uint8_t> bytes, std::string_view access);
 // a folder feed's index (16 MiB at most) and the signatures that may belong to it: index.sig and, while a writer is between its steps, index.sig.next;
@@ -81,7 +85,8 @@ struct PackageSource {
     bool executable = false;
 };
 // the files read and hashed into `m.files` in path order, the manifest signed with `key`, the archive written
-[[nodiscard]] bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const SigningKey& key, const std::string& archive, ExportPackResult& out, std::string& error);
+[[nodiscard]] bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const SigningKey& key, const std::string& archive, ExportPackResult& out, std::string& error,
+                                 std::string_view in_place_of_signature = {});
 // The optional list `modules` of a manifest or an index entry: an engine's modules by name, sorted.
 [[nodiscard]] bool module_names(const core::json::Value& v, const std::string& where, std::vector<std::string>& out, std::string& error);
 // The names of the modules engine.json and runtime.json list as objects, sorted.
@@ -192,6 +197,10 @@ struct Download {
 [[nodiscard]] bool fetch_file(std::string_view home, const FeedSource& s, const std::string& access, const std::string& name, std::uint64_t size, const std::string& sha256, Download& out,
                               std::string& error, ProgressSink* progress = nullptr, bool* needs_access = nullptr);
 [[nodiscard]] bool fetch_archive(std::string_view home, const FeedSource& s, const FeedEntry& e, Download& out, std::string& error, ProgressSink* progress = nullptr);
+// A player of this engine's list fetched from the release's address the same way; the refusal says what to load by hand and where to put it.
+[[nodiscard]] bool fetch_player(std::string_view home, const PlayerList& list, const ListedPlayer& p, Download& out, std::string& error, ProgressSink* progress = nullptr);
+// a sink that says a tenth of a download at a time on the diagnostic line, so a log of a build machine stays short
+[[nodiscard]] std::unique_ptr<ProgressSink> download_tenths(std::string_view name);
 // the same kept in memory, no file written
 [[nodiscard]] bool fetch_archive_bytes(const FeedSource& s, const FeedEntry& e, std::vector<std::uint8_t>& body, std::string& error, ProgressSink* progress = nullptr);
 
