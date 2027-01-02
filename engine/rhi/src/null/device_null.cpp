@@ -126,7 +126,10 @@ public:
         if (!facts_.device_name.empty()) caps_.device_name = "null (" + facts_.device_name + ")";
         caps_.unified_memory = true;
         caps_.timestamps = true;
-        textures_idx_.reset(desc.bindless_textures, desc.bindless_global, nullptr);
+        if (desc.table && desc.table->capabilities.window_first > 0) {
+            const auto& c = desc.table->capabilities;
+            textures_idx_.reset(desc.bindless_textures, c.window_first, nullptr, c.window_handles, c.window_handles, c.window_first);
+        } else textures_idx_.reset(desc.bindless_textures, desc.bindless_global, nullptr);
         texture_table_ = &textures_idx_;
         buffers_idx_.reset(desc.bindless_buffers, desc.bindless_global, nullptr);
         if (desc.table != nullptr) {

@@ -1455,11 +1455,11 @@ std::uint32_t BindlessTable::take_window(std::uint32_t w) {
     if (i != kInvalidBindless) ++window_live_[w];
     return i;
 }
-// texture slots: a primary goes to a pool window with room, else the highest empty window becomes one
+// Pool windows grow down from the top and leave window 0 for draws without material textures.
 std::uint32_t BindlessTable::take_pool() {
-    for (std::uint32_t w = static_cast<std::uint32_t>(window_kind_.size()); w-- > 0;)
+    for (std::uint32_t w = static_cast<std::uint32_t>(window_kind_.size()); w-- > 1;)
         if (window_kind_[w] == kWindowPool) if (const std::uint32_t i = take_window(w); i != kInvalidBindless) return i;
-    for (std::uint32_t w = static_cast<std::uint32_t>(window_kind_.size()); w-- > 0;) {
+    for (std::uint32_t w = static_cast<std::uint32_t>(window_kind_.size()); w-- > 1;) {
         if (window_kind_[w] != kWindowEmpty || window_live_[w] != 0) continue;
         window_kind_[w] = kWindowPool;
         return take_window(w);

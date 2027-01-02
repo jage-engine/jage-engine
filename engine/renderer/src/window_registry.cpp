@@ -45,13 +45,15 @@ std::uint32_t WindowRegistry::place_in_set(std::span<std::uint32_t* const> field
     std::vector<std::uint32_t> key = set;
     if (!pairs.empty()) key.push_back(0);
     for (const auto& [p, tag] : pairs) { key.push_back(p); key.push_back(tag); }
+    // Window 0 stays empty for the sky and full-screen passes.
+    if (key.empty()) return 0;
     std::uint32_t window = rhi::kBindlessGlobalWindow;
     if (const auto it = by_set_.find(key); it != by_set_.end()) {
         window = it->second;
     } else {
-        // a fresh window: the lowest one no set holds and no texture uses (pool windows and windows a release has not freed yet report less)
+        // Pool windows and pending releases report fewer free entries.
         const std::uint32_t n = rhi::bindless_windows(caps);
-        for (std::uint32_t w = 0; w < n && window == rhi::kBindlessGlobalWindow; ++w)
+        for (std::uint32_t w = 1; w < n && window == rhi::kBindlessGlobalWindow; ++w)
             if (!by_window_.contains(w) && device_.bindless_free(w) == caps.window_handles) window = w;
         if (window == rhi::kBindlessGlobalWindow) {
             std::string names;

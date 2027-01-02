@@ -40,6 +40,7 @@
 #include "render_scene.hpp"
 #include "jage/renderer/sky_tables.hpp"
 #include "jage/renderer/test_scene.hpp"
+#include "jage/rhi/device_table.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/rhi/shader_code.hpp"
 #include "jage/scene/components.hpp"
@@ -2065,4 +2066,50 @@ JAGE_TEST(cullgpu, a_partly_resident_store_draws_the_same_prefix_on_both_stages)
     device.store_memory(budget * divisor);
     const auto ranges = frame(rn::CullStage::Cpu, 12);
     if (rn::gpu_cull_capable(device.capabilities())) JAGE_CHECK(frame(rn::CullStage::Gpu, 12) == ranges);
+}
+
+JAGE_TEST(floor, window_0_is_the_empty_sets_on_texture_slots) {
+    const auto check = [](r::Device& device) {
+        const r::Capabilities& caps = device.capabilities();
+        rn::MaterialStore materials(device);
+        rn::WindowRegistry& registry = *materials.window_registry();
+        JAGE_CHECK(registry.per_set());
+        std::vector<r::TextureHandle> textures;
+        std::vector<std::uint32_t> index;
+        for (int i = 0; i < 10; ++i) {
+            r::TextureDesc td;
+            td.type = i == 0 ? r::TextureType::TextureCube : r::TextureType::Texture2D;
+            td.usage = r::TextureUsage::Sampled | r::TextureUsage::Bindless;
+            td.residency = r::BindlessResidency::Window;
+            textures.push_back(device.create_texture(td));
+            index.push_back(device.bindless_index(textures.back()));
+        }
+        const std::uint64_t errors = jage::core::diagnostic_counts().error;
+        std::vector<std::uint32_t*> fields;
+        for (std::uint32_t& i : index) fields.push_back(&i);
+        std::uint32_t held = rn::WindowRegistry::kAnyWindow;
+        const std::uint32_t first = registry.place(fields, rn::WindowRegistry::Holder::Material, rn::WindowRegistry::kAnyWindow, &held);
+        std::uint32_t none = 0;
+        std::uint32_t* empty_fields[] = {&none};
+        std::uint32_t empty_held = 7;
+        const std::uint32_t empty = registry.place(empty_fields, rn::WindowRegistry::Holder::Material, rn::WindowRegistry::kAnyWindow, &empty_held);
+        JAGE_CHECK(first == 1 && held == first && r::bindless_window(index[0], caps) == first);
+        JAGE_CHECK(empty == 0 && empty_held == rn::WindowRegistry::kAnyWindow && registry.holders(0) == 0);
+        JAGE_CHECK(device.bindless_free(0) == caps.window_handles && jage::core::diagnostic_counts().error == errors);
+        registry.drop(first);
+        for (const r::TextureHandle h : textures) device.destroy(h);
+    };
+    r::DeviceTable slots;
+    slots.capabilities.binding = r::BindingModel::TextureSlots;
+    slots.capabilities.window_first = 256;
+    slots.capabilities.window_handles = 16;
+    r::DeviceDesc desc;
+    desc.prefer_native = false;
+    desc.table = &slots;
+    const auto stand_in = r::create_device(desc);
+    JAGE_CHECK(stand_in != nullptr);
+    if (stand_in) check(*stand_in);
+    for (const r::DeviceClass cls : {r::DeviceClass::Gl31, r::DeviceClass::Gl30}) {
+        if (auto dev = jage::test::create_gles_device(cls, "the empty window of texture slots")) check(*dev);
+    }
 }

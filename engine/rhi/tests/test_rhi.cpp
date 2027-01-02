@@ -1575,6 +1575,15 @@ JAGE_TEST(null, a_slots_window_gives_a_global_texture_an_alias_of_its_own) {
     JAGE_CHECK(mirrored.alias(g, 1) == g);
 }
 
+JAGE_TEST(null, the_texture_pool_leaves_window_zero_empty_even_when_full) {
+    r::BindlessTable table;
+    table.reset(256 + 2 * 16, 256, nullptr, 16, 16, 256);
+    for (int i = 0; i < 16; ++i)
+        JAGE_CHECK(table.window_of(table.allocate(r::BindlessResidency::Window)) == 1);
+    JAGE_CHECK(table.allocate(r::BindlessResidency::Window) == r::kInvalidBindless);
+    JAGE_CHECK(table.free_in(0) == 16);
+}
+
 // A texture read with two samplers on texture slots takes two entries of one window, both freed with the window.
 JAGE_TEST(null, a_second_alias_in_a_slots_window_is_an_entry_of_its_own) {
     constexpr std::uint32_t kGlobal = 256, kSlots = 16, kWindows = 8, kCapacity = kGlobal + kSlots * kWindows;

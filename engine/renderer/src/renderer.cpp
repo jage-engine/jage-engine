@@ -6329,7 +6329,12 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             }
             run_end = 0;
             for (std::size_t i = from; i <= to; ++i) {
-                if (i == sky_at) { draw_skybox(ctx.list, samples, settings.width, settings.height, sky_form, frame_ldr, lit_clear); first = true; }
+                if (i == sky_at) {
+                    // The preceding material may have taken the only cube unit.
+                    if (device_.capabilities().binding == r::BindingModel::TextureSlots) windows.use(0);
+                    draw_skybox(ctx.list, samples, settings.width, settings.height, sky_form, frame_ldr, lit_clear);
+                    first = true;
+                }
                 if (i == draws_at && !draws.empty()) {
                     for (const PassDraw& d : draws) d.draw(ctx);
                     ctx.list.set_viewport(r::Viewport{0, 0, static_cast<float>(settings.width), static_cast<float>(settings.height), 0, 1});

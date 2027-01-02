@@ -824,7 +824,8 @@ every platform, so the storage-buffer path sees the same indices):
 - `Capabilities::window_handles` and `window_first` give the window geometry: 8192 and 0 on the table
   devices, 16 and 256 on texture slots, whose `BindlessTable` mirrors no global entry into the windows
   and puts each window-residency primary into a pool window taken from the top, which no holder
-  selects; a material window then holds only the aliases its holders made. So there
+  selects. The pool stops at window 1 even when full. The renderer leaves window 0 empty for
+  draws without material textures. A material window holds only the aliases its holders made. So there
   `bindless_alias(index, window)` of a global texture makes an alias in that window, where a table
   device answers with the global index, which its windows mirror (test `rhi.null`
   `a_slots_window_gives_a_global_texture_an_alias_of_its_own`). `bindless_unalias(alias)`
@@ -1219,6 +1220,10 @@ The test `rhi.external` clears an inherited `JAGE_RHI_NO_NATIVE_DEVICE=1` only w
 Code that records through a vendor library instead of the RHI (XeSS, chapter 15, "Upscalers") reaches the backend's own objects through one narrow escape. `Device::native_device()` hands out the backend's device (D3D12: `ID3D12Device*`), and `CommandList::run_native(textures, fn, user)` calls `fn(context, user)` with a `NativeCommandContext`: the backend, the native device and list (D3D12: `ID3D12GraphicsCommandList*`) and, per `NativeTexture` (at most `kMaxNativeTextures`, 8), its resource (`ID3D12Resource*`) and the native state of the `ResourceState` the caller holds it in. The RHI keeps no state per texture, so the caller's barriers put each texture in that state first, as a render-graph pass's reads and writes do: on D3D12 `ShaderRead` is `PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE` and `ShaderWrite` is `UNORDERED_ACCESS`, and the native code leaves every texture in the state it found it in. It runs outside render passes, inside a compute pass or between passes. Afterwards the D3D12 list sets its descriptor heaps again and forgets its pipeline, so the next `set_pipeline` binds root signature, pipeline and root parameters again; a dispatch without one is the usual error. `run_native` returns `fn`'s result; Metal, Vulkan, OpenGL ES, null, removed lists and external backends without their own override return false without calling `fn`, and `native_device()` is null there. The test `rhi.reference` (`storage_a_dispatch_after_native_commands_binds_again`) binds a descriptor heap of its own inside the native call and checks that the dispatch after it still writes the right mip on D3D12, and that every other backend answers false and dispatches the same; `rhi.null` checks the null device's answer.
 
 ## Device tables
+
+On a null device a table with a positive `window_first` gives the texture pool the same window
+size and starting index as the slot device. This lets `renderer.floor` check the empty window
+and the placement of material textures even on hosts without GL.
 
 A device table is what a real device answered: its `Capabilities` and, for each format, the usages it takes (`DeviceTable`, `jage/rhi/device_table.hpp`). A null device made with `DeviceDesc::table` answers as that device, so a renderer on it asks for the programs a start on the real one asks for, on a machine that has no such device. That is how the engine's build finds what to compile (chapter 07, "The shaders an engine brings"), and how `jage build --shaders-only --device-table <name>` compiles a project's shaders on a machine without a graphics device (chapter 28, "Precompiled shaders").
 

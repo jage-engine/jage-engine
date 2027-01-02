@@ -116,7 +116,8 @@ if(JAGE_TSAN_MESA_ENV)
              floor.captured_skinning_equals_cs_skin_within_the_position_bound
              floor.gl_previous_vertex_stream_carries_flag_motion
              floor.the_terrain_base_map_bakes_and_draws_on_the_texture_slots_classes
-             floor.terrain_lit_takes_the_decal_buffers_on_gl_devices_of_either_class)
+             floor.terrain_lit_takes_the_decal_buffers_on_gl_devices_of_either_class
+             floor.window_0_is_the_empty_sets_on_texture_slots)
     set_tests_properties(renderer.floor_gl PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};${_jage_metal_validation_env};${JAGE_TSAN_MESA_ENV}")
 endif()
 # the quality matrix's calibration on Metal, where its bounds were measured (manual 15, "Quality matrix")

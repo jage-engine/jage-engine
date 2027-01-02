@@ -16177,6 +16177,8 @@ a no-op elsewhere):
   `bind_post_texture` with the texture store's key), and FXAA and the temporal sharpening the
   custom grain where they apply it; other devices declare as before. Undeclared, the lookup read
   white on `gl31` and `gl30` (`renderer.grading` `urp_modes_colour_lookup_and_lens_dirt`).
+- On texture slots the forward pass selects window 0 before drawing the sky. Otherwise the previous
+  material can use the one cube unit that the sky needs, and the device refuses the draw.
 
 `renderer.floor a_checker_texture_keeps_its_point_linear_and_repeat_samplers_in_unlit_and_lit`
 draws an 8 x 8 checker on a plane, tiled twice, sampled point and bilinear with repeat, in Unlit
@@ -20049,14 +20051,17 @@ texture field to its index in the chosen window.
   an alias of each window texture not there yet, without holders.
 - Texture slots (windows of 16 handles, chapter 08, "OpenGL ES device"): a window is keyed by the
   sorted set of distinct window textures it serves. A holder whose set equals a held one's takes that
-  window and its aliases; any other set opens the lowest window no set holds and no texture uses; no
-  holder joins a window with textures it does not read, so a draw binds only what it samples. The
-  empty set is a set like another. `MaterialStore::remove`, a decal's removal and a re-add with
+  window and its aliases. A new nonempty set opens the lowest free window from 1 up. A draw
+  then binds only the textures it samples. Window 0 stays empty for the sky, camera background,
+  post passes and materials with no window textures. These draws take no holder. This keeps a
+  previous material's cube and 2D textures from taking the units those passes need
+  (`renderer.floor` `window_0_is_the_empty_sets_on_texture_slots`).
+  `MaterialStore::remove`, a decal's removal and a re-add with
   another set drop one holder; the last one's drop calls `Device::bindless_window_release`, which
   frees the aliases after the frames in flight. A texture-draw pair holds its window until the
   texture store removes either texture, so a pair drawn every frame keeps one window. The caller's
   window hint is not used. A set that finds no window is a `renderer` error that names the set's
-  texture indices; the 4079 windows bound the number of distinct sets, not of materials.
+  texture indices. Of the 4079 GL windows, up to 4078 are shared by nonempty sets and primary textures.
 - A twin (`WindowRegistry::Twin`, a field and a tag) asks for a second index of its field's texture
   in the holder's window, one per tag: the window's key is then the set followed by the sorted
   (texture, tag) pairs, a holder with the same twins shares the window and their indices, and the
