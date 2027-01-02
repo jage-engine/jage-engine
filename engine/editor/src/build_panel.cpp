@@ -256,6 +256,7 @@ CommandResult build_run(Session& s, const CommandArgs& a) {
             args.push_back("--json");
             return saved_first(in, "build.run", a, {.all = true}, true, [title, args = std::move(args), wait = a.flag("wait")](Session& to) {
                 std::string program, error;
+                if (!to.settle_work(error)) return CommandResult::fail("cannot build yet: " + error);  // what the save began
                 if (!to.tool_program(program, error)) return CommandResult::fail(error);
                 return start_operation(to, platform::OperationDesc{title, platform::ProgramClass::Engine, std::move(program), args, "build"}, wait, [](Session& session, const platform::OperationState&) { session.touch("build"); });
             });

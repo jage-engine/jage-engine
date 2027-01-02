@@ -22,6 +22,7 @@ CommandResult asset_derive(Session& s, const CommandArgs& a) {
     // the child reads the files
     return saved_first(s, "asset.derive", a, {.all = true}, true, [world, platform, shaders, wait = a.flag("wait")](Session& to) {
         std::string why, program;
+        if (!to.settle_work(why)) return CommandResult::fail("cannot derive yet: " + why);  // what the save began
         if (!to.tool_program(program, why)) return CommandResult::fail(why);
         std::vector<std::string> args{"assets", "derive", to.project_folder()};
         if (!world.empty()) args.insert(args.end(), {"--world", world});

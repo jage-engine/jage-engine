@@ -1255,6 +1255,26 @@ JAGE_TEST(panels, build_panel_runs_desktop_build_non_blocking_with_progress_canc
     JAGE_CHECK(p::write_text(p::join(runtime, player_name), "stand-in player") && p::write_text(p::join(runtime, "shaders/common.slang"), "// shader\n") && p::write_text(p::join(runtime, "shaders-list.txt"), "common\n"));
 
     const std::string out = tmp.child("out");
+    // what a save begins beside the frames is asked for once more when everything is saved, and the build does not start before it
+    struct Late final : ed::UnsavedWork {
+        int looks = 0, free = 1;
+        std::string_view kind() const noexcept override { return "test.late"; }
+        std::size_t count(std::string_view) const override { return 0; }
+        std::string describe(std::string_view) const override { return {}; }
+        bool save(std::string_view, std::string&) override { return true; }
+        bool discard(std::string_view, bool, std::string&) override { return true; }
+        bool settle(std::string_view, std::string& error, bool retry_failed) override {
+            if (!retry_failed || ++looks <= free) return true;
+            error = "a file is on its way";
+            return false;
+        }
+    };
+    auto late = std::make_unique<Late>();
+    Late& work = *late;
+    s.add_unsaved_work(std::move(late));
+    const ed::CommandResult waiting = s.run("build.run", j::Value(j::Object{{"platform", j::Value(b::host_platform())}, {"out", j::Value(out)}, {"runtime", j::Value(runtime)}}));
+    JAGE_CHECK(!waiting.ok && waiting.error == "cannot build yet: a file is on its way" && work.looks == 2 && !p::exists(out));
+    work.free = 1'000;
     const ed::CommandResult started = s.run("build.run", j::Value(j::Object{{"platform", j::Value(b::host_platform())}, {"out", j::Value(out)}, {"runtime", j::Value(runtime)}}));
     JAGE_CHECK(started.ok && started.value.find("operation") != nullptr);
     if (!started.ok) std::printf("    %s\n", started.error.c_str());

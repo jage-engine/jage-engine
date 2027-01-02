@@ -37,7 +37,7 @@ public:
     [[nodiscard]] virtual std::vector<std::string> left_changed_outside() const { return {}; }  // files of these, changed since
     // keep: the found work stays, still unsaved; else the last saved state comes back. `overwrite_outside` as in discard.
     [[nodiscard]] virtual bool recover([[maybe_unused]] bool keep, [[maybe_unused]] bool overwrite_outside, [[maybe_unused]] std::string& error) { return true; }
-    // Waits for writes still on their way to disk for `scope` (empty: all worlds).
+    // Waits for writes still on their way to disk for `scope` (empty: all worlds). A build asks before its save and after it; false holds it.
     [[nodiscard]] virtual bool settle([[maybe_unused]] std::string_view scope, [[maybe_unused]] std::string& error, [[maybe_unused]] bool retry_failed = true) { return true; }
     // Pending writes in `scope` blocked by another program editing the same files on disk.
     [[nodiscard]] virtual std::vector<std::string> pending_outside([[maybe_unused]] std::string_view scope) const { return {}; }

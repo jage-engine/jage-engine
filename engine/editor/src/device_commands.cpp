@@ -229,6 +229,7 @@ CommandResult build_and_run(Session& s, const CommandArgs& a) {
         if (!in.settle_work(error)) return CommandResult::fail("cannot build while terrain writes are pending: " + error);
         if (!simulator) last = device;
         return saved_first(in, "build.and-run", a, {.all = true}, true, [a, platform, device, last, options, args, storefront, test_build, test_build_given = a.get("test_build") != nullptr, person, has_device, simulator, display](Session& to) {
+            if (std::string late; !to.settle_work(late)) return CommandResult::fail("cannot build yet: " + late);  // what the save began
             // the device and the fields per platform, so a project built for desktop, Android and iOS keeps each
             const Value* all = to.build_and_run.find("platforms");
             Object platforms = all != nullptr && all->type() == Type::Object ? all->as_object() : Object{};
