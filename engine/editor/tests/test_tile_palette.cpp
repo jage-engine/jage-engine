@@ -33,6 +33,7 @@
 #include "jage/scene/document.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/git.hpp"
+#include "jage/test/project.hpp"
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
@@ -126,23 +127,6 @@ std::map<std::string, std::vector<std::uint8_t>> snapshot_files(const std::strin
     return out;
 }
 
-bool copy_tree(const std::string& src, const std::string& dst) {
-    if (!p::create_directories(dst)) return false;
-    std::vector<p::FileInfo> entries;
-    if (!p::list_directory(src, entries)) return false;
-    for (const p::FileInfo& e : entries) {
-        const std::string sfull = p::join(src, e.name);
-        const std::string dfull = p::join(dst, e.name);
-        if (e.directory) {
-            if (!copy_tree(sfull, dfull)) return false;
-        } else {
-            std::vector<std::uint8_t> bytes;
-            if (!p::read_file(sfull, bytes) || !p::write_file(dfull, bytes)) return false;
-        }
-    }
-    return true;
-}
-
 // Acceptance 1 + Acceptance 6: walking from a sliced image to a painted two-layer room by UI events alone produces
 // equal bytes on disk to building the same room by tile.* commands; also measures click-to-seen and 1,000-cell stroke times.
 JAGE_TEST(tile_palette, image_to_two_layer_painted_room_by_events_equals_commands_byte_for_byte) {
@@ -163,7 +147,7 @@ JAGE_TEST(tile_palette, image_to_two_layer_painted_room_by_events_equals_command
         JAGE_CHECK(s.run("scene.save").ok);
         s.shutdown();
     }
-    JAGE_CHECK(copy_tree(base, ev_proj) && copy_tree(base, cmd_proj));
+    JAGE_CHECK(jage::test::copy_project(base, ev_proj, error) && jage::test::copy_project(base, cmd_proj, error));
 
     // --- Walk A: Events alone (drop sliced sheet -> create 2 layers -> tools via keys -> paint room -> save) ---
     double click_to_seen_ms = 0.0;
@@ -323,7 +307,7 @@ JAGE_TEST(tile_palette, image_to_two_layer_painted_room_by_events_equals_command
     {
         ed::Session s;
         s.autosave_enabled = false;
-        JAGE_CHECK(s.open_project(cmd_proj, error));
+        JAGE_CHECK(s.open_project(cmd_proj, error) && s.run("asset.scan").ok);  // the copy has no cache
         JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("room")}})).ok);
 
         const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("room")}, {"from_sheet", j::Value("sprites/room.png")}}));
