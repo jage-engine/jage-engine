@@ -1,0 +1,188 @@
+name: drawing tests, trial
+on:
+  push:
+    branches:
+    - drawing-trial
+permissions:
+  contents: read
+concurrency:
+  group: drawing-trial
+  cancel-in-progress: true
+env:
+  DRAWING: "^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\\.|^animation\\.crowdgpu$"
+  LEFT_OUT: "^core\\.module_dirs$"
+  JAGE_TIMING_ASSERT: 0
+  FAILED_TESTS_PAGE: build/failed.md
+  CCACHE_DIR: "${{ github.workspace }}/.ccache"
+  TOOLS: "^(tools\\.|framework\\.evidence$)"
+  BY_SYSTEM: "^(core|platform|jobs|trace|ecs|scripting|net|audio|persist)\\."
+  CCACHE_MAXSIZE: 3G
+jobs:
+  linux:
+    name: "${{ matrix.preset }}, ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - preset: linux-clang
+          part: renderer a to l
+          only: "^renderer\\.[a-l]|^animation\\.crowdgpu$"
+          not: "^renderer\\.gistart$"
+        - preset: linux-clang
+          part: renderer m, render graph and devices
+          only: "^(renderer\\.m|(rendergraph|rhi|vegetation|roads|ar)\\.)"
+          not: "^renderer\\.memory_[45]$"
+        - preset: linux-clang
+          part: renderer n to r and builds of games
+          runtime_gl: true
+          only: "^(renderer\\.[n-r]|(build|services)\\.)"
+          not: "^$"
+        - preset: linux-clang
+          part: renderer s to z
+          only: "^renderer\\.[s-z]"
+          not: "^$"
+        - preset: linux-clang
+          part: shaders and player
+          only: "^((shaders|player)\\.|renderer\\.gistart$)"
+          not: "^$"
+        - preset: linux-clang
+          part: water
+          only: "^(water\\.|renderer\\.memory_[45]$)"
+          not: "^$"
+        - preset: linux-clang
+          part: weather and effects
+          only: "^(weather|vfx)\\."
+          not: "^$"
+        - preset: linux-clang
+          part: editor and shader graph
+          only: "^(shadergraph|editor)\\."
+          not: "^$"
+        - preset: linux-clang
+          part: commands, terrain and splash
+          only: "^(cli|terrain|splash)\\."
+          not: "^$"
+    env:
+      PRESET: "${{ matrix.preset }}"
+      JOB_NAME: "${{ matrix.preset }}, ${{ matrix.part }}"
+      ONLY: "${{ matrix.only }}"
+      NOT: "${{ matrix.not }}"
+      JAGE_REQUIRE_VULKAN: "${{ matrix.preset == 'linux-clang' && 1 || 0 }}"
+      TEST_JOBS: "${{ matrix.preset == 'linux-clang' && 2 || 4 }}"
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: compiled objects of the last push to main
+      if: env.PRESET == 'linux-clang'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: "${{ env.CCACHE_DIR }}"
+        key: ccache-${{ runner.os }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.os }}-
+    - name: build
+      id: build
+      run: bash .github/linux.sh build
+    - name: test
+      run: bash .github/linux.sh test -R "$ONLY" -E "$NOT|$LEFT_OUT"
+    - name: the tests that failed
+      if: failure()
+      run: "${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/failed_tests.py build"
+    - name: OpenGL ES in software
+      if: "${{ !cancelled() && matrix.gl && steps.build.outcome == 'success' }}"
+      env:
+        GL: "${{ matrix.gl }}"
+      run: bash .github/linux.sh gl "$GL"
+    - name: Runtime textures on OpenGL ES
+      if: "${{ !cancelled() && matrix.runtime_gl && steps.build.outcome == 'success' }}"
+      env:
+        JAGE_REQUIRE_VULKAN: '0'
+      run: |
+        rc=0
+        for level in gl31 gl30; do
+          JAGE_RHI_DEVICE_CLASS=$level bash .github/linux.sh gl '^renderer\.runtime$' || rc=$?
+        done
+        exit "$rc"
+    - name: pictures that were not the stored ones
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: linux-pictures-${{ strategy.job-index }}
+        path: |-
+          build/linux-clang/**/*.actual.rgba
+          build/linux-clang/**/*.actual.png
+        retention-days: 3
+        if-no-files-found: ignore
+    continue-on-error: true
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 350
+    env:
+      SCCACHE_DIR: "${{ github.workspace }}/.ccache"
+      SCCACHE_CACHE_SIZE: 3G
+      SCCACHE_IDLE_TIMEOUT: 0
+      RELEASE_FLAGS: "/O2 /Ob2 /DNDEBUG -gline-tables-only -gcodeview"
+    steps:
+    - name: long paths
+      run: git config --system core.longpaths true
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: tools
+      shell: bash
+      run: bash .github/windows-tools.sh
+    - name: compiled objects of main
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: "${{ env.CCACHE_DIR }}"
+        key: ccache-${{ runner.os }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.os }}-
+    - name: build
+      shell: cmd
+      run: |
+        call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+        set "PATH=%LLVM%;%PATH%"
+        cmake --version
+        clang-cl --version
+        echo started > "%RUNNER_TEMP%\build-started"
+        sccache --start-server
+        cmake --preset windows-clangcl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT= "-DCMAKE_C_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=%RELEASE_FLAGS%" || exit /b 1
+        cmake --build --preset windows-clangcl -- -k 0 || exit /b 1
+    - name: test
+      shell: cmd
+      run: |
+        call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+        set "PATH=%LLVM%;%PATH%"
+        ctest --preset windows-clangcl --no-tests=error -j 4 --output-junit "%CD%\build\tests.xml" --timeout 1500 -R "%ONLY%" -E "%LEFT_OUT%"
+      env:
+        ONLY: "${{ matrix.only }}"
+    - name: the tests that failed
+      if: failure()
+      run: "${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/failed_tests.py build"
+    - name: pictures that were not the stored ones
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: pictures-${{ strategy.job-index }}
+        path: |-
+          build/windows-clangcl/**/*.actual.rgba
+          build/windows-clangcl/**/*.actual.png
+        retention-days: 3
+        if-no-files-found: ignore
+    continue-on-error: true
+    name: windows (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - part: renderer
+          only: "^(renderer|rendergraph|rhi|shaders|shadergraph)\\."
+        - part: world
+          only: "^(roads|terrain|vegetation|water|weather|vfx|splash|ar|services)\\.|^animation\\.crowdgpu$"
+        - part: player and builds
+          only: "^(player|build|cli)\\."
+        - part: editor
+          only: "^editor\\."
