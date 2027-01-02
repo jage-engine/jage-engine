@@ -4,10 +4,16 @@
   release_archive.py plan <tag>                the tag has the form v<major>.<minor>.<patch>, is annotated and stands on main, and its tree holds the text of the
                                                release (docs/releases/<version>.md) and the public keys (tools/ci/release-keys.txt). Prints version=<version>.
                                                With refs/heads/main in place of a tag it is a rehearsal: the version is the one of the newest text
-  release_archive.py build <folder> [<version>]   this system's engine, built and installed, completed with the shaders of the templates and packed by
+  release_archive.py player <folder> <preset> [<version>]   a phone's player (android-arm64 and android-arm32 on Linux, ios-arm64 on a Mac), its libraries without
+                                               their symbols, as <folder>/player/<name>.tar; what was taken off lies in <folder>/symbols
+  release_archive.py build <folder> [<version> [--players <folder of these tar files>]]   this system's engine, built and installed, completed with the shaders of the templates and packed by
                                                engine_zip.py as the archive a person gets, in <folder>/files. Without a version the tags name it. The Mac archive
                                                carries no signature of Apple's yet and says so in its name: sign-mac.sh signs it. The engine's own package is
-                                               signed with a key made here, which only this engine takes and which ends with this run
+                                               signed with a key made here, which only this engine takes and which ends with this run. With --players it
+                                               packs each player too and names it in the engine's own list: <folder>/players has their checksums, on Linux
+                                               the packages as well
+  release_archive.py players <folder> <version> [--without-mac]   the engines of all systems name the same bytes for each player: the packages and one checksum
+                                               each go to <folder>/files
   release_archive.py start <folder>            that archive unpacked into an empty folder: its application starts and the engine in it is complete
   release_archive.py walk <folder>             the same, and a project made, played and built with it as a person does (full_package_walk.py)
   release_archive.py collect <files> <tag> [--without-mac]   the archives of all systems are there and match their checksums: writes SHA256SUMS and the text of
@@ -24,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 
@@ -41,6 +48,10 @@ PRESET = {"windows": "windows-clangcl", "macos": "macos-clang", "linux": "linux-
 # GB the disk has to have free before a build: what one took at its largest, with a reserve
 ROOM = {"linux": 7, "macos": 8, "windows": 10}
 ENDINGS = ("linux.tar.xz", "macos.zip", "windows.zip")
+# the players a release brings beside the engines: the preset that builds one and the platform its package installs
+PLAYERS = {"android-arm64": "android-arm64-v8a", "android-arm32": "android-armeabi-v7a", "ios-arm64": "ios"}
+PLAYER_ENDINGS = tuple(f"player-{name}.jageexport" for name in sorted(PLAYERS.values()))
+REPOSITORY = "jage-engine/jage-engine"
 UNSIGNED = "macos-unsigned.zip"  # what the build makes, and what a repository without a signing team releases
 MAIN = "refs/heads/main"
 LIST, STATEMENT = "SHA256SUMS", "attestation.json"
@@ -251,7 +262,14 @@ def room(folder):
         raise Stop(f"{free:.1f} GB are free, and building the archive takes up to {ROOM[SYSTEM]} GB on this system: make room and start it again")
 
 
-def build(folder, version=""):
+def release_options(keys, version):
+    options = [f"-D{name}={value}" for name, value in keys.items()]
+    options += [f"-DJAGE_VERSION={version}", "-DJAGE_COMPILER_CACHE=off", "-DJAGE_BUILD_TESTS=OFF", "-DJAGE_BUILD_TREE=OFF", "-DJAGE_PYTHON=off"]
+    return options + [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO={LINES}" for language in ("C", "CXX")]
+
+
+def begin(folder, version):
+    """what a build of a release checks first; the public keys"""
     if version:
         version_of(f"v{version}")
     started_with()
@@ -259,20 +277,115 @@ def build(folder, version=""):
     keys = public_keys()
     if folder.exists() and any(folder.iterdir()):
         raise Stop(f"{folder} is not empty")
+    # what a release holds is compiled here: no shader and no derivation of a cache server
+    os.environ["JAGE_CACHE_SERVER"] = "off"
+    return keys
+
+
+def programs_of(folder):
+    """the ELF and the Mach-O files below a folder"""
+    found = []
+    for file in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
+        with file.open("rb") as source:
+            if source.read(4) in (b"\x7fELF", b"\xcf\xfa\xed\xfe"):
+                found.append(file)
+    return found
+
+
+def take_symbols(runtime, symbols):
+    """the symbol tables of a player's programs and libraries go into `symbols`, for crash reports; an app carries none of them"""
+    ndk = os.environ.get("ANDROID_NDK_ROOT", "")
+    tool = None if MACOS or not ndk else next(pathlib.Path(ndk).glob("toolchains/llvm/prebuilt/*/bin/llvm-strip"), None)
+    if not MACOS and tool is None:
+        raise Stop("ANDROID_NDK_ROOT names no Android NDK: tools/ci/android_ndk.sh loads it")
+    programs = programs_of(runtime)
+    if not any("jage" in file.name for file in programs):
+        raise Stop(f"{runtime} holds no program of the player")
+    for file in programs:
+        keep, before = symbols / file.relative_to(runtime), file.stat().st_size
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        if MACOS:
+            run("xcrun", "dsymutil", file, "-o", f"{keep}.dSYM", quiet=True)
+            run("xcrun", "strip", "-S", "-x", file, quiet=True)
+        else:
+            shutil.copy2(file, keep)
+            run(tool, "--strip-unneeded", file, quiet=True)
+        print(f"release {SYSTEM}: {file.relative_to(runtime)} {before / 1e6:.1f} MB, without its symbols {file.stat().st_size / 1e6:.1f} MB", flush=True)
+
+
+def player(folder, preset, version=""):
+    if preset not in PLAYERS or WINDOWS or (preset == "ios-arm64") != MACOS:
+        raise Stop(f"{preset} is no player this system builds: android-arm64 and android-arm32 on Linux, ios-arm64 on a Mac")
+    keys = begin(folder, version)
+    (folder / "player").mkdir(parents=True)
+    report = Report(folder)
+    built = ROOT / "build" / f"release-{preset}"
+    run(*script("check_package_commit.py", "tree", ROOT))
+    run("cmake", "--preset", preset, "-B", built, *release_options(keys, version))
+    report.step("configure")
+    run("cmake", "--build", built, "--target", "jage_player_runtime")
+    report.step("build")
+    runtime = built / "player" / "runtime"
+    told, commit = json.loads((runtime / "runtime.json").read_text(encoding="utf-8")), said("git", "rev-parse", "HEAD")[1]
+    name = "-".join(filter(None, (told["platform"], told.get("abi"))))
+    if name != PLAYERS[preset] or not commit.startswith(told["commit"]) or version and told["version"] != version:
+        raise Stop(f"the player is {name} {told['version']} of commit {told['commit']}, not {PLAYERS[preset]} {version} of {commit[:12]}")
+    take_symbols(runtime, folder / "symbols")
+    archive = folder / "player" / f"{name}.tar"
+    with tarfile.open(archive, "w") as tar:
+        tar.add(runtime, arcname=".")
+    drop(built)
+    report.step(f"{archive.name} of {archive.stat().st_size / 1e6:.1f} MB")
+
+
+def add_players(jage, install, players, out, version, work, report):
+    """each player packed with the engine just built, its row in the list this engine takes its players by (manual 28, "The players of a release")"""
+    archives = sorted(players.glob("*.tar"))
+    if sorted(p.stem for p in archives) != sorted(PLAYERS.values()):
+        raise Stop(f"{players} does not hold the players {', '.join(sorted(PLAYERS.values()))}: {', '.join(p.name for p in archives) or 'nothing'}")
+    address = f"https://github.com/{os.environ.get('GITHUB_REPOSITORY') or REPOSITORY}/releases/download/v{version}/"
+    out.mkdir()
+    # the packages of the three systems are the same bytes: Linux hands them on, each system says what it made
+    packages = out if SYSTEM == "linux" else work / "packages"
+    for archive in archives:
+        runtime, package = work / "players" / archive.stem, packages / f"JAGE-{version}-player-{archive.stem}.jageexport"
+        runtime.mkdir(parents=True)
+        with tarfile.open(archive) as tar:
+            tar.extractall(runtime, filter="data")
+        run(jage, "export", "pack", "--runtime", runtime, "--out", package, "--listed", install / "share/jage/players.json", "--address", address)
+        (out / f"{package.name}.{SYSTEM}.sha256").write_bytes(f"{sha256(package)}  {package.name}\n".encode())
+    report.step("players")
+
+
+def same_players(folder, version, with_mac=True):
+    version_of(f"v{version}")
+    files = folder / "files"
+    files.mkdir()
+    for name in (f"JAGE-{version}-{ending}" for ending in PLAYER_ENDINGS):
+        if not (folder / name).is_file():
+            raise Stop(f"{name} is not there")
+        row = f"{sha256(folder / name)}  {name}\n"
+        for system in ("linux", "macos", "windows") if with_mac else ("linux", "windows"):
+            told = folder / f"{name}.{system}.sha256"
+            if not told.is_file() or told.read_text(encoding="utf-8") != row:
+                raise Stop(f"the engine for {system} {'names other bytes for' if told.is_file() else 'has not named'} {name}: it would refuse the player of this release")
+        (folder / name).rename(files / name)
+        write_checksum(files / name)
+        print(row, end="")
+
+
+def build(folder, version="", players=None):
+    keys = begin(folder, version)
     work, files = folder / "work", folder / "files"
     for made in (work, files):
         made.mkdir(parents=True)
     report = Report(folder)
     report.step("start")
     built, install = ROOT / "build" / f"release-{PRESET}", work / "install"
-    # what a release holds is compiled here: no shader and no derivation of a cache server
-    os.environ["JAGE_CACHE_SERVER"] = "off"
     run(*script("check_package_commit.py", "tree", ROOT))
     # the key of the engine's own package: this engine takes it for its own files alone, and nobody has it after this run
     seed = new_seed()
-    options = [f"-D{name}={value}" for name, value in keys.items()] + [f"-DJAGE_ENGINE_BUILD_KEY={public_key(seed).hex()}"]
-    options += [f"-DJAGE_VERSION={version}", "-DJAGE_COMPILER_CACHE=off", "-DJAGE_BUILD_TESTS=OFF", "-DJAGE_BUILD_TREE=OFF", "-DJAGE_PYTHON=off"]
-    options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO={LINES}" for language in ("C", "CXX")]
+    options = [*release_options(keys, version), f"-DJAGE_ENGINE_BUILD_KEY={public_key(seed).hex()}"]
     options += ["-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT="] if WINDOWS else []  # it would add /Zi, the whole of it
     # the Linux engine is built in the Steam Runtime's image, so it and the games it builds run on older systems (manual 28, "Linux clients")
     toolchain = [HERE / "steam-runtime" / "run.sh"] if SYSTEM == "linux" else []
@@ -295,6 +408,8 @@ def build(folder, version=""):
         # a crash report of the engine is read with these (manual 28, "A crash report of the engine's own programs")
         run(*script("engine_symbols.py", "collect", install, built, folder / "symbols"))
     without_layer(install)
+    if players:
+        add_players(jage, install, players, folder / "players", version, work, report)
     person = work / "person.jageexport"
     run(jage, "engine", "pack", "--out", person, env=dict(os.environ, JAGE_EXPORT_SIGNING_KEY=seed.hex()))
     run(sys.executable, "-X", "utf8", "-I", ROOT / "tools/gates/jage_manual.py", "--check-engine", install / "share/jage/docs")
@@ -335,7 +450,7 @@ def checksums(files, version, endings=ENDINGS):
     names = [f"JAGE-{version}-{ending}" for ending in endings]
     there = sorted(p.name for p in files.iterdir())
     if there != sorted(names + [f"{name}.sha256" for name in names]):
-        raise Stop(f"the archives of {version} are not complete, or something else lies beside them: {', '.join(there) or 'nothing'}")
+        raise Stop(f"the files of {version} are not complete, or something else lies beside them: {', '.join(there) or 'nothing'}")
     found = {name: sha256(files / name) for name in names}
     for name, digest in found.items():
         if (files / f"{name}.sha256").read_text(encoding="utf-8") != f"{digest}  {name}\n":
@@ -354,6 +469,8 @@ def text_of_release(notes, repository, version, mac):
 
 GitHub built {"them" if mac else "the files for Windows and Linux"} from the tag `v{version}` with the workflow `release.yml` of this repository. {of_mac}
 
+The files with `player` in their name are the parts of JAGE that run a game on Android and iOS. You need not load them by hand: JAGE does it when you build for a phone.
+
 `{LIST}` lists the checksums, and `{STATEMENT}` is GitHub's signed statement about the files. With GitHub's command line tool you can check a file against it:
 
 ```sh
@@ -366,7 +483,7 @@ def collect(files, tag, repository, with_mac=True):
     version = version_of(tag)
     started_with()
     mac = None if not with_mac else UNSIGNED if (files / f"JAGE-{version}-{UNSIGNED}").exists() else "macos.zip"
-    found = checksums(files, version, [e for e in ENDINGS if "macos" not in e] + ([mac] if mac else []))
+    found = checksums(files, version, [e for e in ENDINGS if "macos" not in e] + ([mac] if mac else []) + list(PLAYER_ENDINGS))
     (files / LIST).write_bytes("".join(f"{digest}  {name}\n" for name, digest in sorted(found.items())).encode())
     (files.parent / "notes.md").write_bytes(text_of_release(notes_of(version), repository, version, mac).encode())
     print((files / LIST).read_text(encoding="utf-8"), end="")
@@ -430,8 +547,14 @@ def main(argv):
         step, given = argv[1] if len(argv) > 1 else "", argv[2:]
         if step == "plan" and len(given) == 1:
             plan(given[0])
+        elif step == "player" and len(given) in (2, 3):
+            player(pathlib.Path(given[0]).resolve(), *given[1:])
+        elif step == "build" and len(given) == 4 and given[2] == "--players":
+            build(pathlib.Path(given[0]).resolve(), given[1], players=pathlib.Path(given[3]).resolve())
         elif step == "build" and len(given) in (1, 2):
             build(pathlib.Path(given[0]).resolve(), *given[1:])
+        elif step == "players" and (len(given) == 2 or given[2:] == ["--without-mac"]):
+            same_players(pathlib.Path(given[0]).resolve(), given[1], with_mac=len(given) == 2)
         elif step in ("start", "walk") and len(given) == 1:
             walk(pathlib.Path(given[0]).resolve(), engine_only=step == "start")
         elif step == "collect" and (len(given) == 2 or given[2:] == ["--without-mac"]):

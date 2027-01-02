@@ -133,16 +133,16 @@ def keys(work):
 def drafts(work):
     files = work / "files"
     files.mkdir()
-    names = [f"JAGE-{VERSION}-{ending}" for ending in release.ENDINGS]
+    names = [f"JAGE-{VERSION}-{ending}" for ending in (*release.ENDINGS, *release.PLAYER_ENDINGS)]
     for name in names:
         (files / name).write_text(name)
         release.write_checksum(files / name)
     rows = {name: release.sha256(files / name) for name in names}
-    refusal("an incomplete set", "not complete", release.checksums, files, "0.2.0", release.ENDINGS[:2])
+    refusal("an incomplete set", "not complete", release.checksums, files, "0.2.0", (*release.ENDINGS, *release.PLAYER_ENDINGS[:2]))
     checksum = files / (names[0] + ".sha256")
     was = checksum.read_text()
     checksum.write_text("0" * 64 + was[64:])
-    refusal("a file that is not the one of its checksum", "is not the file", release.checksums, files, "0.2.0")
+    refusal("a file that is not the one of its checksum", "is not the file", release.collect, files, "v0.2.0", "o/r")
     checksum.write_text(was)
     with contextlib.redirect_stdout(io.StringIO()):
         release.collect(files, "v0.2.0", "o/r")
@@ -214,7 +214,7 @@ def drafts(work):
     with contextlib.redirect_stdout(io.StringIO()):
         release.collect(files, "v0.2.0", "o/r", with_mac=False)
     notes = (files.parent / "notes.md").read_text()
-    check("a draft without the Mac archive says where that one is built", "SilentFuture's own Mac" in notes and "not signed" not in notes and len((files / "SHA256SUMS").read_text().splitlines()) == 2)
+    check("a draft without the Mac archive says where that one is built", "SilentFuture's own Mac" in notes and "not signed" not in notes and len((files / "SHA256SUMS").read_text().splitlines()) == 5)
     (files / "SHA256SUMS").unlink()
     unsigned = files / f"JAGE-{VERSION}-{release.UNSIGNED}"
     unsigned.write_text("unsigned")
@@ -227,6 +227,40 @@ def drafts(work):
     (files / f"JAGE-{VERSION}-macos.zip").write_text("signed")
     release.write_checksum(files / f"JAGE-{VERSION}-macos.zip")
     refusal("the signed and the unsigned Mac archive side by side", "something else lies beside them", release.collect, files, "v0.2.0", "o/r")
+
+
+def players(work):
+    """the players of a release: each engine names the same bytes, and a player of another system or preset is not built"""
+    refusal("a player this system does not build", "is no player this system builds", release.player, work / "out", "ios-arm64" if release.SYSTEM == "linux" else "android-arm64" if release.MACOS else "web-wasm", "0.2.0")
+    rows = {}
+
+    def put(name):
+        folder = work / name
+        folder.mkdir()
+        for ending in release.PLAYER_ENDINGS:
+            file = folder / f"JAGE-{VERSION}-{ending}"
+            file.write_text(ending)
+            rows[file.name] = f"{release.sha256(file)}  {file.name}\n"
+            for system in ("linux", "macos", "windows"):
+                (folder / f"{file.name}.{system}.sha256").write_text(rows[file.name])
+        return folder
+
+    def compare(folder, **named):
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.same_players(folder, VERSION, **named)
+    folder = put("players")
+    compare(folder)
+    check("the players go on with one checksum each", {p.name: p.read_text() for p in (folder / "files").glob("*.sha256")} == {f"{name}.sha256": row for name, row in rows.items()}
+          and len(list((folder / "files").iterdir())) == 2 * len(rows))
+    first = f"JAGE-{VERSION}-{release.PLAYER_ENDINGS[0]}"
+    other, lacks = put("players-other"), put("players-lacks")
+    (other / f"{first}.windows.sha256").write_text("0" * 64 + rows[first][64:])
+    refusal("an engine that names other bytes", "the engine for windows names other bytes", release.same_players, other, VERSION)
+    (lacks / f"{first}.macos.sha256").rename(work / "away")
+    refusal("an engine that names no player", "the engine for macos has not named", release.same_players, lacks, VERSION)
+    compare(put("players-without-mac"), with_mac=False)
+    (work / "tars").mkdir()
+    refusal("an engine without its players", "does not hold the players", release.add_players, "jage", work, work / "tars", work / "made", VERSION, work, None)
 
 
 def jobs_of(text):
@@ -291,20 +325,24 @@ def workflow(text, may_write=("draft",), secrets_in=None):
 
 
 def order(text):
-    """release.yml: build, sign, draft, public, in this order, and a rehearsal writes nothing"""
+    """release.yml: players, engines, sign, draft, public, in this order, and a rehearsal writes nothing"""
     said, jobs = [], jobs_of(text)
-    if missing := {"plan", "linux", "macos", "sign", "windows", "draft"} - set(jobs):
+    if missing := {"plan", "android", "ios", "linux", "macos", "sign", "windows", "players", "draft"} - set(jobs):
         return [f"there is no job {', '.join(sorted(missing))}"]
     needs = {name: set(re.findall(r"[a-z]+", found[1])) if (found := re.search(r"(?m)^    needs: (.*)$", job)) else set() for name, job in jobs.items()}
-    for name, before in (("linux", {"plan"}), ("macos", {"plan"}), ("windows", {"plan"}), ("sign", {"macos"}), ("draft", {"linux", "macos", "sign", "windows"})):
+    for name, before in (("android", {"plan"}), ("ios", {"plan"}), *((system, {"plan", "android", "ios"}) for system in ("linux", "macos", "windows")), ("sign", {"macos"}),
+                         ("players", {"linux", "macos", "windows"}), ("draft", {"linux", "macos", "sign", "windows", "players"})):
         if not before <= needs.get(name, set()):
             said.append(f"the job {name} does not wait for {', '.join(sorted(before - needs.get(name, set())))}")
-    if len(re.findall(r"""release_archive\.py build out (?:"\$RELEASE_VERSION"|%RELEASE_VERSION%)""", text)) != 3:
-        said.append("not every system builds the version of the plan")
+    if len(re.findall(r"""release_archive\.py build out (?:"\$RELEASE_VERSION"|%RELEASE_VERSION%) --players runtimes""", text)) != 3:
+        said.append("not every system builds the version of the plan with the players")
+    built = sorted(preset for name in ("android", "ios") for preset in re.findall(r"[a-z]+-arm\d+", re.search(r"(?m)^        preset: (.*)$", jobs[name])[1]))
+    if built != sorted(release.PLAYERS):
+        said.append(f"the players are built for {built}, and the engines want {sorted(release.PLAYERS)}")
     runs = re.findall(r"(?m)^\s+(?:- )?run: (.*)$", jobs["sign"])
     if runs != ['.github/sign-mac.sh "$RELEASE_VERSION" mac']:
         said.append(f"the job with the secrets runs something else than the signature: {runs}")
-    if [name for name, job in jobs.items() if "          name: archive-" in job] != ["linux", "sign", "windows"] or "          pattern: archive-*\n" not in jobs["draft"]:
+    if [name for name, job in jobs.items() if "          name: archive-" in job] != ["linux", "sign", "windows", "players"] or "          pattern: archive-*\n" not in jobs["draft"]:
         said.append("the release does not take the Mac archive of the job sign")
     for name, job in jobs.items():
         condition = re.search(r"(?m)^    if: (.*)$", job)
@@ -373,6 +411,7 @@ def main():
         (work / "tree").mkdir()
         tags(work / "tree")
         debug_layer(work)
+        players(work)
         drafts(work)  # leaves stand-ins for the programs it calls
         toolchain(work, HERE / "steam-runtime")
         signing(work, root / ".github/sign-mac.sh")
@@ -399,7 +438,10 @@ def main():
             ("a package without its hash", "without its hash", text.replace(" --require-hashes", "")),
             ("a missing job", "there is no job sign", text.replace("\n  sign:\n", "\n  seal:\n")),
             ("a signature before the build", "sign does not wait for macos", text.replace("needs: [plan, macos]", "needs: plan")),
-            ("a draft before the signature", "draft does not wait for sign", text.replace("macos, sign, windows]", "macos, windows]")),
+            ("a draft before the signature", "draft does not wait for sign", text.replace("macos, sign, windows, players]", "macos, windows, players]")),
+            ("an engine before the players", "linux does not wait for android, ios", text.replace("  linux:\n    needs: [plan, android, ios]", "  linux:\n    needs: plan")),
+            ("a release without its players compared", "draft does not wait for players", text.replace("sign, windows, players]", "sign, windows]")),
+            ("a player nobody builds", "the players are built for", text.replace("[android-arm64, android-arm32]", "[android-arm64]")),
             ("a build of another version", "not every system builds", text.replace('build out "$RELEASE_VERSION"', "build out", 1)),
             ("the job with the secrets that starts something", "something else than the signature", text.replace("run: .github/sign-mac.sh", "run: out/jage; .github/sign-mac.sh")),
             ("the unsigned archive in the release", "the Mac archive of the job sign", text.replace("name: unsigned-macos", "name: archive-macos-unsigned")),

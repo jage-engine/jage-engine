@@ -1,7 +1,7 @@
 name: release
 
-# A tag v<major>.<minor>.<patch> on main is a release: this run builds the engine's archives for Linux, Mac and Windows, starts each once, signs the Mac
-# one, has Apple check it and publishes them. Nobody has to do anything after the tag (manual 01, "How a release is made").
+# A tag v<major>.<minor>.<patch> on main is a release: this run builds the players for Android and iOS and, with their checksums in each, the engine's
+# archives for Linux, Mac and Windows, starts each once, signs the Mac one, has Apple check it and publishes them. Nobody has to do anything after the tag (manual 01, "How a release is made").
 # Started by hand on main, it is a rehearsal: the same archives are built and signed, stay with the run as artifacts, and no release is touched.
 # Started again on a tag, by hand or with "Re-run jobs", it finishes what broke off. A published release keeps its files.
 run-name: ${{ github.ref == 'refs/heads/main' && 'Rehearsal on main, nothing is published' || format('Release {0}', github.ref_name) }}
@@ -36,8 +36,54 @@ jobs:
         id: plan
         run: python3 tools/ci/release_archive.py plan "$GITHUB_REF" >> "$GITHUB_OUTPUT"
 
-  linux:
+  # the players come before the engines: each engine takes them by the list of their bytes it carries (manual 28, "The players of a release")
+  android:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        preset: [android-arm64, android-arm32]
+    steps:
+      - *checkout
+      - name: build
+        run: bash .github/phones.sh release ${{ matrix.preset }} "${{ needs.plan.outputs.version }}"
+      - &keep_player
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-${{ matrix.preset }}
+          path: out/player/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 5
+      # a crash report of a game on a phone is read with these; no app and no file of the release holds them
+      - &keep_symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-${{ matrix.preset }}
+          path: out/symbols/
+          if-no-files-found: error
+          retention-days: 90
+
+  ios:
+    needs: plan
+    runs-on: xcode-27
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        preset: [ios-arm64]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+    steps:
+      - *checkout
+      - name: build
+        run: bash .github/phones.sh release ${{ matrix.preset }} "${{ needs.plan.outputs.version }}"
+      - *keep_player
+      - *keep_symbols
+
+  linux:
+    needs: [plan, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -45,10 +91,16 @@ jobs:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - *checkout
+      - &players
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: runtimes
       - name: room and tools
         run: bash .github/release-linux.sh tools
       - name: build
-        run: python3 tools/ci/release_archive.py build out "$RELEASE_VERSION"
+        run: python3 tools/ci/release_archive.py build out "$RELEASE_VERSION" --players runtimes
       - name: start the engine
         run: python3 tools/ci/release_archive.py start out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -58,9 +110,16 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: players-linux
+          path: out/players/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
 
   macos:
-    needs: plan
+    needs: [plan, android, ios]
     # the repository variable RELEASE_WITHOUT_MAC=true leaves this job and sign out: the run ends with a draft of the other files, and the Mac file comes
     # into it by hand
     if: vars.RELEASE_WITHOUT_MAC != 'true'
@@ -73,12 +132,13 @@ jobs:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - *checkout
+      - *players
       - name: build
         run: |
           xcodebuild -version
           xcrun metal --version
           cmake --version
-          python3 tools/ci/release_archive.py build out "$RELEASE_VERSION"
+          python3 tools/ci/release_archive.py build out "$RELEASE_VERSION" --players runtimes
       - name: start the engine
         run: python3 tools/ci/release_archive.py start out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -87,6 +147,12 @@ jobs:
           path: out/files/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: players-macos
+          path: out/players/
+          if-no-files-found: error
           retention-days: 5
 
   sign:
@@ -123,7 +189,7 @@ jobs:
           retention-days: 5
 
   windows:
-    needs: plan
+    needs: [plan, android, ios]
     # Windows Server 2025: the software graphics device of 2022 stops at Shader Model 6.2, and the engine needs 6.6
     runs-on: windows-2025
     timeout-minutes: 350
@@ -136,6 +202,7 @@ jobs:
       - name: long paths
         run: git config --system core.longpaths true
       - *checkout
+      - *players
       - name: tools
         shell: bash
         run: |
@@ -159,7 +226,7 @@ jobs:
           set "PATH=%LLVM%;%PATH%"
           cmake --version
           clang-cl --version
-          python -X utf8 tools\ci\release_archive.py build out %RELEASE_VERSION% || exit /b 1
+          python -X utf8 tools\ci\release_archive.py build out %RELEASE_VERSION% --players runtimes || exit /b 1
       - name: start the engine
         shell: cmd
         run: |
@@ -179,11 +246,40 @@ jobs:
           path: out/symbols/
           if-no-files-found: error
           retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: players-windows
+          path: out/players/
+          if-no-files-found: error
+          retention-days: 5
+
+  # an engine whose list names other bytes would refuse the players of its own release: the rehearsal shows it too
+  players:
+    needs: [plan, linux, macos, windows]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: players-*
+          merge-multiple: true
+          path: out
+      - name: every engine names the same players
+        run: python3 tools/ci/release_archive.py players out "${{ needs.plan.outputs.version }}" ${{ needs.macos.result == 'skipped' && '--without-mac' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-players
+          path: out/files/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
 
   draft:
-    needs: [plan, linux, macos, sign, windows]
+    needs: [plan, linux, macos, sign, windows, players]
     # a tag alone makes a release, and a rehearsal ends before this job
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.linux.result == 'success' && needs.windows.result == 'success' && (needs.sign.result == 'success' || needs.macos.result == 'skipped') }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.players.result == 'success' && (needs.sign.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # the only job that may write. It starts nothing of what the others built
