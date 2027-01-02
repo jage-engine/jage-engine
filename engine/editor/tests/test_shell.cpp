@@ -8023,6 +8023,32 @@ JAGE_TEST(shell, a_typed_name_is_left_with_its_window_and_with_its_scene) {
     JAGE_CHECK(hand.frames(2) && shown() == "Other" && hand.name_of(hero) == typed && hand.name_of(other) == "Other");
 }
 
+JAGE_TEST(shell, select_all_in_add_component_replaces_the_search_only) {
+    ShellFixture f("component-search");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    const auto hero = f.s.primary();
+    JAGE_CHECK(hand.open_add_component("light"));
+    for (bool command : {true, false}) {
+        p::Event key;
+        key.type = p::EventType::KeyDown;
+        key.key = p::Key::A;
+        key.mods.super = command;
+        key.mods.control = !command;
+        f.app->handle_event(key);
+        JAGE_CHECK(hand.frames(2) && hand.open());
+        const auto fields = f.doc().query(".jage-dropdown__filter");
+        JAGE_CHECK(fields.size() == 1 && fields[0]->caret() == hand.typed().size() && fields[0]->selection_anchor() == 0);
+        if (command) write_still(f, "filter-selected");
+        hand.type(command ? "sun" : "camera");
+        JAGE_CHECK(hand.frames(2) && hand.open() && hand.typed() == (command ? "sun" : "camera"));
+        if (command) write_still(f, "filter-replaced");
+    }
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && !hand.open() && f.s.primary() == hero && hand.has(hero, "Camera") && !hand.has(hero, "Light"));
+}
+
 // Bug: the space bar added the first hit and closed the list, and the letters after it chose tools
 JAGE_TEST(shell, a_component_typed_as_two_words_is_the_one_that_is_added) {
     ShellFixture f("two-words");
