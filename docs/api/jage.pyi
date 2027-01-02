@@ -1291,11 +1291,17 @@ class Session:
         "Disable Editor Extension: stops an editor extension, keeping it off across reloads (editor command extension.disable)"
     def extension_enable(self, *, name: str) -> dict[str, Any]:
         "Enable Editor Extension: starts a disabled editor extension, keeping the choice for this project (editor command extension.enable)"
+    def extension_forget(self, *, fingerprint: str) -> dict[str, Any]:
+        "Forget Editor Author: remove an accepted author key for future opens (editor command extension.forget)"
     def extension_install(self, *, name: str, version: str, feed: str | None = None, archive: str | None = None) -> dict[str, Any]:
         "Install Editor Tools: install a signed package for this user, effective on the next trusted open (editor command extension.install)"
+    def extension_keygen(self, *, author: str) -> dict[str, Any]:
+        "Create Editor Key: make a private signing key and show its public key and fingerprint (editor command extension.keygen)"
+    def extension_keys(self) -> dict[str, Any]:
+        "Editor Authors: list accepted editor author keys (editor command extension.keys)"
     def extension_list(self) -> dict[str, Any]:
         "List Editor Extensions: editor tools with state, fault, calls, time and managed bytes, and the unit's load and collection record (editor command extension.list)"
-    def extension_pack(self, *, name: str, version: str, assembly: str, feed: str | None = None, out: str | None = None, class_: str | None = None) -> dict[str, Any]:
+    def extension_pack(self, *, key: str | None = None, name: str, version: str, assembly: str, feed: str | None = None, out: str | None = None, class_: str | None = None) -> dict[str, Any]:
         "Pack Editor Tools: sign an editor assembly for this engine and write an archive or a feed (editor command extension.pack)"
     def extension_remove(self, *, name: str) -> dict[str, Any]:
         "Remove Editor Tools: stop an editor package and remove it for this user (editor command extension.remove)"

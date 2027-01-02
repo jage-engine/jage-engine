@@ -6667,9 +6667,12 @@ No fields (a tag).
 | `export_remove` | `export.remove` | `platform` (string), `key` (string) | removes a platform's installed export package (jage export remove <platform>) |
 | `extension_disable` | `extension.disable` | `name` (string, required) | stops an editor extension, keeping it off across reloads |
 | `extension_enable` | `extension.enable` | `name` (string, required) | starts a disabled editor extension, keeping the choice for this project |
+| `extension_forget` | `extension.forget` | `fingerprint` (string, required) | remove an accepted author key for future opens |
 | `extension_install` | `extension.install` | `name` (string, required), `version` (string, required), `feed` (string), `archive` (string) | install a signed package for this user, effective on the next trusted open |
+| `extension_keygen` | `extension.keygen` | `author` (string, required) | make a private signing key and show its public key and fingerprint |
+| `extension_keys` | `extension.keys` |  | list accepted editor author keys |
 | `extension_list` | `extension.list` |  | editor tools with state, fault, calls, time and managed bytes, and the unit's load and collection record |
-| `extension_pack` | `extension.pack` | `name` (string, required), `version` (string, required), `assembly` (string, required), `feed` (string), `out` (string), `class` (string) | sign an editor assembly for this engine and write an archive or a feed |
+| `extension_pack` | `extension.pack` | `key` (string), `name` (string, required), `version` (string, required), `assembly` (string, required), `feed` (string), `out` (string), `class` (string) | sign an editor assembly for this engine and write an archive or a feed |
 | `extension_remove` | `extension.remove` | `name` (string, required) | stop an editor package and remove it for this user |
 | `extension_required` | `extension.required` |  | list required editor packages with versions, purpose and install commands |
 | `extension_trust` | `extension.trust` | `allow` (bool) | remembers whether to compile and run this folder's editor extensions |
