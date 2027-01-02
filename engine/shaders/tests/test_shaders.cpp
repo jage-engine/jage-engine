@@ -3936,6 +3936,30 @@ JAGE_TEST(compile, a_stage_whose_check_is_dropped_is_taken_by_the_next_start_and
     JAGE_CHECK(cache_entries(cache) == cache_entries(alone) && unchecked_files(cache).empty() && warnings.texts.size() == 3);
 }
 
+JAGE_TEST(compile, a_replay_reads_an_unchecked_stage_only_where_its_check_can_follow) {
+    const ScopedCacheDir restore_cache;
+    const jage::test::TempDir dir("shader-unchecked-replay");
+    const sh::CompileRequest stage = three_stages(dir.path(), sh::Target::Metal)[1];
+    sh::set_cache_directory(p::join(dir.path(), "entries"));
+    sh::CompileResult saved, hit;
+    {
+        const sh::ChecksFollow checks;
+        saved = sh::compile(stage);
+        sh::drop_later_checks();
+    }
+    JAGE_CHECK(saved.ok && !sh::read_entry(saved.key, hit));
+    {
+        const sh::ChecksFollow checks;
+        JAGE_CHECK(!sh::read_entry(saved.key, hit, "low"));
+        JAGE_CHECK(sh::read_entry(saved.key, hit) && hit.key == saved.key && hit.from_cache && hit.code == saved.code);
+        JAGE_CHECK(sh::later_checks() == 0 && cache_entries(sh::cache_directory()).empty());
+        const sh::CompileResult requested = sh::compile(stage);
+        JAGE_CHECK(requested.ok && requested.from_cache && sh::later_checks() == 1);
+    }
+    while (sh::run_later_checks()) {}
+    JAGE_CHECK(sh::read_entry(saved.key, hit) && unchecked_files(sh::cache_directory()).empty());
+}
+
 // Whatever stands in an unchecked file, a build compiles the stage; a game takes only a whole one of the stage's own key.
 JAGE_TEST(compile, an_unchecked_file_never_reaches_a_build_and_a_damaged_one_is_none) {
     const ScopedCacheDir restore_cache;
@@ -4031,6 +4055,11 @@ JAGE_TEST(compile, an_unchecked_file_never_reaches_a_build_and_a_damaged_one_is_
         {"cut", cut}, {"a piece of the head", head}, {"empty", {}}, {"another form", older}, {"a changed byte", flipped}, {"another key's", foreign.begin()->second}};
     for (const auto& [name, bytes] : damaged) {
         const std::string folder = plant(bytes);
+        {
+            const sh::ChecksFollow checks;
+            sh::CompileResult replayed;
+            JAGE_CHECK(!sh::read_entry(right[1].key, replayed));
+        }
         const sh::CompileResult r = ask_in_play();
         const bool anew = r.ok && !r.from_cache && same_answer(r, right[1]) && unchecked_files(folder) == whole;
         if (!anew) std::printf("    a file that is %s was taken\n", name);

@@ -612,7 +612,11 @@ JAGE_TEST(startup, the_next_start_makes_the_pipelines_of_the_last_before_its_fir
     const Start second = start("startup-list-b", false, "240", {}, {}, {"--project", project.dir, "--prewarm"});  // on a device that draws in software too
     JAGE_CHECK(first.ran && second.ran);
     if (!first.ran || !second.ran) return;
-    std::printf("pipeline list: %.0f listed, %.0f made by the start before the replay, %.0f made again before the first frame, %.0f not made\n", number(second, "loading", "listed_pipelines"),
+    const Start slow = start("startup-list-beside", false, "240", "slow-boot", {}, {"--project", project.dir, "--prewarm"});
+    std::printf("device %.1f ms, first listed pipeline %.1f ms, scenes %.1f ms, assets %.1f ms\n", slow.ms("device_created"), slow.ms("first_listed_pipeline"), slow.ms("scenes_booted"), slow.ms("assets_bound"));
+    JAGE_CHECK(slow.ran && !first.has("first_listed_pipeline") && in_order(slow, {"device_created", "first_listed_pipeline", "scenes_booted", "assets_bound", "game_loaded"}));
+    JAGE_CHECK(number(slow, "shaders", "replay_lanes") >= 1 && !flag(slow, "shaders", "replay_in_play"));
+    std::printf("pipeline list: %.0f listed, %.0f made by boot, %.0f made by replay, %.0f not made\n", number(second, "loading", "listed_pipelines"),
                 number(second, "loading", "skipped_pipelines"), number(second, "loading", "replayed_pipelines"), number(second, "loading", "unmade_pipelines"));
     JAGE_CHECK(number(second, "loading", "listed_pipelines") >= 10 && number(second, "loading", "skipped_pipelines") > 0 && number(second, "loading", "replayed_pipelines") > 0 &&
                number(second, "loading", "replayed_pipelines") + number(second, "loading", "skipped_pipelines") + number(second, "loading", "unmade_pipelines") == number(second, "loading", "listed_pipelines"));

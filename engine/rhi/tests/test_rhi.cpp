@@ -29,6 +29,7 @@
 #include "jage/platform/time.hpp"
 #include "jage/rhi/device_class.hpp"
 #include "jage/rhi/gpu_runs.hpp"
+#include "jage/rhi/pipeline_recording.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/rhi/shader_code.hpp"
 #include "jage/shaders/compiler.hpp"
@@ -802,6 +803,24 @@ JAGE_TEST(null, a_create_beside_a_running_replay_takes_the_kept_pipeline_and_bui
                     static_cast<unsigned long long>(fresh.built), kListed, fresh.kept_after, fresh.made);
         JAGE_CHECK(fresh.held && fresh.made == kListed);
         JAGE_CHECK(fresh.kept_at_hold == kListed / 2 && fresh.built == kListed / 2 && fresh.kept_after == 0);
+
+        // At boot the first publication lets the loader request the whole list before replay reaches the rest.
+        auto loading = null_device();
+        std::vector<r::ShaderBinding> lvb, lfb;
+        const auto lv = r::testing::flat_shader(*loading, target, "vsMain", r::ShaderStage::Vertex, lvb);
+        const auto lf = r::testing::flat_shader(*loading, target, "fsMain", r::ShaderStage::Fragment, lfb);
+        r::record_pipelines(true);
+        const std::uint64_t before = r::compile_stats().pipelines;
+        r::BootReplay boot;
+        boot.first_made = [&] {
+            for (std::size_t i = 0; i < kListed; ++i) JAGE_CHECK(loading->create_graphics_pipeline(describe(lv.get(), lf.get(), i)).valid());
+        };
+        const std::size_t replayed = boot.replay(*loading, list);
+        const std::size_t skipped = boot.finish();
+        r::record_pipelines(false);
+        std::printf("    beside boot: %zu replayed, %zu made by boot, %zu kept\n", replayed, skipped, loading->kept_ahead());
+        JAGE_CHECK(replayed == 1 && skipped == kListed - 1 && loading->kept_ahead() == 0);
+        JAGE_CHECK(r::compile_stats().pipelines - before == kListed);
     }
     jage::shaders::set_cache_directory(saved);
 }

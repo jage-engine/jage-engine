@@ -428,6 +428,9 @@ calls, or a crash) leaves it there. The next game or editor takes the code from 
 - Only an ask inside a `ChecksFollow` whose check may follow reads it, and only where neither the pack, the cache nor the shared cache has the entry. A
   build, its census, a batch, a tool, the shared cache and a game's or the engine's shipped set never do: they compile and check the stage, whatever stands
   in the file. A stage taken from one goes into the user's cache alone once it is checked, never to the shared one.
+- A source player's list replay reads by key inside `ChecksFollow` on each worker. When the checked entry is missing, `read_entry` accepts a sealed
+  unchecked file under a warning profile and applies the same binding limits. If the file went away as the check finished, it looks once more for the
+  checked entry. A key alone cannot start the check. The replay leaves the file in place for the source request, which queues the check as usual.
 - A file that is cut off, changed, of another form, or of another key is none. An engine with another compiler, library or key version has other keys, as
   for the entries, and one of another DXC library is none either.
 - The entry's write removes it, and so does a check that fails. What stays because nobody asks for the stage again counts in the cache's bound like an entry

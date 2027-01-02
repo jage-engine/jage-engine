@@ -511,10 +511,10 @@ struct Report {
     std::uint64_t glyph_user_start = 0, glyph_user_records = 0;  // the per-user glyph list read at load: its last start's number and its records
     std::uint64_t glyphs_drawn = 0;  // the glyphs the UI drew this start, written to --glyph-list
     std::uint64_t glyphs_on_demand = 0;  // those of them no page set held, recorded in the per-user list
-    std::uint64_t skipped_pipelines = 0;  // listed pipelines the start had already made before the replay, which it left out
+    std::uint64_t skipped_pipelines = 0;  // listed pipelines made by boot itself
     std::string listed_tier;              // the quality tier those lists are of
     std::uint64_t replay_pauses = 0;      // times the replay beside play stood back for pipelines play asked for
-    std::uint64_t replay_lanes = 0;       // the most pipelines of the list made at once beside play
+    std::uint64_t replay_lanes = 0;       // peak lanes of the list during boot or beside play
     std::uint64_t other_tier_pipelines = 0;  // made beside play after the first tier's list: another tier was asked for, or a check could still lower it
     std::uint64_t unmade_pipelines = 0;   // listed pipelines the replay tried and could not make: no shader in the pack or the cache, or refused
     std::uint64_t left_pipelines = 0;     // listed pipelines a software device left to the frames that draw with them

@@ -43,6 +43,7 @@ struct ReplayLanes::Run {
     struct Lane { Run* run; std::uint32_t index; platform::ThreadHandle thread; };
     std::vector<std::unique_ptr<Lane>> beside;
     bool no_more = false;  // the system started no further thread
+    const bool uncounted = rhi::compiles_uncounted();
 
     // Under the mutex.
     void work(std::int32_t more) {
@@ -60,7 +61,8 @@ struct ReplayLanes::Run {
                 platform::set_current_thread_name("jage-pipelines");
                 StopAtExit::waited_for();
                 (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
-                const rhi::UncountedCompiles beside_play;
+                std::optional<rhi::UncountedCompiles> beside_play;
+                if (mine.run->uncounted) beside_play.emplace();
                 mine.run->go(mine.index);
             }, lane.get(), lane->thread);
             if (!no_more) beside.push_back(std::move(lane));

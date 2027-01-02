@@ -327,7 +327,8 @@ public:
     BatchScope& operator=(const BatchScope&) = delete;
 };
 
-// The entry under `key` (pack, else cache); false when absent, failed or over a limit of `profile` (empty: the default).
+// Inside ChecksFollow a missing entry may come from its unchecked file. Only a source request can queue its check.
+// False when absent, failed or over a limit of `profile` (empty: the default).
 [[nodiscard]] bool read_entry(std::uint64_t key, CompileResult& out, std::string_view profile = {});
 
 // The inputs a request's key hashes (manual 07, "What the key holds"), and the engine and the profile's name, without a machine's paths.

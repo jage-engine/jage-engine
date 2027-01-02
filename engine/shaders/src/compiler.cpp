@@ -1570,14 +1570,21 @@ CacheStats trim_cache(std::uint64_t max_bytes, std::string_view dir, std::string
 bool read_entry(std::uint64_t key, CompileResult& out, std::string_view profile) {
     const std::string file = key_hex(key) + ".bin";
     const std::string precompiled = precompiled_directory();
-    const Entry entry = stored_entry(precompiled, cache_directory(), file, out);
-    if (entry != Entry::Compiled) return false;
-    out.ok = out.from_cache = true;
-    out.key = key;
+    const std::string cache = cache_directory();
+    const Entry entry = stored_entry(precompiled, cache, file, out);
+    if (entry != Entry::Compiled && (entry != Entry::None || !t_checks_follow || !backend::present())) return false;
     // the limits a compile checks on a hit, so a replayed entry over them never reaches a device
     const std::string running = profile.empty() ? default_profile() : std::string(profile);
     ProfileRules rules = profile_rules(running);
     std::string why = apply_platform_limits(running, rules);
+    if (entry == Entry::None) {
+        // Only a source request can schedule the check. Leave its file for that request.
+        if (rules.non_uniform_index != RuleSeverity::Warning) return false;
+        const std::string path = platform::join(cache, file);
+        if (!unchecked_read(unchecked_of(path), out) && cache_read(path, out, true, true) != Entry::Compiled) return false;
+    }
+    out.ok = out.from_cache = true;
+    out.key = key;
     if (why.empty()) why = constant_buffer_excess(out.bindings, rules.max_constant_buffers);
     if (why.empty()) why = constant_buffer_bytes_excess(out.bindings, rules.max_constant_buffer_bytes);
     if (why.empty() && !rules.storage_textures)

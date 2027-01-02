@@ -1,6 +1,7 @@
 // The shader objects and pipelines a run made, as a list another start makes again before its first frame (manual 26, "Loading screen").
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/thread.hpp"
@@ -67,6 +69,9 @@ struct Reader {
 // sorted: the list is the same whatever order the threads of a run made its objects in
 struct Recorder {
     std::mutex mutex;
+    std::condition_variable finished;
+    struct Maker { std::uint64_t thread; const void* owner; };
+    std::map<Record, Maker> making;
     std::set<Record> records;
     std::set<std::uint64_t> made;  // the graphics pipelines among them a device made or found proven, by record_hash
     std::map<Record, std::string> groups;  // the group a record was first kept in, where one was set
@@ -76,13 +81,43 @@ Recorder& recorder() {
     return *r;
 }
 std::atomic<bool> g_recording{false};
+std::atomic<bool> g_boot{false};
 std::mutex g_view_mutex;
 std::atomic<PipelineRecording*> g_view{nullptr};
 constinit thread_local std::string_view t_group;
 
-void keep(Record record) {
+// A replay owns the record through keep_ahead, including its own nested device create.
+bool begin_pipeline(const Record& record, const void* owner, bool replay) {
+    if (!g_boot.load() || core::on_frame_thread()) return true;
+    Recorder& r = recorder();
+    const std::uint64_t me = platform::current_thread_id();
+    std::unique_lock lock(r.mutex);
+    while (g_boot.load()) {
+        const auto it = r.making.find(record);
+        if (it == r.making.end()) {
+            if (replay && r.records.contains(record)) return false;
+            r.making.emplace(record, Recorder::Maker{me, owner});
+            break;
+        }
+        if (it->second.thread == me) break;
+        const core::LoadWait wait("a pipeline being made at boot");
+        r.finished.wait(lock);
+    }
+    return true;
+}
+
+void finish_pipeline(Recorder& r, const Record& record, const void* owner) {
+    const auto it = r.making.find(record);
+    if (it == r.making.end() || it->second.owner != owner) return;
+    r.making.erase(it);
+    r.finished.notify_all();
+}
+
+void keep(Record&& record, const CompiledObject* pipeline = nullptr, bool made = true) {
     Recorder& r = recorder();
     const std::lock_guard lock(r.mutex);
+    if (pipeline && !r.making.empty()) finish_pipeline(r, record, pipeline);
+    if (!made) return;
     const auto [at, added] = r.records.insert(std::move(record));
     if (added && !t_group.empty()) r.groups.emplace(*at, std::string(t_group));
 }
@@ -503,6 +538,7 @@ CompiledObject::CompiledObject(const GraphicsPipelineDesc& d) {
     if ((d.listed_only || !PipelineRecording::begin(this)) && !g_recording.load(std::memory_order_relaxed)) return;
     if (!recordable(d)) return;
     record_ = graphics_record(d);
+    (void)begin_pipeline(record_, this, false);
 }
 
 CompiledObject::CompiledObject(const ComputePipelineDesc& d) {
@@ -512,6 +548,7 @@ CompiledObject::CompiledObject(const ComputePipelineDesc& d) {
     if (!PipelineRecording::begin(this) && !g_recording.load(std::memory_order_relaxed)) return;
     if (d.compute == nullptr || d.compute->code_hash() == 0) return;
     record_ = compute_record(d);
+    (void)begin_pipeline(record_, this, false);
 }
 
 PipelineHandle CompiledObject::made(PipelineHandle pipeline) noexcept {
@@ -528,13 +565,14 @@ void CompiledObject::keep_record() noexcept {
             view->finished_.fetch_add(1, std::memory_order_release);
         }
     }
-    if (!made_ || record_.empty() || !g_recording.load(std::memory_order_relaxed)) return;
-    if (record_[0] == kGraphics && !listed_) {
+    if (record_.empty()) return;
+    const bool made = made_ && g_recording.load(std::memory_order_relaxed);
+    if (made && record_[0] == kGraphics && !listed_) {
         Recorder& r = recorder();
         const std::lock_guard lock(r.mutex);
         r.made.insert(record_hash(record_));
     }
-    keep(std::move(record_));
+    keep(std::move(record_), this, made);
 }
 
 void CompiledObject::note_made() noexcept {
@@ -917,8 +955,36 @@ std::uint64_t by_key_of(const Record& rec) {
 }
 }  // namespace
 
-std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel, ReplayPart part,
-                             std::vector<std::uint8_t>* came_to) {
+BootReplay::BootReplay() { g_boot.store(true); }
+BootReplay::~BootReplay() {
+    Recorder& r = recorder();
+    const std::lock_guard lock(r.mutex);
+    g_boot.store(false);
+    r.making.clear();
+    r.finished.notify_all();
+}
+
+namespace {
+constexpr std::size_t kNamed = 8;
+void note_remaining(std::size_t unmade) {
+    if (unmade > kNamed) core::emit(core::Severity::Info, "rhi", "pipeline list: " + std::to_string(unmade - kNamed) + " more listed pipelines were not made ahead");
+}
+}  // namespace
+
+std::size_t BootReplay::finish() {
+    Recorder& r = recorder();
+    {
+        const std::lock_guard lock(r.mutex);
+        skipped += std::erase_if(missed, [&](const auto& miss) { return r.records.contains(miss.first); });
+    }
+    for (std::size_t i = 0; i < std::min(kNamed, missed.size()); ++i) core::emit(core::Severity::Info, "rhi", missed[i].second);
+    note_remaining(missed.size());
+    return skipped;
+}
+
+namespace {
+std::size_t replay_list(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel, ReplayPart part,
+                        std::vector<std::uint8_t>* came_to, BootReplay* boot) {
     std::set<Record> records;
     read_list(list, records);
     const DroppedUnsupported lacking = drop_unsupported(records, device.capabilities());
@@ -953,6 +1019,7 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
     }
     // the pipelines as descriptions, their shaders by index
     struct Pipeline {
+        bool skipped = false;
         bool compute = false;
         std::uint64_t first_key = 0, second_key = 0;
         std::size_t first = SIZE_MAX, second = SIZE_MAX;
@@ -1049,8 +1116,7 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         if (p.first == SIZE_MAX || (fragment != 0 && p.second == SIZE_MAX)) { unlisted.push_back(std::move(p)); continue; }
         pipelines.push_back(std::move(p));
     }
-    // first every listed shader, then the pipelines, each step across the threads `parallel` gives
-    run(shaders.size(), [&](std::size_t i) {
+    const auto make_shader = [&](std::size_t i) {
         Shader& s = shaders[i];
         if (cancelled()) return;
         Reader r{*s.record, 9};
@@ -1082,11 +1148,8 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         const NoShaderTakenAhead own(part == ReplayPart::Pipelines);
         s.object = device.create_shader(sd);
         sd.code = {};
-    });
-    if (part == ReplayPart::Shaders) pipelines.clear();
-    run(pipelines.size(), [&](std::size_t i) {
-        Pipeline& p = pipelines[i];
-        if (cancelled()) return;
+    };
+    const auto make_pipeline = [&](Pipeline& p) {
         p.tried = true;
         const ShaderObject* first = shaders[p.first].object.get();
         const ShaderObject* second = p.second != SIZE_MAX ? shaders[p.second].object.get() : nullptr;
@@ -1116,9 +1179,39 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         const PipelineHandle h = device.create_graphics_pipeline(pd);
         if (h.valid()) device.keep_ahead(h);
         p.ahead = h.valid();
-    });
+    };
+    if (boot) {
+        // A pipeline can start once its own stages are there. A stage shared by several is made once.
+        std::vector<std::once_flag> stages(shaders.size());
+        std::atomic_flag first_made{};
+        run(pipelines.size(), [&](std::size_t i) {
+            if (cancelled()) return;
+            Pipeline& p = pipelines[i];
+            const core::LoadWait wait("a listed pipeline and its stages");
+            std::call_once(stages[p.first], make_shader, p.first);
+            if (p.second != SIZE_MAX) std::call_once(stages[p.second], make_shader, p.second);
+            if (cancelled()) return;
+            if (!begin_pipeline(*p.record, &p, true)) { p.skipped = true; return; }
+            make_pipeline(p);
+            {
+                Recorder& r = recorder();
+                const std::lock_guard lock(r.mutex);
+                finish_pipeline(r, *p.record, &p);
+            }
+            if (p.ahead && boot->first_made && !first_made.test_and_set()) boot->first_made();
+        });
+        // The list can also hold shaders no listed pipeline took.
+        run(shaders.size(), [&](std::size_t i) { std::call_once(stages[i], make_shader, i); });
+    } else {
+        run(shaders.size(), make_shader);
+        if (part == ReplayPart::Shaders) pipelines.clear();
+        run(pipelines.size(), [&](std::size_t i) { if (!cancelled()) make_pipeline(pipelines[i]); });
+    }
     std::size_t made = 0;
-    for (const Pipeline& p : pipelines) made += p.ahead ? 1 : 0;
+    for (const Pipeline& p : pipelines) {
+        if (p.ahead) ++made;
+        if (boot && p.skipped) ++boot->skipped;
+    }
     if (came_to != nullptr) {
         std::set<Record> tried;
         for (const Pipeline& p : pipelines) {
@@ -1138,26 +1231,38 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
             const std::string entry = it != by_key.end() && !shaders[it->second].entry.empty() ? shaders[it->second].entry : std::string("stage");
             return entry + " " + hex;
         };
-        constexpr std::size_t kNamed = 8;
         std::size_t unmade = 0;
         const auto note = [&](const Pipeline& p, const std::string& why) {
-            if (++unmade > kNamed) return;
+            if (!boot && ++unmade > kNamed) return;
             const std::string name = p.compute ? "compute " + stage(p.first_key) : "graphics " + stage(p.first_key) + (p.second_key != 0 ? " + " + stage(p.second_key) : std::string());
-            core::emit(core::Severity::Info, "rhi", "pipeline list: " + name + " was not made ahead: " + why);
+            const std::string message = "pipeline list: " + name + " was not made ahead: " + why;
+            if (boot) boot->missed.emplace_back(*p.record, message);
+            else core::emit(core::Severity::Info, "rhi", message);
         };
         const auto unreadable = [&](std::size_t index) { return index != SIZE_MAX && shaders[index].unreadable; };
         for (const Pipeline& p : unlisted) note(p, "a stage of it is not in the list");
         for (const Pipeline& p : pipelines) {
-            if (p.ahead) continue;
+            if (p.ahead || p.skipped) continue;
             if (unreadable(p.first) || unreadable(p.second)) note(p, "its stage " + stage(unreadable(p.first) ? p.first_key : p.second_key) + " is in neither the shader pack nor the cache");
             else note(p, "the device refused it or a stage of it");
         }
-        if (unmade > kNamed) core::emit(core::Severity::Info, "rhi", "pipeline list: " + std::to_string(unmade - kNamed) + " more listed pipelines were not made ahead");
+        note_remaining(unmade);
     }
     if (part == ReplayPart::Pipelines) return made;
     for (Shader& s : shaders)
         if (s.object != nullptr) device.keep_ahead(s.desc, std::move(s.object));
     return made;
+}
+
+}  // namespace
+
+std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel, ReplayPart part,
+                             std::vector<std::uint8_t>* came_to) {
+    return replay_list(device, list, cancel, parallel, part, came_to, nullptr);
+}
+
+std::size_t BootReplay::replay(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel) {
+    return replay_list(device, list, cancel, parallel, ReplayPart::Everything, nullptr, this);
 }
 
 }  // namespace jage::rhi

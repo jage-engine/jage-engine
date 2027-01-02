@@ -160,6 +160,7 @@
 #include "jage/rhi/device_table.hpp"
 #include "jage/rhi/gles.hpp"
 #include "jage/rhi/gpu_runs.hpp"
+#include "jage/rhi/pipeline_recording.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/prefab.hpp"
@@ -660,6 +661,8 @@ struct Host::Impl {
     // the main thread keeps the window, the stage and the event fields, and the loader reads only `focused` of those
     bool loader_running = false;
     std::atomic<bool> load_done{false}, load_cancel{false};
+    std::optional<r::BootReplay> boot_replay;
+    bool boot_checks_follow = false;
     std::int64_t load_signal_ns = 0;  // when a signal asked the load to end
     static constexpr std::int64_t kLoadEndNs = 5'000'000'000;
     static constexpr std::int64_t kDebuggerLookNs = 20'000'000;
@@ -1187,7 +1190,7 @@ struct Host::Impl {
         else record_memory_counters(0);
     }
 
-    bool open_device(std::string& error) {
+    bool open_device(std::string& error, bool at_boot = false) {
         JAGE_PROFILE_ZONE("player.device", "player");
         if (options.hardware_test && (options.server || options.headless)) {
             error = "hardware test requires a graphics device";
@@ -1274,11 +1277,11 @@ struct Host::Impl {
         }
         // the sprite pages of that pack inflate on a low-priority thread while the renderer starts
         if (options.inflate_ahead) options.inflate_ahead(report.texture_pack);
-        return finish_device(profile_settings, error);
+        return finish_device(profile_settings, error, at_boot);
     }
 
     // Everything after the device exists: the frame's target, graph, quality and renderer, the services' bindings.
-    bool finish_device(const Value* profile_settings, std::string& error) {
+    bool finish_device(const Value* profile_settings, std::string& error, bool at_boot = false) {
         if (embedded) {
             report.backend = std::string(r::backend_name(device->capabilities().backend));
             startup::mark("device_created");
@@ -1318,6 +1321,13 @@ struct Host::Impl {
         previous_metal_quad_guard = shaders::metal_quad_guard();
         metal_quad_guard_changed = true;
         shaders::set_metal_quad_guard(run_metal_quad_guard);
+        if (at_boot && options.prewarm && !makes_only_drawn() && !shipped_shaders() && !options.shader_census && !load_cancel.load()) {
+            const auto& active = quality->active().settings;
+            replay_settings = {active.reflections, active.reflections_transparent};
+            boot_checks_follow = !impostors_wait();
+            boot_replay.emplace().first_made = [] { startup::mark("first_listed_pipeline"); };
+            if (!start_replay_thread()) boot_replay.reset();
+        }
         begin_first_start();
         gpu_frame_requested = options.hardware_test || first_start || options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
         scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
@@ -2941,9 +2951,9 @@ struct Host::Impl {
             if (stencil_scans && jobs::worker_count() > 1) flipped_scan = renderer::FlippedScan::start(std::string(project.folder()), options.profile);
             open_assets_beside();
             open_audio_beside();
-            // a start that replays the lists records what it makes first, so the replay leaves that out
+            // The recording lets boot and replay share each listed pipeline.
             if (stage || options.prewarm) r::record_pipelines(true);
-            ok = open_device(e) && !load_cancel.load();
+            ok = open_device(e, true) && !load_cancel.load();
             // Play loading leaves missing glyphs and fallback faces to background jobs.
             glyph_clock_wall = (options.fixed_hz == 0 || options.async_loads) && draws_ui_text();
             report.glyph_clock_wall = glyph_clock_wall;
@@ -2982,28 +2992,36 @@ struct Host::Impl {
                 scripting::bindings::load_ui_glyph_pages();  // the pages there now are created with their pixels here, never on a frame
             }
         }
-        if (ok) replay_settings = {render_settings.reflections, render_settings.reflections_transparent};
+        if (ok && !boot_replay) replay_settings = {render_settings.reflections, render_settings.reflections_transparent};
         if (ok && stage) {
             progress.begin(LoadStep::Warm);
             ok = stage->prepare_fade(*device, render_settings.output_mode != r::OutputMode::SDR, e);
-            if (ok) {
-                report.replay_in_play = replay_in_play();
-                if (options.prewarm) replay_lists(load_cancel);
-                warm_up();
-                // a player the system ends never destroys its device: what the start compiled is stored here
-                device->pipeline_cache_flush();
-                startup::mark("pipelines_stored");
+        } else if (ok && world != nullptr) {
+            // Match warm_up() and Editor Play Mode so LocalToWorld composes before step 1.
+            (void)scene::compose_scheduled(*world);
+        }
+        if (boot_replay) {
+            if (!ok) load_cancel.store(true);
+            const core::LoadWait wait("the pipeline list at boot");
+            join_replay();
+            if (ok && !load_cancel.load()) {
+                const std::size_t beside = boot_replay->finish();
+                report.skipped_pipelines += beside;
+                report.unmade_pipelines -= beside;
             }
-        } else {
-            // match warm_up() and Editor Play Mode so initial LocalToWorld composes at tick 1 before step 1
-            if (ok && world != nullptr) (void)scene::compose_scheduled(*world);
-            if (ok && options.prewarm && device) {
-                // without the splash as behind it: a shipped start makes the shader objects here and the pipelines beside play
-                report.replay_in_play = replay_in_play();
-                replay_lists(load_cancel);
-                if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
-                if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
-            }
+            boot_replay.reset();
+        } else if (ok && options.prewarm && device) {
+            report.replay_in_play = replay_in_play();
+            replay_lists(load_cancel);
+        }
+        if (ok && stage) {
+            warm_up();
+            // a player the system ends never destroys its device: what the start compiled is stored here
+            device->pipeline_cache_flush();
+            startup::mark("pipelines_stored");
+        } else if (ok && options.prewarm && device) {
+            if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
+            if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
         }
         if (ok && device && !shipped_shaders()) log_own_shaders(*device);
         progress.begin(LoadStep::Done);
@@ -3074,13 +3092,23 @@ struct Host::Impl {
         replay_pause.begin();
         replay_order.begin();
         tell_replay(true);
-        replay_exit.emplace([this] { end_replay(); });
-        replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) { static_cast<Impl*>(self)->replay_beside_play(); }, this, replay_thread);
-        if (!replay_started) {
-            replay_exit.reset();
+        if (!start_replay_thread()) {
             report.issues.emplace_back("loading: the pipeline list's thread did not start");
             scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true);
         }
+    }
+    bool start_replay_thread() {
+        replay_exit.emplace([this] { end_replay(); });
+        replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) {
+            Impl& host = *static_cast<Impl*>(self);
+            platform::set_current_thread_name("jage-pipelines");
+            detail::StopAtExit::waited_for();
+            (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
+            if (host.boot_replay) host.replay_lists(host.load_cancel);
+            else host.replay_beside_play();
+        }, this, replay_thread);
+        if (!replay_started) replay_exit.reset();
+        return replay_started;
     }
     // What the driver compiles at once and the process has CPUs for beside the frame's own; on a phone the cores and the graphics chip share one budget of heat.
     std::uint32_t replay_lanes_most() const {
@@ -3109,9 +3137,6 @@ struct Host::Impl {
     }
     // The replay thread and its lanes: at low priority, none of it counted as play's, each tier's list once and then the cache stored.
     void replay_beside_play() {
-        platform::set_current_thread_name("jage-pipelines");
-        detail::StopAtExit::waited_for();
-        (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
         const r::UncountedCompiles beside_play;
         const std::int64_t start = platform::monotonic_ns();
         std::atomic<std::int64_t> stored{start};
@@ -3186,9 +3211,11 @@ struct Host::Impl {
         if (replay_started) end_replay();  // an exit took the stop while the thread started
     }
     void end_replay() {
-        replay_cancel.store(true);
-        replay_pause.end();
-        replay_order.end();
+        if (!boot_replay) {
+            replay_cancel.store(true);
+            replay_pause.end();
+            replay_order.end();
+        }
         if (replay_started) platform::join_thread(replay_thread);
         replay_started = false;
     }
@@ -3238,12 +3265,24 @@ struct Host::Impl {
             jobs::parallel_for(std::move(pf));
             jobs::wait(done);
         };
-        const r::ParallelFor parallel = jobs::started() ? across_jobs : r::ParallelFor{};
-        // what the device's start and the boot made already would be made again and kept for a create that never comes; one snapshot decides and counts it
+        // A source start and play use the same lanes at different times.
+        std::optional<detail::ReplayLanes> lanes;
+        r::ParallelFor parallel;
+        if (boot_replay) {
+            lanes.emplace(replay_lanes_most());
+            parallel = [&](std::size_t count, const std::function<void(std::size_t)>& body) {
+                (void)lanes->run(count, [&](std::size_t i) {
+                    std::optional<shaders::ChecksFollow> follow;
+                    if (boot_checks_follow) follow.emplace();
+                    body(i);
+                }, [&] { return !cancel.load(); });
+            };
+        } else if (jobs::started()) parallel = across_jobs;
         const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
         const std::vector<std::uint8_t> to_make = r::subtract_pipeline_lists(every, recorded);
         const std::size_t skipped = listed_count - r::pipeline_list_size(r::subtract_pipeline_lists(listed, recorded));
-        const std::size_t made = r::replay_pipelines(*device, to_make, &cancel, parallel, part);
+        const std::size_t made = boot_replay ? boot_replay->replay(*device, to_make, &cancel, parallel) : r::replay_pipelines(*device, to_make, &cancel, parallel, part);
+        if (lanes) report.replay_lanes = lanes->most_at_once();
         if (report.replay_in_play) return;
         report.listed_tier = quality_tier;
         report.listed_pipelines = listed_count;
