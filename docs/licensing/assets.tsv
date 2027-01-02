@@ -319,7 +319,7 @@ engine/editor/tests/ref/shell.rgba	d06cf282650bd6636b6d0f773bfd6f7ad9c20010	Apac
 engine/editor/tests/ref/shell.vulkan.rgba	15a3e468c956895a65032580fd077b931619e7e7	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/terrain-tool.rgba	9e03e284cc671d51f9081d2ef195a37c9775de94	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport-clip.d3d12.rgba	970e51374414df3faa90da4d2b3bdd500786832f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
-engine/editor/tests/ref/viewport-clip.rgba	44ec357328a043eb67a2e5a9097bb4bbb4097bba	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport-clip.rgba	53624df4faf6da786b6c24141b7f54faf7024fd5	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport-clip.vulkan.rgba	ad20e968c57b1fa2d568445e094a2291f1ecd678	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport.d3d12.rgba	f6a14faad28eb83373ca92c2352f9f86f8b40b87	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport.rgba	c2ff9e03962156ccd6357b449f45e68a316a43fc	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
