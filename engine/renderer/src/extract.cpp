@@ -999,7 +999,7 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
             const GroupChunk& g = group_now[k];
             const auto it = known.find(g.serial);
             if (it != known.end() && it->second->rows == g.rows && it->second->enabled_version == g.enabled_version && stands_as(g, *it->second)) {
-                std::move(lod_groups_were_.begin() + it->second->first, lod_groups_were_.begin() + it->second->first + it->second->enabled, lod_groups.begin() + g.first);
+                std::move(lod_groups_were_.data() + it->second->first, lod_groups_were_.data() + it->second->first + it->second->enabled, lod_groups.data() + g.first);
                 continue;
             }
             group_rows(k, g.first);
