@@ -104,5 +104,6 @@ private:
 
 [[nodiscard]] ViewTools& view_tools(Session& s);
 [[nodiscard]] ViewTools* find_view_tools(Session& s);  // null before the first use
+[[nodiscard]] std::string tool_hint(Session& s);       // of the chosen tool; empty without one
 
 }  // namespace jage::editor

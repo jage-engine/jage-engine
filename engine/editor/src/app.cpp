@@ -1183,7 +1183,7 @@ const ConsoleEntry* EditorApp::status_entry() const {
 
 std::string EditorApp::status_key() const {
     const ConsoleEntry* shown = status_entry();
-    std::string key = shown == nullptr ? "ready" : (session_.unread_error() != nullptr ? "e" : "m") + std::to_string(shown->sequence);
+    std::string key = shown == nullptr ? "ready" + tool_hint(session_) : (session_.unread_error() != nullptr ? "e" : "m") + std::to_string(shown->sequence);
     key += "|" + session_.project_save_state() + (work_open_ ? "|open" : "|") + (session_.agent_working() ? "|agent" : "");  // the edit count repaints in place (frame)
     for (const Session::RunningWork& w : session_.running_work()) key += "|" + w.id + w.step + (w.cancel_asked ? "x" : "") + work_amount(w);
     return key;
@@ -1215,7 +1215,8 @@ void EditorApp::show_status(ui::Element& bar) {
     status_key_ = status_key();
     const ConsoleEntry* shown = status_entry();
     const std::size_t level = shown != nullptr ? console_level(shown->severity) : 0;
-    ui::Element& text = add_child(bar, "Label", "status-text", std::string("jage-grow jage-status__text ") + (level == 2 ? "jage-console--error" : level == 1 ? "jage-console--warning" : "jage-dim"), shown != nullptr ? status_line(shown->message) : std::string("ready"));
+    const std::string hint = tool_hint(session_);
+    ui::Element& text = add_child(bar, "Label", "status-text", std::string("jage-grow jage-status__text ") + (level == 2 ? "jage-console--error" : level == 1 ? "jage-console--warning" : "jage-dim"), shown != nullptr ? status_line(shown->message) : hint.empty() ? std::string("ready") : status_line(hint));
     text.set_picking(shown != nullptr);
     if (shown != nullptr)
         text.on_click = [this, sequence = shown->sequence, level](ui::Element&) {

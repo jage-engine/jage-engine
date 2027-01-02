@@ -521,6 +521,11 @@ ViewTools& view_tools(Session& s) {
 }
 ViewTools* find_view_tools(Session& s) { return static_cast<ViewTools*>(s.command_state("editor.view_tools").get()); }
 
+std::string tool_hint(Session& s) {
+    const ViewTool* const tool = view_tools(s).active();
+    return tool != nullptr && tool->hint != nullptr ? tool->hint(s) : std::string();
+}
+
 ToolButton tool_button(Session& session) {
     const ViewTools* const tools = find_view_tools(session);
     return tools != nullptr ? tools->button() : ToolButton::None;

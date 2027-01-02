@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -91,6 +92,8 @@ struct ViewTool {
     void (*hover)(Session& session, const ToolInput* input) = nullptr;
     // The right button pressed with Shift or Ctrl held is this tool's too: press, drag and release hear of it as of the left one. Refused, or without this, it is the camera's.
     bool right_button = false;
+    // What mouse and keys do with the tool now. The status bar says it while the tool is chosen and no message stands there; it is asked each frame.
+    std::string (*hint)(const Session& session) = nullptr;
     // False: while the tool is chosen the selection stands without its outline, so what the tool changes is seen up to the object's edge.
     bool outline = true;
 };

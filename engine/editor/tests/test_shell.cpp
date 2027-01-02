@@ -56,6 +56,7 @@
 #include "jage/editor/renderer_features.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/shadergraph/tools.hpp"
+#include "jage/editor/view_tool.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/app_menu.hpp"
 #include "jage/platform/backend.hpp"
@@ -2991,6 +2992,29 @@ JAGE_TEST(shell, a_crash_report_is_read_beside_the_frames) {
     JAGE_CHECK(r.ok && r.later == nullptr && r.value.find("project") != nullptr);
     f.s.frame_loop = loop;
     JAGE_CHECK(had ? p::set_env("JAGE_USER_DATA_DIR", before) : p::unset_env("JAGE_USER_DATA_DIR"));
+}
+
+namespace {
+struct { bool on = false; std::string says; } g_hinting;
+}  // namespace
+JAGE_EDITOR_VIEW_TOOL(.id = "test.hint", .title = "Test Hint", .offered = [](const ed::Session&) { return g_hinting.on; }, .hint = [](const ed::Session&) { return g_hinting.says; });
+
+JAGE_TEST(shell, the_status_bar_says_what_the_hand_does_with_the_chosen_view_tool) {
+    ShellFixture f("fluid");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    g_hinting = {true, "Paint: drag over the object"};
+    const auto said = [&] { JAGE_CHECK(f.app->frame(0.016f)); const jage::ui::Element* const e = f.doc().root().find("status-text"); return e != nullptr ? e->text() : std::string(); };
+    for (int i = 0; i < 20 && said() != "ready"; ++i) JAGE_CHECK(f.app->frame(1.0f));
+    JAGE_CHECK(said() == "ready");
+    JAGE_CHECK(f.s.run("tool.scene", j::Value(j::Object{{"tool", j::Value("test.hint")}})).ok && said() == g_hinting.says);
+    g_hinting.says = "Erase: drag over the object";
+    JAGE_CHECK(said() == g_hinting.says);
+    f.s.log(jage::core::Severity::Warning, "test", "a warning");
+    JAGE_CHECK(said() == "a warning");
+    f.s.clear_console();
+    JAGE_CHECK(f.s.run("tool.move").ok && said() == "ready");
+    g_hinting = {};
 }
 
 JAGE_TEST(shell, the_status_bar_is_one_cut_line_and_a_look_over_the_viewport_lays_out_nothing) {
