@@ -489,7 +489,9 @@ public override void Refresh()
 
 Choose the object with the MeshRenderer in the active scene. The preview shows its mesh at rest with its material slots, centred on a ground plane with its own sun and ambient light. The scene's transforms, animation and scripts stay in the scene. An empty selection or an object without a mesh shows a hint.
 
-Drag with the left button to orbit. In a command button, the terminal or MCP, use `panel.orbit panel=studio.model preview=figure yaw=25 pitch=12` to set the starting view again. Yaw turns around the model in degrees from the positive Z axis. Pitch is the angle above the ground, limited to 0 through 85 degrees. The command returns both angles. `panel.read` includes them in the Image's `preview` along with `entity`, `width` and `height`. Camera changes belong to that preview and leave scene undo alone.
+Drag with the left button to orbit. In a command button, the terminal or MCP, use `panel.orbit panel=studio.model preview=figure yaw=25 pitch=12` to set the starting view again. Yaw turns around the model in degrees from the positive Z axis. Pitch is the angle above the ground, limited to 0 through 85 degrees. The command returns both angles.
+
+`panel.read` includes them in the Image's `preview` along with `entity`, `width` and `height`. Camera changes belong to that preview and leave scene undo alone.
 
 ### Gizmos in C#
 
