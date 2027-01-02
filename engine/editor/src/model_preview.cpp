@@ -184,7 +184,7 @@ void place_preview(ui::Element& image, const std::shared_ptr<ModelPreview>& prev
         if (ev.kind == "down" && ev.button == static_cast<int>(ui::PointerButton::Left) && doc->capture_pointer(el, ev.pointer_id))
             from = {ev.x, ev.y, preview->yaw, preview->pitch};
         if (doc->explicit_capture(ev.pointer_id) != &el) return;
-        if (ev.kind == "move") preview->orbit(from.yaw - (ev.x - from.x) * 0.5, from.pitch + (ev.y - from.y) * 0.5);
+        if (ev.kind == "move") preview->orbit(from.yaw - static_cast<double>(ev.x - from.x) * 0.5, from.pitch + static_cast<double>(ev.y - from.y) * 0.5);
         if (ev.kind == "up" || ev.kind == "cancel") doc->release_pointer(el, ev.pointer_id);
     };
 }
