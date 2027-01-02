@@ -327,6 +327,7 @@ WINDOW_LAUNCHES = {
     ("engine/platform/tests/test_platform.cpp", "JAGE_CHECK(p::create_window(window) == 0);"): "in batch mode, set just before: create_window opens nothing and returns 0",
     ("engine/player/tests/window_fit.py", "[jage, 'play', copy, *more]"): "runs under tools/ci/virtual_display.py alone: an X server of its own on Linux, nobody's screen",
     ("tools/ci/full_package_walk.py", "[str(start), 'editor']"): "every step that starts with it passes --headless",
+    ("cli/first_game.cmake", "${player}"): "every call of person_start() passes --offscreen",
     ("cli/template_pair.py", "[jage, 'play', str(project), mode,"): "template_two_players() of cli/templates.cmake passes _mode of cli/template_steps.cmake: --offscreen or --headless",
     ("cli/template_pair.py", "[jage, 'play', str(join), mode,"): "template_two_players() of cli/templates.cmake passes _mode of cli/template_steps.cmake: --offscreen or --headless",
     ("engine/scripting/tests/csharp_other_build.py", "[player, '--game', 'cs', '--steps', '1']"): "jage_testgame_player, the test game's simulation runner: it has no window code",
