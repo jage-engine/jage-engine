@@ -1,6 +1,6 @@
 // A project's scene for the processor's rays: the far-building bake's readers, one tree a mesh, and what a material lets through.
 // source: own, manual 62 "Holes and glass"
-#include "jage/trace/project_scene.hpp"
+#include "jage/trace/scene_of_project.hpp"
 
 #include <algorithm>
 #include <cmath>

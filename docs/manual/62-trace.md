@@ -56,7 +56,7 @@ It prints how many rays this machine traces in a second on one processor core. A
 | `jage/trace/triangle_tree.hpp` | `TriangleTree`, the triangles of one mesh |
 | `jage/trace/scene.hpp` | `Scene`, meshes at their places, with the caller's function for holes and glass |
 | `jage/trace/sky.hpp` | `sky_at`, `trace_sky` |
-| `jage/trace/project_scene.hpp` | `ProjectScene`, a project's scene as a `Scene` |
+| `jage/trace/scene_of_project.hpp` | `ProjectScene`, a project's scene as a `Scene` |
 
 ### The tree
 

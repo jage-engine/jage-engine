@@ -27,7 +27,7 @@
 #include "jage/platform/file.hpp"
 #include "jage/scene/prefab.hpp"
 #include "jage/scene/project.hpp"
-#include "jage/trace/project_scene.hpp"
+#include "jage/trace/scene_of_project.hpp"
 #include "jage/trace/sky.hpp"
 
 namespace jage::trace {

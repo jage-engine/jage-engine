@@ -15,7 +15,7 @@
 #include "jage/scene/document.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
-#include "jage/trace/project_scene.hpp"
+#include "jage/trace/scene_of_project.hpp"
 
 namespace a = jage::assets;
 namespace p = jage::platform;

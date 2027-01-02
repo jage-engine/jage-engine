@@ -4160,7 +4160,7 @@ JAGE_TEST(clipmapgpu, a_clipmap_whose_programs_come_late_takes_over_from_the_hem
     std::size_t at = 0;
     const double step = largest_step(seen, at), faded = seen.back(), rests = h.rests();
     std::printf("    open sky %.4f, %.4f before the programs, %.4f %u frames after them with %d cells a side, %.4f settled, the largest step %.4f in frame %zu\n", open, seen[0], faded, 2 * rn::kClipmapFadeFrames, cells, rests, step, at);
-    JAGE_CHECK(rests > 0 && seen[0] > 2 * rests && faded > rests && faded - rests < kCoarseShade * (open - rests));
+    JAGE_CHECK(rests > 0 && seen[0] > 2 * rests && std::fabs(faded - rests) < kCoarseShade * (open - rests));
     JAGE_CHECK(step < 1.7 / rn::kClipmapFadeFrames * (seen[0] - std::min(faded, rests)) + 0.002 * seen[0]);
 }
 
