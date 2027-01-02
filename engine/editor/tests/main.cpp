@@ -201,6 +201,14 @@ int main(int argc, char** argv) {
         std::printf("{\"ok\": false, \"error\": \"this engine lacks its part dotnet (the .NET SDK)\"}\n");
         return jage::test::finish_child(1);
     }
+    // build ... --progress: a phone's build on an engine without that phone's player, which goes on where it may load it
+    if (argc > 2 && std::string_view(argv[1]) == "build" && std::string_view(argv[argc - 1]) == "--progress") {
+        bool loads = false;
+        for (int i = 2; i < argc; ++i) loads = loads || std::string_view(argv[i]) == "--load-player";
+        if (loads) std::printf("{\"ok\": true, \"result\": {\"platform\": \"android\", \"out\": \"out\"}, \"seconds\": 0}\n");
+        else std::printf("{\"ok\": false, \"error\": \"build failed: this engine lacks its part android-arm64-v8a (the player for Android)\"}\n");
+        return jage::test::finish_child(loads ? 0 : 1);
+    }
     // package <command> ... --progress: a jage package past its step write, which holds until the file JAGE_TEST_PACKAGE_GATE names exists
     if (argc > 2 && std::string_view(argv[1]) == "package" && std::string_view(argv[argc - 1]) == "--progress") {
         std::string gate;

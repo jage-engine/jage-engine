@@ -14,6 +14,7 @@
 #include "device_ask.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/devices.hpp"
+#include "jage/build/engine_parts.hpp"
 #include "jage/build/export_install.hpp"
 #include "jage/build/exporter.hpp"
 #include "jage/build/feed.hpp"
@@ -241,6 +242,7 @@ CommandResult build_run(Session& s, const CommandArgs& a) {
         if (o.release) args.push_back("--release");
         if (!o.base.empty()) args.insert(args.end(), {"--base", o.base});
         if (o.reblock) args.push_back("--reblock");
+        if (a.flag("load_player")) args.push_back("--load-player");
         if (!o.code_base.empty()) args.insert(args.end(), {"--code-base", o.code_base});
         for (const std::string& asm_path : o.assemblies) args.insert(args.end(), {"--assembly", asm_path});
         for (const std::string& lib_path : o.libraries) args.insert(args.end(), {"--library", lib_path});
@@ -484,7 +486,7 @@ CommandResult app_set(Session& s, const CommandArgs& a) {
 
 Value platform_row(const build::PlatformState& r) {
     return Value(Object{{"platform", Value(r.platform)}, {"display_name", Value(r.display_name)}, {"state", Value(r.state)}, {"class", Value(r.access)}, {"feed", Value(r.feed)},
-                        {"file", Value(r.file)}, {"detail", Value(r.detail)}});
+                        {"file", Value(r.file)}, {"size", Value(r.size)}, {"release", Value(r.listed)}, {"detail", Value(r.detail)}});
 }
 
 // key_file and key_files: vendor classes' key files, each for its own class
@@ -570,11 +572,11 @@ CommandResult doctor_fix(Session& s, const CommandArgs& a) {
     });
 }
 
-CommandResult platform_rows(const std::vector<build::FeedSource>& sources, const std::vector<std::string>& keys) {
+CommandResult platform_rows(const std::vector<build::FeedSource>& sources, const std::vector<std::string>& keys, const std::vector<std::string>& abis) {
     std::vector<build::PlatformState> rows;
     std::vector<std::string> problems;
     std::string error;
-    if (!build::platform_states({}, sources, keys, rows, problems, error)) return CommandResult::fail(error);
+    if (!build::platform_states({}, sources, keys, rows, problems, error, abis)) return CommandResult::fail(error);
     Array list, bad;
     for (const build::PlatformState& r : rows) list.push_back(platform_row(r));
     for (const std::string& pr : problems) bad.emplace_back(pr);
@@ -592,7 +594,7 @@ CommandResult export_platforms(Session& s, const CommandArgs& a) {
     std::string error;
     if (!a.flag("local") && !export_sources(s, a, sources, error)) return CommandResult::fail(error);
     if (!key_files_of(s, a, keys, error)) return CommandResult::fail(error);
-    return answer_beside(s, a, sources.empty() ? "Look at the export packages" : "Read the feeds", [sources, keys] { return platform_rows(sources, keys); });
+    return answer_beside(s, a, sources.empty() ? "Look at the export packages" : "Read the feeds", [sources, keys, abis = build::android::project_abis(s.project_folder())] { return platform_rows(sources, keys, abis); });
 }
 
 CommandResult export_install(Session& s, const CommandArgs& a) {
@@ -602,10 +604,17 @@ CommandResult export_install(Session& s, const CommandArgs& a) {
     std::vector<std::string> keys;
     std::string error;
     if (!export_sources(s, a, sources, error) || !key_files_of(s, a, keys, error)) return CommandResult::fail(error);
-    return answer_beside(s, a, "Install the " + pl + " export package", [sources, keys, pl] {
+    const bool any = a.str("feed").empty();
+    return answer_beside(s, a, "Install the " + pl + " export package", [sources, keys, pl, any, abis = build::android::project_abis(s.project_folder())] {
         build::InstalledExport x;
         std::string why, feed;
-        if (!build::install_export_from_sources({}, sources, pl, keys, x, feed, why)) return CommandResult::fail(why);
+        // a player of this engine's own release needs no feed
+        std::vector<build::InstalledExport> players;
+        bool named = false;
+        if (any && build::install_listed_players({}, pl, abis, players, named, why)) {
+            x = std::move(players.front());
+            feed = "the release of JAGE " + build::engine_version_name();
+        } else if (named || !build::install_export_from_sources({}, sources, pl, keys, x, feed, why)) return CommandResult::fail(why);
         return CommandResult::success(Value(Object{{"platform", Value(x.manifest.platform)}, {"class", Value(x.manifest.access)}, {"signing", Value(x.signing)}, {"commit", Value(x.manifest.engine_commit)},
                                                    {"feed", Value(feed)}, {"folder", Value(x.folder)}}));
     }, [](Session& to, CommandResult r) { if (r.ok) to.touch("build"); return r; });
@@ -627,7 +636,7 @@ constexpr CommandParam kAppSet[] = {{"field", "string", "product_name, company_n
 constexpr CommandParam kTexturesByPath[] = {{"profile", "string", "project profile name (empty for the project default)"}, {"value", "any", "auto, all, none, an array or comma-separated list of folder prefixes below assets/, or null to clear"}};
 constexpr CommandParam kScenes[] = {{"boot", "string", "the scene the built game starts with; it always ships"}, {"ship", "array", "the scenes a build ships, as [\"main\", \"forest\"] or main,forest; the others stay out of the build, the boot and persistent scenes always ship"}, {"development", "array", "additional scenes included only in --development builds, as [\"greybox\", \"art_gym\"] or greybox,art_gym; never the boot or a persistent scene"}};
 constexpr CommandParam kLayout[] = {{"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names); the editor's platform by default"}, {"out", "string", "the build folder; builds/<platform> with a subfolder per storefront by default"}, {"shipped", "string", "the last shipped build's chunk index; the build folder name plus .shipped.json by default"}, {"development", "bool", "include development-only scenes and development packs in the layout"}};
-constexpr CommandParam kRun[] = {{"base", "string", "release folder or patch index, by default the last recorded shipment"}, {"reblock", "bool", "form blocks anew and estimate the download"},
+constexpr CommandParam kRun[] = {{"base", "string", "release folder or patch index, by default the last recorded shipment"}, {"reblock", "bool", "form blocks anew and estimate the download"}, {"load_player", "bool", "download the platform's player of this engine's release first when it is missing"},
                                  {"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names, an installed package's plug-in included)"}, {"options", "object", "the exporter's own options by name, as jage build --<name> <value> takes them"}, {"out", "string", "builds/<platform> with a subfolder per storefront by default"}, {"profile", "string", "the project profile, desktop by default"}, {"textures_by_path", "string", "override build.textures_by_path for this build: auto, all, none, or comma-separated folder prefixes below assets/"}, {"runtime", "string", "the player runtime folder"}, {"assemblies", "array", "game assemblies after the project's"}, {"libraries", "array", "assemblies the game references, after the project's"}, {"server", "bool", "a server build: the game ships as IL for CoreCLR; a client build compiles it with NativeAOT"}, {"symbols", "string", "where the symbol file goes under the build id, builds/symbols by default"}, {"release", "bool", "a build to give out: signed with the project's own release key, which its first release build makes, as jage build --release"}, {"test_build", "bool", "the game's C# on .NET's own runtime, for a try and not for players, which every machine makes for every desktop platform; the last Build And Run's choice for the platform, else true where this machine makes no finished game for it"}, {"code_base", "string", "a shipped client build: its game library stays, the new one ships as a binary diff"}, {"lock_wait", "number", "seconds a client build waits for another build of the same game to finish compiling, 1800 by default; 0 fails at once, naming the process that compiles"}, {"wait", "bool", "in a window, returns when the build ends with its result; false (default in a window) starts a build operation and returns its id at once"}};
 constexpr CommandParam kShip[] = {{"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names)"}, {"out", "string", "the build folder"}, {"shipped", "string", "where the chunk index goes"}};
 
@@ -769,7 +778,8 @@ public:
         if (const Value* list = platforms_.find("platforms"); list != nullptr && list->type() == core::json::Type::Array)
             for (const Value& p : list->as_array()) {
                 const std::string name = p.find("platform")->as_string();
-                if (p.find("state")->as_string() == "installed" && !name.empty() && std::find(choices.begin(), choices.end(), name) == choices.end()) choices.push_back(name);
+                // the package of one ABI of Android is no platform of its own
+                if (p.find("state")->as_string() == "installed" && !name.empty() && !name.starts_with("android-") && std::find(choices.begin(), choices.end(), name) == choices.end()) choices.push_back(name);
             }
         std::string names;
         for (const std::string& c : choices) ui::append_choice(names, c);
@@ -873,6 +883,7 @@ public:
             add_child(root, "Label", "build-test-note", "jage-hint", (is_test() ? "A test build needs no more tools. For a finished game: " : "Without Test build this build stops: ") + linker_missing_);
         if (!native_refused_.empty()) add_child(root, "Label", "build-host", "jage-hint", "This machine makes test builds of a C# game for this platform. Release build: " + native_refused_);
         show_build_status(s, root, op);
+        if (!building_now) show_missing_player(s, root);
         show_action_error(root);
         const Value* e = layout.find("error");
         if (e != nullptr) add_child(root, "Label", "build-layout-error", "jage-console--error", e->as_string());
@@ -1082,6 +1093,7 @@ private:
             std::string text = status;
             if (!access.empty()) text += ", " + access;
             if (!feed.empty()) text += ", " + feed;
+            if (p.find("release")->as_bool()) text += ", " + build::download_size(p.find("size")->as_uint());
             add_child(row, "Label", "export-state-" + key, missing ? "jage-console--warning" : "jage-dim", text);
             if (status == "needs-key") {
                 // the vendor's key file, kept by this panel for the listing and the installs after, one per vendor class
@@ -1282,12 +1294,34 @@ private:
         std::snprintf(time, sizeof time, " (%lld:%02lld)", static_cast<long long>(seconds / 60), static_cast<long long>(seconds % 60));
         return running_ + time;
     }
+    // the player this engine's release brings for the chosen platform and this computer lacks: its size, and the build that loads it first
+    void show_missing_player(Session& s, ui::Element& root) {
+        const Value* list = platforms_.find("platforms");
+        if (list == nullptr || list->type() != core::json::Type::Array) return;
+        const auto simulated = [this](const char* name) { const auto it = options_.find(name); return it != options_.end() && it->second == "true"; };
+        if (simulated("simulator") || simulated("catalyst")) return;
+        for (const Value& p : list->as_array()) {
+            if (p.find("platform")->as_string() != platform_ || p.find("state")->as_string() != "available" || !p.find("release")->as_bool()) continue;
+            ui::Element& row = add_child(root, "VisualElement", "build-player", "jage-toolbar");
+            add_child(row, "Label", "build-player-text", "jage-grow", "JAGE needs one download to build for " + p.find("display_name")->as_string() + ": the player, " +
+                      build::download_size(p.find("size")->as_uint()) + ", once for this version of JAGE");
+            add_child(row, "Button", "build-player-load", "", "Download and build").on_click = [&s, this](ui::Element&) {
+                sync_result_ = Value();
+                Value args = run_args();
+                args.as_object().emplace_back("load_player", Value(true));
+                act(s, "build.run", args);
+            };
+            return;
+        }
+    }
     void show_build_status(Session& s, ui::Element& root, const std::optional<platform::OperationState>& op) {
         if (op && op->stage == platform::OperationState::Stage::Running) {
             ui::Element& row = add_child(root, "VisualElement", "build-progress", "jage-toolbar");
             running_ = op->title;
             if (!op->step.empty()) running_ += ": " + op->step;
-            if (op->total != 0) running_ += ", " + std::to_string(op->done) + " of " + std::to_string(op->total);
+            // steps are counted in tens, a download in bytes
+            if (op->total >= 1'000'000) running_ += ", " + build::download_size(op->done) + " of " + build::download_size(op->total);
+            else if (op->total != 0) running_ += ", " + std::to_string(op->done) + " of " + std::to_string(op->total);
             running_since_ns_ = platform::monotonic_ns() - static_cast<std::int64_t>(op->seconds * 1e9);
             add_child(row, "Label", "build-progress-text", "jage-grow", running_text());
             ui::Element& cancel = add_child(row, "Button", "build-cancel", "", "Cancel");

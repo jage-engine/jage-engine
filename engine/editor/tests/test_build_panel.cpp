@@ -17,6 +17,7 @@
 #include "jage/build/exporter.hpp"
 #include "jage/build/feed.hpp"
 #include "jage/build/feed_service.hpp"
+#include "jage/build/player_list.hpp"
 #include "jage/build/release_key.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/core/sha256.hpp"
@@ -1169,6 +1170,69 @@ JAGE_TEST(commands, a_waiting_save_gives_up_on_close_after_its_limit_and_on_a_fa
         JAGE_CHECK(p::set_owner_only(g.game));
         g.s.frame_loop = false;
     }
+}
+
+// A player this engine's release brings and this computer lacks: the panel names its size and one click builds with the download; a build that failed for it asks once and goes on.
+JAGE_TEST(panels, the_build_panel_names_a_missing_player_with_its_size_and_one_click_loads_it_and_builds) {
+    const jage::test::TempDir tmp("build-panel-player");
+    const EnvVar home("JAGE_EXPORT_HOME", tmp.child("home"));
+    const std::string root = tmp.child("project"), list = tmp.child("players.json");
+    std::string error;
+    for (const std::string abi : {"arm64-v8a", "armeabi-v7a"})
+        JAGE_CHECK(b::add_to_player_list(list, {"android-" + abi, "android", abi, "Android", "player-" + abi + ".jageexport", std::string(64, 'a'), std::string(64, 'b'), 40'000'000}, "http://127.0.0.1:9/", error));
+    struct ListGuard {
+        explicit ListGuard(const std::string& file) { b::detail::set_player_list_for_test(file); }
+        ~ListGuard() { b::detail::set_player_list_for_test({}); }
+    } const own(list);
+    JAGE_CHECK(jage::scene::Project::create(root, "phone", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = p::executable_path();
+    s.frame_loop = true;
+    JAGE_CHECK(s.open_project(root, error));
+    std::unique_ptr<ed::Panel> panel = ed::make_panel("build");
+    auto doc = std::make_unique<jage::ui::Document>();
+    const auto frame = [&] {
+        s.tick(0.0f);
+        panel->tick(s, doc->root(), 0.0f);
+        if (panel->dirty || panel->built_version != s.version()) {
+            doc = std::make_unique<jage::ui::Document>();
+            panel->dirty = false;
+            panel->build(s, doc->root());
+            panel->built_version = s.version();
+        }
+        p::sleep_ns(5'000'000);
+    };
+    frame();
+    jage::ui::Element* choice = doc->root().find("build-platform");
+    JAGE_CHECK(choice != nullptr);
+    if (choice == nullptr) return;
+    const std::string choices = choice->attribute("choices") + ",";
+    choice->set_selected_index(static_cast<std::size_t>(std::count(choices.begin(), choices.begin() + static_cast<std::ptrdiff_t>(choices.find("android,")), ',')));
+    choice->on_change(*choice);
+    for (int i = 0; i < 2000 && doc->root().find("build-player-load") == nullptr; ++i) frame();
+    JAGE_CHECK(text_of(doc->root(), "build-player-text").find("the player, 80.0 MB") != std::string::npos);
+    const auto ended = [&](std::uint64_t after) {
+        p::OperationState o;
+        for (int i = 0; i < 4000; ++i) {
+            frame();
+            const std::uint64_t id = s.operations().latest_id("build");
+            if (id > after && s.operations().find(id, o) && o.stage != p::OperationState::Stage::Running) return o;
+        }
+        return o;
+    };
+    click(doc->root(), "build-player-load");
+    const p::OperationState loaded = ended(0);
+    JAGE_CHECK(loaded.stage == p::OperationState::Stage::Succeeded);
+
+    std::string asked;
+    s.ask_engine_part = [&](const std::string& text) { asked = text; return true; };
+    JAGE_CHECK(s.run("build.run", j::Value(j::Object{{"platform", j::Value("android")}})).ok);
+    const p::OperationState lacking = ended(loaded.id), again = ended(lacking.id);
+    JAGE_CHECK(lacking.stage == p::OperationState::Stage::Failed && again.stage == p::OperationState::Stage::Succeeded);
+    JAGE_CHECK(asked.find("the player for Android devices of 64 bit (40.0 MB)") != std::string::npos && asked.find("devices of 32 bit (40.0 MB)") != std::string::npos && asked.find("Download 80.0 MB now?") != std::string::npos);
+    panel.reset();
+    s.shutdown();
 }
 
 JAGE_TEST(panels, build_panel_runs_desktop_build_non_blocking_with_progress_cancel_and_result) {
