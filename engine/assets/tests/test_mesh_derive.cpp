@@ -363,9 +363,9 @@ std::vector<std::uint32_t> piece_of_vertex(const a::MeshPrimitive& m) {
 }
 std::size_t pieces_in(const a::MeshPrimitive& m) {
     const std::vector<std::uint32_t> of = piece_of_vertex(m);
-    std::size_t n = 0;
-    for (std::uint32_t i = 0; i < of.size(); ++i) n += of[i] == i ? 1 : 0;
-    return n;
+    std::vector<bool> there(of.size(), false);  // a vertex no triangle uses is no piece
+    for (const std::uint32_t i : m.indices) there[of[i]] = true;
+    return static_cast<std::size_t>(std::count(there.begin(), there.end(), true));
 }
 }  // namespace
 
@@ -386,10 +386,11 @@ JAGE_TEST(mesh_derive, modelled_leaves_lose_their_inner_triangles_before_any_lea
 }
 
 namespace {
-// 4000 blades of 50 cm in every direction, `rows` corners long on either side, bent by `bend` within and out of their surface
-a::MeshPrimitive blades(int rows, double width, double bend) {
+// 4000 blades of 50 cm in every direction, `rows` corners long on either side, bent by `bend` within and out of their surface, or `aside` within it alone
+a::MeshPrimitive blades(int rows, double width, double bend, bool aside = false) {
     a::MeshPrimitive m;
     m.name = "blades";
+    const double ahead = aside ? 0.0 : 0.70710678, side_way = aside ? 1.0 : 0.70710678;
     std::uint32_t seed = 7;
     const auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<double>(seed >> 8) / 16777216.0; };
     for (int i = 0; i < 4000; ++i) {
@@ -399,7 +400,7 @@ a::MeshPrimitive blades(int rows, double width, double bend) {
         const auto b = static_cast<std::uint32_t>(m.positions.size());
         for (int row = 0; row < rows; ++row) for (int side = 0; side < 2; ++side) {
             const double along = static_cast<double>(row) / (rows - 1) - 0.5, up = bend * (1.0 - 4.0 * along * along), out = (side - 0.5) * width;
-            const auto at = [&](double o, int k) { return static_cast<float>(o + l[k] * along * 0.5 + (n[k] + w[k]) * up * 0.70710678 + w[k] * out); };
+            const auto at = [&](double o, int k) { return static_cast<float>(o + l[k] * along * 0.5 + (n[k] * ahead + w[k] * side_way) * up + w[k] * out); };
             m.positions.push_back(a::Vec3{at(x, 0), at(y, 1), at(z, 2)});
         }
         for (std::uint32_t row = 0; row + 1 < static_cast<std::uint32_t>(rows); ++row) { const std::uint32_t q = b + row * 2; m.indices.insert(m.indices.end(), {q, q + 1, q + 3, q, q + 3, q + 2}); }
@@ -580,6 +581,34 @@ JAGE_TEST(mesh_derive, a_bent_blade_keeps_its_bend_when_it_loses_triangles) {
     }
 }
 
+// Bent within its own surface: the two inner corners of a blade of four spread about their own middle, which lies off the line between its ends.
+JAGE_TEST(mesh_derive, a_blade_bent_sideways_keeps_its_bow_when_it_loses_triangles) {
+    const a::MeshPrimitive full = blades(5, 0.02, 0.06, true);
+    const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+    JAGE_CHECK(chain.lods.size() >= 3);
+    if (chain.lods.size() < 3) return;
+    const a::MeshPrimitive& level = chain.lods[2].mesh;
+    const std::vector<std::uint32_t> of = piece_of_vertex(level);
+    std::vector<std::vector<a::Vec3>> corners(of.size());
+    for (std::size_t v = 0; v < of.size(); ++v) corners[of[v]].push_back(level.positions[v]);
+    const auto apart = [](const a::Vec3& p, const a::Vec3& q) { return std::hypot(static_cast<double>(p.x - q.x), static_cast<double>(p.y - q.y), static_cast<double>(p.z - q.z)); };
+    double count = 0, bow = 0, wide = 0;
+    for (std::vector<a::Vec3>& c : corners) {
+        if (c.size() != 4) continue;
+        std::size_t from = 0, to = 1;
+        for (std::size_t i = 0; i < 4; ++i) for (std::size_t k = i + 1; k < 4; ++k) if (apart(c[i], c[k]) > apart(c[from], c[to])) { from = i; to = k; }
+        std::swap(c[0], c[from]);
+        std::swap(c[1], c[to]);
+        const a::Vec3 middle{(c[2].x + c[3].x) * 0.5f, (c[2].y + c[3].y) * 0.5f, (c[2].z + c[3].z) * 0.5f};
+        const double length = apart(c[0], c[1]), p = apart(c[0], middle), q = apart(c[1], middle), along = (p * p - q * q + length * length) / (2 * length);
+        count += 1; bow += std::sqrt(std::max(0.0, p * p - along * along)); wide += apart(c[2], c[3]);
+    }
+    bow /= std::max(count, 1.0); wide /= std::max(count, 1.0);
+    const double area = surface_area(level) / surface_area(full);
+    std::printf("    %.0f blades of four corners, bow %.4f m of 0.0600, inner corners %.4f m apart, %.3f of the area, error %.4f\n", count, bow, wide, area, static_cast<double>(chain.lods[2].error));
+    JAGE_CHECK(valid_mesh(level) && count == 4000 && std::fabs(bow - 0.06) < 0.015 && std::fabs(area - 1.0) < 0.05);
+}
+
 JAGE_TEST(mesh_derive, cards_with_vertices_no_triangle_uses_get_the_levels_of_those_without) {
     const a::MeshPrimitive full = crown(2000, false);
     a::MeshPrimitive spare = full;  // each vertex once more in front, at its place, and the triangles on the second set
@@ -687,4 +716,178 @@ JAGE_TEST(mesh_derive, the_tail_of_a_wide_texture_obeys_the_mip_limit_on_both_ax
     JAGE_CHECK(head.offset(head.sizes.size()) == file.size() && head.offset(0) == 52 + 12 * chain.mips.size());
     if (!bytes.empty()) bytes.resize(11);
     JAGE_CHECK(!a::read_texture_head(bytes, head, tail));
+}
+
+namespace {
+// `n` blades of grass on 0.8 x 0.8 m: each a bent strip of `rows` quads and a tip in a column of its own of a shared texture, darker at its foot
+constexpr double kBladeWidth = 0.005, kColumns = 8;
+a::MeshPrimitive lawn(int n, int rows, double length = 0.07, std::uint32_t seed = 5) {
+    a::MeshPrimitive m;
+    m.name = "lawn";
+    const auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<double>(seed >> 8) / 16777216.0; };
+    for (int i = 0; i < n; ++i) {
+        const double x = next() * 0.8, z = next() * 0.8, turn = next() * 6.2831853, tall = length * (0.5 + next()), lean = tall * next() * 0.6, bow = tall * (next() - 0.3) * 0.3, side = std::cos(turn), deep = std::sin(turn);
+        const float tint = static_cast<float>(0.8 + 0.2 * next());
+        const double column = i % static_cast<int>(kColumns);
+        const auto b = static_cast<std::uint32_t>(m.positions.size());
+        const auto put = [&](double up, double across) {
+            const double out = lean * up + bow * up * up;
+            m.positions.push_back(a::Vec3{static_cast<float>(x - deep * out + side * across), static_cast<float>(tall * up), static_cast<float>(z + side * out + deep * across)});
+            m.normals.push_back(a::Vec3{static_cast<float>(-deep), 0, static_cast<float>(side)});
+            m.uv0.push_back(a::Vec2{static_cast<float>((column + 0.5 + across / kBladeWidth * 0.8) / kColumns), static_cast<float>(up)});
+            const float light = static_cast<float>(0.4 + 0.6 * up);
+            m.colors.push_back(a::Vec4{tint, tint, tint, light});
+        };
+        for (int row = 0; row <= rows; ++row) { const double up = row / (rows + 1.0), half = kBladeWidth * 0.5 * (1.0 - 0.4 * up); put(up, -half); put(up, half); }
+        put(1.0, 0.0);
+        for (std::uint32_t row = 0; row < static_cast<std::uint32_t>(rows); ++row) { const std::uint32_t q = b + row * 2; m.indices.insert(m.indices.end(), {q, q + 1, q + 3, q, q + 3, q + 2}); }
+        const std::uint32_t q = b + static_cast<std::uint32_t>(rows) * 2;
+        m.indices.insert(m.indices.end(), {q, q + 1, q + 2});
+    }
+    set_bounds(m);
+    return m;
+}
+// The furthest a corner, an edge's middle or a centre of either surface lies from the other
+double furthest(const a::MeshPrimitive& one, const a::MeshPrimitive& two) {
+    double worst = 0;
+    for (const bool forth : {true, false}) {
+        const a::MeshPrimitive &from = forth ? one : two, &to = forth ? two : one;
+        const auto corner = [](const a::MeshPrimitive& m, std::size_t t, std::size_t k) -> const a::Vec3& { return m.positions[m.indices[t + k]]; };
+        const auto apart = [](const a::Vec3& p, const a::Vec3& q) { return static_cast<double>(std::hypot(p.x - q.x, p.y - q.y, p.z - q.z)); };
+        for (std::size_t t = 0; t + 2 < from.indices.size(); t += 3) for (const auto& w : {std::array{1.f, 0.f, 0.f}, std::array{0.f, 1.f, 0.f}, std::array{0.f, 0.f, 1.f}, std::array{.5f, .5f, 0.f}, std::array{0.f, .5f, .5f}, std::array{.5f, 0.f, .5f}, std::array{1.f / 3, 1.f / 3, 1.f / 3}}) {
+            const a::Vec3 &p = corner(from, t, 0), &q = corner(from, t, 1), &r = corner(from, t, 2), at{p.x * w[0] + q.x * w[1] + r.x * w[2], p.y * w[0] + q.y * w[1] + r.y * w[2], p.z * w[0] + q.z * w[1] + r.z * w[2]};
+            double best = 1e30;
+            for (std::size_t o = 0; o + 2 < to.indices.size() && best > worst; o += 3) {
+                const a::Vec3 &c0 = corner(to, o, 0), &c1 = corner(to, o, 1), &c2 = corner(to, o, 2);
+                if (apart(at, c0) - std::max(apart(c0, c1), apart(c0, c2)) < best) best = std::min(best, static_cast<double>(triangle_distance(at, c0, c1, c2)));
+            }
+            worst = std::max(worst, best);
+        }
+    }
+    return worst;
+}
+void join(a::MeshPrimitive& m, const a::MeshPrimitive& other) {
+    const auto b = static_cast<std::uint32_t>(m.positions.size());
+    m.positions.insert(m.positions.end(), other.positions.begin(), other.positions.end());
+    m.normals.insert(m.normals.end(), other.normals.begin(), other.normals.end());
+    m.uv0.insert(m.uv0.end(), other.uv0.begin(), other.uv0.end());
+    m.colors.insert(m.colors.end(), other.colors.begin(), other.colors.end());
+    for (const std::uint32_t i : other.indices) m.indices.push_back(b + i);
+    set_bounds(m);
+}
+// A closed ball among the blades, of `n` rings
+a::MeshPrimitive stone(double radius, std::uint32_t n) {
+    a::MeshPrimitive m;
+    for (std::uint32_t i = 0; i <= n; ++i) for (std::uint32_t k = 0; k <= n * 2; ++k) {
+        const double up = 3.14159265 * i / n, turn = 3.14159265 * (k % (n * 2)) / n;
+        const a::Vec3 d{static_cast<float>(std::sin(up) * std::cos(turn)), static_cast<float>(std::cos(up)), static_cast<float>(std::sin(up) * std::sin(turn))};
+        const auto r = static_cast<float>(radius);
+        m.positions.push_back(a::Vec3{0.4f + d.x * r, d.y * r, 0.4f + d.z * r});
+        m.normals.push_back(d);
+        m.uv0.push_back(a::Vec2{static_cast<float>(k) / static_cast<float>(n * 2), static_cast<float>(i) / static_cast<float>(n)});
+        m.colors.push_back(a::Vec4{1, 1, 1, 1});
+        const std::uint32_t q = i * (n * 2 + 1) + k, below = q + n * 2 + 1;
+        if (i < n && k < n * 2) {
+            if (i > 0) m.indices.insert(m.indices.end(), {q, q + 1, below});
+            if (i + 1 < n) m.indices.insert(m.indices.end(), {q + 1, below + 1, below});
+        }
+    }
+    set_bounds(m);
+    return m;
+}
+}  // namespace
+
+// Turf lost a quarter of its blades at the first level and was off by the length of a blade while its error said the width of one.
+JAGE_TEST(mesh_derive, a_lawn_keeps_every_blade_in_its_first_level_and_says_how_far_it_is_off) {
+    a::MeshPrimitive uneven = lawn(400, 1, 0.03), stony = lawn(500, 1);
+    join(uneven, lawn(60, 3, 0.25, 6));
+    join(stony, stone(0.05, 8));
+    const struct { const char* name; a::MeshPrimitive full; std::size_t pieces; } kinds[] = {{"one row", lawn(500, 1), 500}, {"two rows", lawn(500, 2), 500}, {"three rows", lawn(500, 3), 500}, {"short and long blades", uneven, 460}, {"blades and a stone", stony, 501}};
+    for (const auto& [name, full, pieces] : kinds) {
+        const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+        const double area = surface_area(full);
+        JAGE_CHECK(chain.lods.size() >= 4 && pieces_in(full) == pieces);
+        for (std::size_t i = 1; i < chain.lods.size(); ++i) {
+            const a::LodLevel& l = chain.lods[i];
+            const double kept = surface_area(l.mesh) / area, off = furthest(full, l.mesh), error = static_cast<double>(l.error);
+            const std::size_t left = pieces_in(l.mesh);
+            std::printf("    %s, level %zu: %zu of %zu triangles in %zu pieces, %.3f of the area, error %.4f, off by %.4f at most\n", name, i, l.mesh.indices.size() / 3, full.indices.size() / 3, left, kept, error, off);
+            JAGE_CHECK(valid_mesh(l.mesh) && std::fabs(kept - 1.0) < 0.03 && l.mesh.indices.size() * 20 <= full.indices.size() * 11);
+            if (i == 1) JAGE_CHECK(left == pieces);
+            if (left == pieces) JAGE_CHECK(off <= error * 3);
+        }
+    }
+}
+
+// A second level of narrow blades of one triangle each cost a meadow more than its triangles saved: a blade is paid for by its edges.
+JAGE_TEST(mesh_derive, blades_narrower_than_a_pixel_become_fewer_and_wider) {
+    // the mean light of the paint over the surface, by area
+    const auto light = [](const a::MeshPrimitive& m) {
+        double sum = 0, area = 0;
+        for (std::size_t t = 0; t < m.indices.size(); t += 3) {
+            const std::uint32_t v[3] = {m.indices[t], m.indices[t + 1], m.indices[t + 2]};
+            const a::Vec3 &p = m.positions[v[0]], &q = m.positions[v[1]], &r = m.positions[v[2]];
+            const float x = (q.y - p.y) * (r.z - p.z) - (q.z - p.z) * (r.y - p.y), y = (q.z - p.z) * (r.x - p.x) - (q.x - p.x) * (r.z - p.z), z = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+            const double w = static_cast<double>(std::sqrt(x * x + y * y + z * z));
+            for (const std::uint32_t k : v) sum += w * static_cast<double>(m.colors[k].x * m.colors[k].w) / 3;
+            area += w;
+        }
+        return sum / area;
+    };
+    for (const int rows : {1, 2, 3}) {
+        const a::MeshPrimitive full = lawn(500, rows);
+        const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+        JAGE_CHECK(chain.lods.size() >= 4);
+        for (std::size_t i = 1; i < chain.lods.size(); ++i) {
+            const a::LodLevel& l = chain.lods[i];
+            const std::size_t left = pieces_in(l.mesh), triangles = l.mesh.indices.size() / 3;
+            // a blade is 0.8 of its foot's width in the mean, and a pixel is the level's error
+            const double across = kBladeWidth * 0.8 / static_cast<double>(l.error), area = surface_area(l.mesh) / surface_area(full), shine = light(l.mesh) / light(full);
+            std::printf("    %d rows, level %zu: %zu triangles in %zu pieces, a blade of the full level %.2f pixels wide, %.3f of the area, %.3f of the light\n", rows, i, triangles, left, across, area, shine);
+            JAGE_CHECK(std::fabs(area - 1) < 0.03);
+            if (i == 1) JAGE_CHECK(left == 500);
+            if (across < 0.65) JAGE_CHECK(left * 2 <= triangles && std::fabs(shine - 1) < 0.03);
+            // one triangle has more of its area at the foot, which is dark here: 0.60 of the light where a blade of three rows has 0.647
+            else JAGE_CHECK(std::fabs(shine - 1) < 0.08);
+        }
+    }
+}
+
+// A few bent stems among the leaves were off by 13 times the error, for a triangle spanned the bend with every corner in its place.
+JAGE_TEST(mesh_derive, bent_stems_among_leaves_say_how_far_they_are_off) {
+    for (const double bend : {1.0, 4.0}) {
+        a::MeshPrimitive full = lawn(500, 3), stems;
+        add_stems(stems, 40, 0.2, 0.004, 11, bend);
+        stems.colors.assign(stems.positions.size(), a::Vec4{1, 1, 1, 1});
+        join(full, stems);
+        const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+        const double bow = bow_of(0.2, bend);
+        JAGE_CHECK(chain.lods.size() >= 4);
+        for (std::size_t i = 1; i < chain.lods.size(); ++i) {
+            const a::LodLevel& l = chain.lods[i];
+            const double off = furthest(full, l.mesh), error = static_cast<double>(l.error), kept = surface_area(l.mesh) / surface_area(full);
+            const std::size_t left = pieces_in(l.mesh);
+            std::printf("    bow %.4f, level %zu: %zu of %zu triangles in %zu pieces, %.3f of the area, error %.4f, off by %.4f at most\n", bow, i, l.mesh.indices.size() / 3, full.indices.size() / 3, left, kept, error, off);
+            JAGE_CHECK(valid_mesh(l.mesh));
+            if (i == 1) JAGE_CHECK(left == 540 && off < bow * 0.5);
+            if (left == 540) JAGE_CHECK(off <= error * 3);
+        }
+    }
+}
+
+// Too few blades for a lawn, and blades with a back of their own, go through the collapse of edges: what they say holds too.
+JAGE_TEST(mesh_derive, a_few_blades_and_blades_with_two_sides_say_how_far_they_are_off) {
+    a::MeshPrimitive sides = lawn(500, 2);
+    const std::vector<std::uint32_t> front = sides.indices;
+    for (std::size_t t = 0; t < front.size(); t += 3) sides.indices.insert(sides.indices.end(), {front[t], front[t + 2], front[t + 1]});
+    for (const a::MeshPrimitive& full : {lawn(20, 2), sides}) {
+        const a::MeshBlob chain = a::build_lod_chain(full, a::MeshTarget{});
+        JAGE_CHECK(chain.lods.size() > 1);
+        for (std::size_t i = 1; i < chain.lods.size(); ++i) {
+            const a::LodLevel& l = chain.lods[i];
+            const double off = furthest(full, l.mesh), error = static_cast<double>(l.error);
+            std::printf("    level %zu: %zu of %zu triangles in %zu pieces, %.3f of the area, error %.4f, off by %.4f at most\n", i, l.mesh.indices.size() / 3, full.indices.size() / 3, pieces_in(l.mesh), surface_area(l.mesh) / surface_area(full), error, off);
+            JAGE_CHECK(valid_mesh(l.mesh) && off <= error * 3);
+        }
+    }
 }

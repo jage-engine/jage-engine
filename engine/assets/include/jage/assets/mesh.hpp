@@ -58,7 +58,7 @@ struct MeshBlob {
 [[nodiscard]] MeshletSet build_meshlets(const MeshPrimitive& in, std::uint32_t max_vertices, std::uint32_t max_triangles);
 [[nodiscard]] std::vector<std::uint8_t> serialize_mesh_blob(const MeshBlob& blob);
 [[nodiscard]] bool deserialize_mesh_blob(std::span<const std::uint8_t> bytes, MeshBlob& out);
-constexpr std::uint32_t kMeshEncoderVersion = 17;
+constexpr std::uint32_t kMeshEncoderVersion = 18;
 // The primitive scaled per axis, then moved: positions p * scale + offset, normals divided by the scale and renormalised.
 [[nodiscard]] MeshPrimitive scaled_primitive(MeshPrimitive primitive, Vec3 scale, Vec3 offset);
 // The LOD chain derive_mesh stores: LOD 0, up to lod_levels - 1 simplified levels and those below a dense last one, with their screen fractions, the meshlets.

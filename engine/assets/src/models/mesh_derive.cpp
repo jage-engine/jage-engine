@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <set>
+#include <span>
 #include <utility>
 
 #include "jage/assets/mesh.hpp"
@@ -670,12 +672,14 @@ private:
 };
 
 // The distance between two surfaces both ways, at the corners, edge middles and centres of up to 16384 triangles of each: the largest, or the root mean square.
-float surface_distance(const MeshPrimitive& a, const MeshPrimitive& b, bool mean) {
+// `of_a` is the grid of `a` where the caller keeps it.
+float surface_distance(const MeshPrimitive& a, const MeshPrimitive& b, bool mean, const SurfaceGrid* of_a = nullptr) {
     double worst = 0, sum = 0;
     std::size_t count = 0;
     for (const bool forth : {true, false}) {
         const MeshPrimitive &from = forth ? a : b, &to = forth ? b : a;
-        const SurfaceGrid grid(to);
+        std::optional<SurfaceGrid> own;
+        const SurfaceGrid& grid = !forth && of_a != nullptr ? *of_a : own.emplace(to);
         const std::size_t triangles = from.indices.size() / 3, step = std::max<std::size_t>(1, triangles / 16384), taken = (triangles + step - 1) / step;
         std::vector<std::array<double, 7>> away(taken);
         in_parts("mesh-distance", taken, 256, [&](std::size_t begin, std::size_t end) {
@@ -709,9 +713,15 @@ struct Pieces {
     std::vector<std::uint32_t> triangles;
     std::vector<bool> tube;               // its surface closes around it, as a stem's does
     double median = 0, median_area = 0;  // of the diagonals and the areas
-    std::vector<bool> stem;              // of the full level: a tube, or longer than two leaves and narrow; dropped as leaves are, never widened
+    std::vector<bool> stem;              // a tube, or longer than two leaves and narrow; dropped as leaves are, never widened for one that is
     // A twig among leaves: it is never dropped and never widened for one that is.
     [[nodiscard]] bool large(std::size_t i) const { return diagonal[i] > median * 4 || area[i] > median_area * 4; }
+    // The pieces are those of a finer level, all or the `kept` ones in their order: each stays what it was there.
+    void as_in(const Pieces& finer, const std::vector<bool>& kept) {
+        std::vector<bool> t, s;
+        for (std::size_t i = 0; i < finer.tube.size(); ++i) if (kept.empty() || kept[i]) { t.push_back(finer.tube[i]); s.push_back(finer.stem[i]); }
+        if (t.size() == tube.size()) { tube = std::move(t); stem = std::move(s); }
+    }
 };
 Pieces pieces_of(const MeshPrimitive& m) {
     Pieces out;
@@ -792,7 +802,7 @@ struct PieceFrame {
     [[nodiscard]] double line(double t, int k) const { return curve[k][0] + t * (curve[k][1] + t * curve[k][2]); }
 };
 std::vector<PieceFrame> frames_of(const MeshPrimitive& m, const Pieces& p) {
-    struct Sums { double n = 0, at[3] = {}, spread[3][3] = {}, low = 1e30, high = -1e30, t[5] = {}, pt[3][3] = {}; };
+    struct Sums { double n = 0, at[3] = {}, spread[3][3] = {}, low = 1e30, high = -1e30, ends = 0, t[5] = {}, pt[3][3] = {}, facing[3] = {}; };
     std::vector<Sums> sums(p.triangles.size());
     std::vector<PieceFrame> out(sums.size());
     const auto each = [&](const auto& f) { for (std::size_t v = 0; v < m.positions.size(); ++v) if (p.of[v] != 0xFFFFFFFFu) f(m.positions[v], sums[p.of[v]], out[p.of[v]]); };
@@ -820,8 +830,16 @@ std::vector<PieceFrame> frames_of(const MeshPrimitive& m, const Pieces& p) {
     each([](const Vec3& v, Sums& q, PieceFrame& f) {
         double power = 1;
         const double t = f.place(v);
+        if (std::fabs(t) > 0.8) q.ends += 1;
         for (int e = 0; e < 5; ++e, power *= t) { q.t[e] += power; if (e < 3) for (int k = 0; k < 3; ++k) q.pt[k][e] += power * (axis(v, k) - q.at[k]); }
     });
+    for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+        const Vec3 &u = m.positions[m.indices[t]], &v = m.positions[m.indices[t + 1]], &w = m.positions[m.indices[t + 2]];
+        double e[3], f[3];
+        for (int k = 0; k < 3; ++k) { e[k] = axis(v, k) - axis(u, k); f[k] = axis(w, k) - axis(u, k); }
+        double* n = sums[p.of[m.indices[t]]].facing;
+        for (int k = 0; k < 3; ++k) n[k] += e[(k + 1) % 3] * f[(k + 2) % 3] - e[(k + 2) % 3] * f[(k + 1) % 3];
+    }
     for (std::size_t i = 0; i < sums.size(); ++i) {
         const Sums& q = sums[i];
         const double a = q.t[0], b = q.t[1], c = q.t[2], d = q.t[3], e = q.t[4];
@@ -829,8 +847,8 @@ std::vector<PieceFrame> frames_of(const MeshPrimitive& m, const Pieces& p) {
         for (int k = 0; k < 3; ++k) {
             const double* y = q.pt[k];
             double* o = out[i].curve[k];
-            // two rows of corners bear a straight line only
-            if (all > a * a * a * 0.01) {
+            // two rows of corners bear a straight line only, and through three a curve would run along the edge
+            if (q.n > 3.5 && all > a * a * a * 0.01) {
                 o[0] = (y[0] * (c * e - d * d) - b * (y[1] * e - d * y[2]) + c * (y[1] * d - c * y[2])) / all;
                 o[1] = (a * (y[1] * e - d * y[2]) - y[0] * (b * e - c * d) + c * (b * y[2] - c * y[1])) / all;
                 o[2] = (a * (c * y[2] - d * y[1]) - b * (b * y[2] - c * y[1]) + y[0] * (b * d - c * c)) / all;
@@ -838,15 +856,27 @@ std::vector<PieceFrame> frames_of(const MeshPrimitive& m, const Pieces& p) {
                 o[0] = (y[0] * c - b * y[1]) / two;
                 o[1] = (a * y[1] - b * y[0]) / two;
             }
-            o[0] += q.at[k];
         }
+        // one corner alone between two at one end and one at the other is at an edge: there the line bends with the bow alone, and stays straight across
+        double across[3], size = 0;
+        for (int k = 0; k < 3; ++k) { const int u = (k + 1) % 3, v = (k + 2) % 3; across[k] = q.facing[u] * out[i].along[v] - q.facing[v] * out[i].along[u]; size += across[k] * across[k]; }
+        if (q.n > 3.5 && q.n < 4.5 && q.ends > 2.5 && size > 0 && two > a * a * 0.01) {
+            double off[3] = {0, 0, 0};  // the curve less the straight line, across
+            for (int k = 0; k < 3; ++k) {
+                const double *y = q.pt[k], *o = out[i].curve[k];
+                off[0] += across[k] * (o[0] - (y[0] * c - b * y[1]) / two); off[1] += across[k] * (o[1] - (a * y[1] - b * y[0]) / two); off[2] += across[k] * o[2];
+            }
+            for (int k = 0; k < 3; ++k) for (int n = 0; n < 3; ++n) out[i].curve[k][n] -= across[k] * off[n] / size;
+        }
+        for (int k = 0; k < 3; ++k) out[i].curve[k][0] += q.at[k];
     }
     return out;
 }
 
-// How far a piece grows along its length and across it when its area takes `growth`: across only until it is as wide as long, then evenly.
+// How far a piece grows along its length and across it when its area takes `growth`: across only until it is as wide as long, then evenly. Under one it gets narrower.
 struct Growth { double length, across; };
 Growth growth_of(const PieceFrame& f, double growth, bool stem) {
+    if (growth < 1.0) return {1.0, growth};
     if (stem) return {1.0, 1.0};
     const double across = std::clamp(std::sqrt(growth * f.length / std::max(f.width, 1e-12)), std::sqrt(growth), growth);
     return {growth / across, across};
@@ -880,7 +910,8 @@ public:
     using Triangle = std::array<Corner, 3>;
     std::vector<Triangle> triangles;
     double error = 0;  // the furthest a vertex that went lies from what stands in its place
-    void begin(std::size_t spots) { at_.assign(spots, Vec3{}); moved_.assign(spots, 0.0); best_.assign(spots, Step{}); fresh_.assign(spots, false); triangles.clear(); error = 0; }
+    // `both`: a new triangle's own distance from the old ones counts too, for one may span the bend of a stem with all its corners in place
+    void begin(std::size_t spots, bool both) { both_ = both; at_.assign(spots, Vec3{}); moved_.assign(spots, 0.0); best_.assign(spots, Step{}); fresh_.assign(spots, false); triangles.clear(); error = 0; }
     void place(std::uint32_t spot, const Vec3& v) { at_[spot] = v; }
     void run(std::size_t goal, double budget) {
         while (triangles.size() > goal) {
@@ -927,9 +958,9 @@ private:
         for (const Side& s : sides_) {
             if (rim != 0 && s.count == 2) continue;
             const std::uint32_t u = s.spot;
-            double surface = 1e60, outline = 0;
+            double surface = 1e60, outline = 0, spans = 0;
             std::size_t gone = 0;
-            bool fits = true;
+            bool fits = true, stays = false;
             for (const Side& w : sides_) {
                 if (w.spot == u) continue;
                 if (rim != 0 && w.count != 2) outline = segment_distance(at_[v], at_[u], at_[w.spot]);
@@ -941,15 +972,23 @@ private:
                 if (k < 0 || !fits) continue;
                 fits = partner(corner(t, k).vertex, v, u) != kNoSpot;
                 if (corner_at(t, u) >= 0) { ++gone; continue; }
+                stays = true;
                 const Vec3 &a = at_[v], &b = at_[corner(t, k + 1).spot], &c = at_[corner(t, k + 2).spot], &n = at_[u];
                 // the normals of the triangle before and after, by the edge that stays
                 const double was = dot(b, a, b, a) * dot(b, c, b, c) - dot(b, a, b, c) * dot(b, a, b, c), is = dot(b, n, b, n) * dot(b, c, b, c) - dot(b, n, b, c) * dot(b, n, b, c);
                 const double both = dot(b, a, b, n) * dot(b, c, b, c) - dot(b, a, b, c) * dot(b, n, b, c);
                 fits = fits && was > 0 && is > 0 && both > 0 && both * both > was * is * 0.1;
                 surface = std::min(surface, triangle_distance(a, n, b, c));
+                if (both_ && fits) for (const Vec3& x : {along(along(b, c, 0.5), n, 1.0 / 3), along(n, b, 0.5), along(n, c, 0.5)}) {
+                    double least = 1e60;
+                    for (const Triangle& o : triangles) if (corner_at(o, v) >= 0) least = std::min(least, triangle_distance(x, at_[o[0].spot], at_[o[1].spot], at_[o[2].spot]));
+                    spans = std::max(spans, least);
+                }
             }
+            // a last triangle may go only where the edge across from the vertex is another one's too
+            if (!stays) fits = fits && std::any_of(triangles.begin(), triangles.end(), [&](const Triangle& t) { return corner_at(t, v) < 0 && corner_at(t, u) >= 0 && std::any_of(sides_.begin(), sides_.end(), [&](const Side& w) { return w.spot != u && corner_at(t, w.spot) >= 0; }); });
             if (!fits || gone == 0 || triangles.size() < gone + 2) continue;
-            const double cost = moved_[v] + std::sqrt(std::max(outline, surface < 1e60 ? surface : 0.0));
+            const double cost = moved_[v] + std::sqrt(std::max({outline, spans, surface < 1e60 ? surface : 0.0}));
             if (out.to == kNoSpot || cost < out.cost) out = {u, cost};
         }
         return out;
@@ -973,11 +1012,12 @@ private:
     std::vector<Step> best_;
     std::vector<bool> fresh_;
     std::vector<Side> sides_;
+    bool both_ = false;
 };
 
 // Takes each piece down to `ratio` of its triangles, two at least, while no vertex moves further than `budget`, and gives it its area back; a stem is never wider than it was.
-// `moved` takes on the root mean square, by area, of how far the pieces' vertices and edges went.
-MeshPrimitive fold_cards(const MeshPrimitive& m, const Pieces& p, double ratio, double budget, double& moved) {
+// `went` becomes how far each piece's vertices and edges went at most.
+MeshPrimitive fold_cards(const MeshPrimitive& m, const Pieces& p, double ratio, double budget, std::vector<double>& went) {
     const std::size_t n = p.triangles.size();
     std::vector<std::size_t> first(n + 1, 0);
     for (std::size_t i = 0; i < n; ++i) first[i + 1] = first[i] + p.triangles[i];
@@ -985,7 +1025,7 @@ MeshPrimitive fold_cards(const MeshPrimitive& m, const Pieces& p, double ratio, 
     for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) order[next[p.of[m.indices[t]]]++] = t;
     constexpr std::size_t kPart = 256;
     MeshPrimitive out = empty_like(m);
-    std::vector<double> went(n, 0);
+    went.assign(n, 0);
     std::vector<std::vector<std::uint32_t>> left((n + kPart - 1) / kPart);
     in_parts("mesh-fold", n, kPart, [&](std::size_t begin, std::size_t end) {
         PieceFold fold;
@@ -995,7 +1035,7 @@ MeshPrimitive fold_cards(const MeshPrimitive& m, const Pieces& p, double ratio, 
             for (std::size_t o = first[i]; o < first[i + 1]; ++o) for (std::size_t k = 0; k < 3; ++k) spots.push_back(p.place[m.indices[order[o] + k]]);
             std::sort(spots.begin(), spots.end());
             spots.erase(std::unique(spots.begin(), spots.end()), spots.end());
-            fold.begin(spots.size());
+            fold.begin(spots.size(), p.stem[i]);
             for (std::uint32_t s = 0; s < spots.size(); ++s) fold.place(s, m.positions[spots[s]]);
             for (std::size_t o = first[i]; o < first[i + 1]; ++o) {
                 PieceFold::Triangle t;
@@ -1014,20 +1054,424 @@ MeshPrimitive fold_cards(const MeshPrimitive& m, const Pieces& p, double ratio, 
     }
     // the pieces came out in their order, so each finds its own again
     const Pieces q = pieces_of(out);
-    double sum = 0, weight = 0;
     if (q.triangles.size() == n) {
         const std::vector<PieceFrame> frames = frames_of(out, q);
         std::vector<Growth> growth(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            growth[i] = growth_of(frames[i], std::clamp(p.area[i] / std::max(q.area[i], 1e-30), 1.0, 2.0), p.stem[i]);
-            went[i] += std::max((growth[i].length - 1.0) * frames[i].length, (growth[i].across - 1.0) * frames[i].width) * 0.5;
+        std::vector<double> grew(n, 0);
+        for (std::size_t i = 0; i < n; ++i) growth[i] = growth_of(frames[i], std::clamp(p.area[i] / std::max(q.area[i], 1e-30), 0.5, 2.0), p.tube[i] && frames[i].length > frames[i].width);
+        for (std::size_t v = 0; v < out.positions.size(); ++v) {
+            const std::uint32_t i = q.of[v];
+            const Vec3 to = grown_about(frames[i], q.centre[i], out.positions[v], growth[i]);
+            grew[i] = std::max(grew[i], squared(out.positions[v], to));
+            out.positions[v] = to;
         }
-        for (std::size_t v = 0; v < out.positions.size(); ++v) out.positions[v] = grown_about(frames[q.of[v]], q.centre[q.of[v]], out.positions[v], growth[q.of[v]]);
+        for (std::size_t i = 0; i < n; ++i) went[i] += std::sqrt(grew[i]);
     }
-    for (std::size_t i = 0; i < n; ++i) { sum += p.area[i] * went[i] * went[i]; weight += p.area[i]; }
-    moved += weight > 0 ? std::sqrt(sum / weight) : 0.0;
     return out;
 }
+
+// What a vertex carries beside its place, one number after the other: texture places, normal, tangent, colour.
+constexpr std::size_t kCarried = 19;
+void read_carried(const MeshPrimitive& m, std::uint32_t v, double* o) {
+    std::fill(o, o + kCarried, 0.0);
+    const std::vector<Vec2>* uv[4] = {&m.uv0, &m.uv1, &m.uv2, &m.uv3};
+    for (std::size_t c = 0; c < 4; ++c) if (!uv[c]->empty()) { o[c * 2] = static_cast<double>((*uv[c])[v].x); o[c * 2 + 1] = static_cast<double>((*uv[c])[v].y); }
+    if (!m.normals.empty()) for (int k = 0; k < 3; ++k) o[8 + k] = axis(m.normals[v], k);
+    const auto four = [&](const Vec4& f, std::size_t at) { o[at] = static_cast<double>(f.x); o[at + 1] = static_cast<double>(f.y); o[at + 2] = static_cast<double>(f.z); o[at + 3] = static_cast<double>(f.w); };
+    if (!m.tangents.empty()) four(m.tangents[v], 11);
+    if (!m.colors.empty()) four(m.colors[v], 15);
+}
+void write_carried(MeshPrimitive& m, std::uint32_t v, const double* o) {
+    std::vector<Vec2>* uv[4] = {&m.uv0, &m.uv1, &m.uv2, &m.uv3};
+    for (std::size_t c = 0; c < 4; ++c) if (!uv[c]->empty()) (*uv[c])[v] = {static_cast<float>(o[c * 2]), static_cast<float>(o[c * 2 + 1])};
+    const auto unit = [&](std::size_t at, auto& to) {
+        const double size = std::sqrt(o[at] * o[at] + o[at + 1] * o[at + 1] + o[at + 2] * o[at + 2]);
+        if (size > 1e-6) { to.x = static_cast<float>(o[at] / size); to.y = static_cast<float>(o[at + 1] / size); to.z = static_cast<float>(o[at + 2] / size); }
+    };
+    if (!m.normals.empty()) unit(8, m.normals[v]);
+    if (!m.tangents.empty()) { unit(11, m.tangents[v]); m.tangents[v].w = o[14] < 0 ? -1.0f : 1.0f; }
+    if (!m.colors.empty()) m.colors[v] = {static_cast<float>(o[15]), static_cast<float>(o[16]), static_cast<float>(o[17]), static_cast<float>(o[18])};
+}
+
+using Place = std::array<double, 3>;
+using Corners = std::array<Place, 3>;  // of a triangle
+double dot(const Place& a, const Place& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+Place less(const Place& a, const Place& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+Place mixed(const Corners& c, const Place& w) { Place o{}; for (std::size_t e = 0; e < 3; ++e) for (std::size_t k = 0; k < 3; ++k) o[k] += w[e] * c[e][k]; return o; }
+// The point of a triangle nearest to `p`, as the shares of its corners.
+Place nearest_share(const Place& p, const Corners& c) {
+    const Place ab = less(c[1], c[0]), ac = less(c[2], c[0]), ap = less(p, c[0]), bp = less(p, c[1]), cp = less(p, c[2]);
+    const double d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d1 <= 0 && d2 <= 0) return {1, 0, 0};
+    if (d3 >= 0 && d4 <= d3) return {0, 1, 0};
+    if (d6 >= 0 && d5 <= d6) return {0, 0, 1};
+    const double vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0 && d1 > d3) { const double v = d1 / (d1 - d3); return {1 - v, v, 0}; }
+    if (vb <= 0 && d2 >= 0 && d6 <= 0 && d2 > d6) { const double w = d2 / (d2 - d6); return {1 - w, 0, w}; }
+    if (va <= 0 && d4 >= d3 && d5 >= d6 && d4 - d3 + (d5 - d6) > 0) { const double w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return {0, 1 - w, w}; }
+    const double all = va + vb + vc;
+    return all > 0 ? Place{va / all, vb / all, vc / all} : Place{1, 0, 0};
+}
+Corners corners_of(const MeshPrimitive& m, std::size_t t) {
+    Corners c;
+    for (std::size_t k = 0; k < 3; ++k) { const Vec3& v = m.positions[m.indices[t + k]]; c[k] = {axis(v, 0), axis(v, 1), axis(v, 2)}; }
+    return c;
+}
+std::vector<Corners> corners_of(const MeshPrimitive& m, std::span<const std::size_t> triangles) {
+    std::vector<Corners> out;
+    out.reserve(triangles.size());
+    for (const std::size_t t : triangles) out.push_back(corners_of(m, t));
+    return out;
+}
+// The furthest two small surfaces lie apart, both ways, at the corners, edge middles and centres of their triangles.
+double furthest_apart(std::span<const Corners> one, std::span<const Corners> two) {
+    static constexpr std::array<Place, 7> kAt = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.5, 0.5, 0}, {0, 0.5, 0.5}, {0.5, 0, 0.5}, {1.0 / 3, 1.0 / 3, 1.0 / 3}}};
+    double worst = 0;
+    for (const bool forth : {true, false}) for (const Corners& c : forth ? one : two) for (const Place& b : kAt) {
+        const Place x = mixed(c, b);
+        double best = 1e60;
+        for (const Corners& o : forth ? two : one) {
+            const Place d = less(mixed(o, nearest_share(x, o)), x);
+            best = std::min(best, dot(d, d));
+            if (best <= worst) break;
+        }
+        worst = std::max(worst, best);
+    }
+    return std::sqrt(worst);
+}
+// f(shares) at the middles of the `n` x `n` equal parts of a triangle
+template <class F> void each_part(int n, const F& f) {
+    for (int q = 0; q < n; ++q) for (int r = 0; q + r < n; ++r) {
+        const double a = (q + 1.0 / 3) / n, b = (r + 1.0 / 3) / n;
+        f(Place{a, b, 1 - a - b});
+        if (q + r + 1 < n) { const double c = (q + 2.0 / 3) / n, d = (r + 2.0 / 3) / n; f(Place{c, d, 1 - c - d}); }
+    }
+}
+// Least squares for what the three corners of a triangle carry, from values wanted at shares of them.
+template <std::size_t N> class CornerFit {
+public:
+    void add(const Place& b, const std::array<double, N>& value, double weight) {
+        for (std::size_t i = 0; i < 3; ++i) { for (std::size_t k = 0; k < 3; ++k) a_[i][k] += weight * b[i] * b[k]; for (std::size_t n = 0; n < N; ++n) y_[i][n] += weight * b[i] * value[n]; }
+    }
+    [[nodiscard]] bool solve(std::array<std::array<double, N>, 3>& out) const {
+        const double c0 = a_[1][1] * a_[2][2] - a_[1][2] * a_[2][1], c1 = a_[1][2] * a_[2][0] - a_[1][0] * a_[2][2], c2 = a_[1][0] * a_[2][1] - a_[1][1] * a_[2][0];
+        const double det = a_[0][0] * c0 + a_[0][1] * c1 + a_[0][2] * c2, size = a_[0][0] + a_[1][1] + a_[2][2];
+        if (!(det > size * size * size * 1e-9)) return false;
+        const double inv[3][3] = {{c0, a_[0][2] * a_[2][1] - a_[0][1] * a_[2][2], a_[0][1] * a_[1][2] - a_[0][2] * a_[1][1]}, {c1, a_[0][0] * a_[2][2] - a_[0][2] * a_[2][0], a_[0][2] * a_[1][0] - a_[0][0] * a_[1][2]}, {c2, a_[0][1] * a_[2][0] - a_[0][0] * a_[2][1], a_[0][0] * a_[1][1] - a_[0][1] * a_[1][0]}};
+        for (std::size_t i = 0; i < 3; ++i) for (std::size_t n = 0; n < N; ++n) out[i][n] = (inv[i][0] * y_[0][n] + inv[i][1] * y_[1][n] + inv[i][2] * y_[2][n]) / det;
+        return true;
+    }
+
+private:
+    double a_[3][3] = {};
+    double y_[3][N] = {};
+};
+
+struct Textured { Corners at; std::array<std::array<double, 2>, 3> uv; };
+std::vector<Textured> textured(const MeshPrimitive& m, std::span<const std::size_t> triangles) {
+    std::vector<Textured> out;
+    out.reserve(triangles.size());
+    for (const std::size_t t : triangles) {
+        Textured& c = out.emplace_back(Textured{corners_of(m, t), {}});
+        if (!m.uv0.empty()) for (std::size_t k = 0; k < 3; ++k) { const Vec2& w = m.uv0[m.indices[t + k]]; c.uv[k] = {static_cast<double>(w.x), static_cast<double>(w.y)}; }
+    }
+    return out;
+}
+// How far from its place on the piece a point of the texture lies on a form of it, the root mean square by area.
+double texture_way(std::span<const Textured> form, std::span<const Textured> piece) {
+    double sum = 0, weight = 0;
+    for (const Textured& f : form) {
+        const double u1 = f.uv[1][0] - f.uv[0][0], v1 = f.uv[1][1] - f.uv[0][1], u2 = f.uv[2][0] - f.uv[0][0], v2 = f.uv[2][1] - f.uv[0][1], det = u1 * v2 - v1 * u2;
+        const Place a = less(f.at[1], f.at[0]), b = less(f.at[2], f.at[0]);
+        const double part = std::sqrt(std::max(0.0, dot(a, a) * dot(b, b) - dot(a, b) * dot(a, b)));
+        if (std::abs(det) < 1e-14) continue;
+        each_part(form.size() == 1 ? 4 : 2, [&](const Place& share) {
+            const Place x = mixed(f.at, share);
+            double best = 1e60, u = 0, v = 0;
+            for (const Textured& o : piece) {
+                const Place on = nearest_share(x, o.at), d = less(mixed(o.at, on), x);
+                if (const double off = dot(d, d); off < best) { best = off; u = v = 0; for (std::size_t k = 0; k < 3; ++k) { u += on[k] * o.uv[k][0]; v += on[k] * o.uv[k][1]; } }
+            }
+            for (std::size_t k = 0; k < 3; ++k) { u -= share[k] * f.uv[k][0]; v -= share[k] * f.uv[k][1]; }
+            const double g = (u * v2 - v * u2) / det, h = (u1 * v - v1 * u) / det;
+            const Place way = less(mixed(f.at, {1 - g - h, g, h}), f.at[0]);
+            const double w = part / (form.size() == 1 ? 16 : 4);
+            sum += dot(way, way) * w;
+            weight += w;
+        });
+    }
+    return weight > 0 ? std::sqrt(sum / weight) : 0.0;
+}
+
+// A piece as the one triangle that lies nearest to it, at its area: corner 2 is the tip. A piece blunt at both ends has none, for a
+// card cut square shows its corners.
+class LoneTriangle {
+public:
+    Corners at{};
+    std::array<std::array<double, kCarried>, 3> carried{};
+    std::uint32_t like = 0;  // a vertex of the piece
+    double error = 0;        // the furthest the surfaces lie apart, or how far the texture went if that is more
+    // `rough` is the piece with fewer triangles, which the search runs against; the error is the one from the piece itself.
+    bool make(const MeshPrimitive& m, std::span<const std::size_t> triangles, const MeshPrimitive& rough, std::span<const std::size_t> rough_triangles, const PieceFrame& frame, double area) {
+        if (!(area > 0) || !(frame.length > 0)) return false;
+        corners_ = corners_of(m, triangles);
+        Place facing{}, line{frame.along[0], frame.along[1], frame.along[2]};
+        for (const Corners& c : corners_) { const Place n = across(less(c[1], c[0]), less(c[2], c[0])); for (std::size_t k = 0; k < 3; ++k) facing[k] += n[k]; }
+        like = m.indices[triangles.front()];
+        Place side = across(facing, line);
+        const double size = std::sqrt(dot(side, side));
+        if (!(size > 0)) return false;
+        for (double& s : side) s /= size;
+        // how wide each end is
+        double low[2] = {1e30, 1e30}, high[2] = {-1e30, -1e30};
+        for (const Corners& c : corners_) for (const Place& v : c) {
+            const double t = (dot(v, line) - frame.from) / (frame.length * 0.5), w = dot(v, side);
+            for (std::size_t end = 0; end < 2; ++end) if ((end == 0 ? -t : t) > 0.8) { low[end] = std::min(low[end], w); high[end] = std::max(high[end], w); }
+        }
+        const double ends[2] = {high[0] - low[0], high[1] - low[1]}, width = area / frame.length;
+        const double tip = ends[1] <= ends[0] ? 1.0 : -1.0;
+        if (std::min(ends[0], ends[1]) > width * 0.5) return false;
+        const auto on_line = [&](double t) { return Place{frame.line(t, 0), frame.line(t, 1), frame.line(t, 2)}; };
+        const Place foot = on_line(-tip);
+        for (std::size_t k = 0; k < 3; ++k) { at[0][k] = foot[k] - side[k] * width; at[1][k] = foot[k] + side[k] * width; }
+        at[2] = on_line(tip);
+        if (!to_area(area)) return false;
+        std::vector<Corners> whole = std::move(corners_);
+        corners_ = corners_of(rough, rough_triangles);
+        double best = 1e30;
+        Corners kept = at;
+        for (int round = 0; round < 4; ++round) {
+            const double off = apart();
+            if (off < best) { best = off; kept = at; }
+            CornerFit<3> fit;
+            for (const Corners& c : corners_) { const double part = area_of(c) / area / 9; each_part(3, [&](const Place& b) { const Place x = mixed(c, b); fit.add(nearest_share(x, at), x, part); }); }
+            each_part(4, [&](const Place& b) { std::size_t t = 0; Place w{}; const Place x = nearest(mixed(at, b), t, w); fit.add(b, x, 1.0 / 16); });
+            if (!fit.solve(at) || !to_area(area)) break;
+        }
+        // then each end by itself, in smaller and smaller steps, as long as the furthest point comes nearer
+        const double size_of = std::sqrt(frame.length * frame.length + width * width);
+        for (double step = size_of * 0.05; step > size_of * 0.003; step *= 0.5) for (bool nearer = true; nearer;) {
+            nearer = false;
+            for (std::size_t end = 0; end < 2; ++end) for (std::size_t k = 0; k < 3; ++k) for (const double by : {step, -step}) {
+                at = kept;
+                if (end == 0) { at[0][k] += by; at[1][k] += by; } else at[2][k] += by;
+                if (!to_area(area)) continue;
+                if (const double off = apart(); off < best * 0.999) { best = off; kept = at; nearer = true; }
+            }
+        }
+        at = kept;
+        corners_ = std::move(whole);
+        best = apart();
+        if (dot(across(less(at[1], at[0]), less(at[2], at[0])), facing) < 0) std::swap(at[0], at[1]);
+        carry(m, triangles);
+        Textured made{at, {}};
+        for (std::size_t k = 0; k < 3; ++k) made.uv[k] = {carried[k][0], carried[k][1]};
+        error = std::max(best, texture_way(std::span(&made, 1), textured(m, triangles)));
+        return true;
+    }
+
+private:
+    static Place across(const Place& a, const Place& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+    static double area_of(const Corners& c) { const Place n = across(less(c[1], c[0]), less(c[2], c[0])); return std::sqrt(dot(n, n)) * 0.5; }
+    // Widens or narrows the foot until the triangle has the piece's area.
+    bool to_area(double area) {
+        const double has = area_of(at), by = has > 0 ? area / has : 0;
+        if (!(by > 0) || by > 1e3) return false;
+        for (std::size_t k = 0; k < 3; ++k) { const double middle = (at[0][k] + at[1][k]) * 0.5; at[0][k] = middle + (at[0][k] - middle) * by; at[1][k] = middle + (at[1][k] - middle) * by; }
+        return true;
+    }
+    Place nearest(const Place& x, std::size_t& triangle, Place& share) const {
+        double best = 1e60;
+        Place out{};
+        for (std::size_t t = 0; t < corners_.size(); ++t) {
+            const Place w = nearest_share(x, corners_[t]), p = mixed(corners_[t], w), d = less(p, x);
+            if (const double off = dot(d, d); off < best) { best = off; triangle = t; share = w; out = p; }
+        }
+        return out;
+    }
+    [[nodiscard]] double apart() const { return furthest_apart(corners_, std::span(&at, 1)); }
+    // The corners take what fits the piece best over the whole triangle, each value within the piece's own and the texture's own tile.
+    void carry(const MeshPrimitive& m, std::span<const std::size_t> triangles) {
+        CornerFit<kCarried> fit;
+        std::array<double, kCarried> low, high, value;
+        low.fill(1e30); high.fill(-1e30);
+        std::vector<std::array<std::array<double, kCarried>, 3>> has(triangles.size());
+        for (std::size_t t = 0; t < triangles.size(); ++t) for (std::size_t k = 0; k < 3; ++k) {
+            read_carried(m, m.indices[triangles[t] + k], has[t][k].data());
+            for (std::size_t n = 0; n < kCarried; ++n) { low[n] = std::min(low[n], has[t][k][n]); high[n] = std::max(high[n], has[t][k][n]); }
+        }
+        each_part(4, [&](const Place& b) {
+            std::size_t triangle = 0;
+            Place on{};
+            nearest(mixed(at, b), triangle, on);
+            value.fill(0);
+            for (std::size_t k = 0; k < 3; ++k) for (std::size_t n = 0; n < kCarried; ++n) value[n] += on[k] * has[triangle][k][n];
+            fit.add(b, value, 1.0 / 16);
+        });
+        if (!fit.solve(carried)) for (std::size_t k = 0; k < 3; ++k) carried[k] = has[0][k];
+        for (std::array<double, kCarried>& c : carried) for (std::size_t n = 0; n < kCarried; ++n) c[n] = std::clamp(c[n], n < 8 ? std::floor(low[n]) : low[n], n < 8 ? std::ceil(high[n]) : high[n]);
+    }
+    std::vector<Corners> corners_;
+};
+
+// Every piece of a card mesh in forms of fewer and fewer triangles: as it is, folded to halves down to two, and as one triangle.
+class PieceForms {
+public:
+    static constexpr double kNoForm = 1e30;
+    static constexpr std::size_t kMeasured = 512;  // triangles a piece may have for its forms to be measured, else the way of its vertices counts
+    PieceForms(const MeshPrimitive& m, const Pieces& p) : pieces_(p) {
+        add(m, std::vector<double>(p.triangles.size(), 0.0));
+        MeshPrimitive last = m;
+        Pieces of_last = p;
+        while (*std::max_element(of_last.triangles.begin(), of_last.triangles.end()) > 2) {
+            std::vector<double> went;
+            MeshPrimitive next = fold_cards(last, of_last, 0.5, kNoForm, went);
+            if (next.indices.size() >= last.indices.size()) break;
+            for (std::size_t i = 0; i < went.size(); ++i) went[i] += steps_.back().error[i];
+            Pieces of_next = pieces_of(next);
+            if (of_next.triangles.size() != p.triangles.size()) break;
+            of_next.as_in(p, {});
+            add(next, std::move(went));
+            // what a form says is measured; a triangle may span the inside of a tube or a bow, and a form that does so like a web is none
+            Step& made = steps_.back();
+            const Step& full = steps_.front();
+            in_parts("mesh-forms", p.triangles.size(), 256, [&](std::size_t begin, std::size_t end) {
+                for (std::size_t i = begin; i < end; ++i) {
+                    double area = 0;
+                    for (const std::size_t t : of_piece(made, i)) area += area_of(made.mesh, t);
+                    if (p.stem[i] && area > p.area[i] * 1.1) made.error[i] = kNoForm;
+                    else if (full.count(static_cast<std::uint32_t>(i)) <= kMeasured) made.error[i] = std::max(furthest_apart(corners_of(full.mesh, of_piece(full, i)), corners_of(made.mesh, of_piece(made, i))), texture_way(textured(made.mesh, of_piece(made, i)), textured(full.mesh, of_piece(full, i))));
+                }
+            });
+            last = std::move(next);
+            of_last = std::move(of_next);
+        }
+    }
+    // By area, a third of the worst at least; and the worst piece's.
+    struct Off { double stated = 0, worst = 0; };
+
+    // The pieces with `goal` triangles together, or the fewest they have with none off by more than `budget`, none under `few` triangles. Where
+    // a few pieces set the error and `goal` is still in reach, the budget falls, `least` at the lowest, and the others give the triangles.
+    MeshPrimitive level(std::size_t goal, double budget, double least, std::size_t few, Off& off) {
+        if (few < 2 && !lone_) { add_lone(); lone_ = true; }
+        const std::size_t n = pieces_.triangles.size();
+        std::vector<std::uint32_t> form, tried;
+        bool there = shared(goal, budget, few, form, off);
+        while (there && off.worst * 0.8 >= least && off.stated <= off.worst / 3) {
+            Off now;
+            there = shared(goal, off.worst * 0.8, few, tried, now);
+            if (!there || now.stated >= off.stated) break;
+            off = now;
+            form.swap(tried);
+        }
+        MeshPrimitive out = empty_like(steps_[0].mesh);
+        std::vector<std::vector<std::uint32_t>> index(steps_.size());
+        for (std::size_t s = 0; s < steps_.size(); ++s) index[s].assign(steps_[s].mesh.positions.size(), 0xFFFFFFFFu);
+        for (std::uint32_t i = 0; i < n; ++i) {
+            const Step& s = steps_[form[i]];
+            std::vector<std::uint32_t>& at = index[form[i]];
+            for (std::size_t o = s.first[i]; o < s.first[i + 1]; ++o) for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t v = s.mesh.indices[s.order[o] + k];
+                if (at[v] == 0xFFFFFFFFu) { at[v] = static_cast<std::uint32_t>(out.positions.size()); take_vertex(out, s.mesh, v, s.mesh.positions[v]); }
+                out.indices.push_back(at[v]);
+            }
+        }
+        return out;
+    }
+
+private:
+    struct Step {
+        MeshPrimitive mesh;
+        std::vector<std::size_t> first, order;  // per piece where its triangles begin, one more at the end; and each one's first index
+        std::vector<double> error;
+        [[nodiscard]] std::size_t count(std::uint32_t i) const { return first[i + 1] - first[i]; }
+    };
+    // Gives each piece a form: the triangles that add the least error go first, among equals those of the first piece. False with more than `goal` left.
+    bool shared(std::size_t goal, double budget, std::size_t few, std::vector<std::uint32_t>& form, Off& off) const {
+        struct Turn { double cost; std::uint32_t piece, step; };  // error squared times area, for each triangle that goes
+        std::vector<Turn> turns;
+        const std::size_t n = pieces_.triangles.size();
+        for (std::uint32_t i = 0; i < n; ++i) for (std::uint32_t from = 0;;) {
+            Turn next{1e300, i, 0};
+            for (std::uint32_t s = from + 1; s < steps_.size(); ++s) {
+                const double e = steps_[s].error[i], had = steps_[from].error[i];
+                if (steps_[s].count(i) < few || steps_[s].count(i) >= steps_[from].count(i) || e > budget) continue;
+                const double cost = pieces_.area[i] * std::max(0.0, e * e - had * had) / static_cast<double>(steps_[from].count(i) - steps_[s].count(i));
+                if (cost < next.cost) { next.cost = cost; next.step = s; }
+            }
+            if (next.step == 0) break;
+            if (!turns.empty() && turns.back().piece == i) next.cost = std::max(next.cost, turns.back().cost);
+            turns.push_back(next);
+            from = next.step;
+        }
+        std::sort(turns.begin(), turns.end(), [](const Turn& a, const Turn& b) { return a.cost != b.cost ? a.cost < b.cost : a.piece != b.piece ? a.piece < b.piece : a.step < b.step; });
+        form.assign(n, 0);
+        std::size_t left = 0;
+        for (std::uint32_t i = 0; i < n; ++i) left += steps_[0].count(i);
+        for (const Turn& t : turns) {
+            if (left <= goal) break;
+            left -= steps_[form[t.piece]].count(t.piece) - steps_[t.step].count(t.piece);
+            form[t.piece] = t.step;
+        }
+        double sum = 0, weight = 0;
+        off = {};
+        for (std::uint32_t i = 0; i < n; ++i) { const double e = steps_[form[i]].error[i]; sum += pieces_.area[i] * e * e; weight += pieces_.area[i]; off.worst = std::max(off.worst, e); }
+        off.stated = std::max(weight > 0 ? std::sqrt(sum / weight) : 0.0, off.worst / 3);
+        return left <= goal;
+    }
+    static std::span<const std::size_t> of_piece(const Step& s, std::size_t i) { return std::span(s.order).subspan(s.first[i], s.first[i + 1] - s.first[i]); }
+    void add(const MeshPrimitive& m, std::vector<double> error) {
+        const Pieces p = pieces_of(m);
+        const std::size_t n = p.triangles.size();
+        Step s;
+        s.mesh = m;
+        s.first.assign(n + 1, 0);
+        for (std::size_t i = 0; i < n; ++i) s.first[i + 1] = s.first[i] + p.triangles[i];
+        std::vector<std::size_t> next(s.first.begin(), s.first.end() - 1);
+        s.order.resize(s.first.back());
+        for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) s.order[next[p.of[m.indices[t]]]++] = t;
+        s.error = std::move(error);
+        steps_.push_back(std::move(s));
+    }
+    // The dearest form to make, and the last one: made once a level asks for it.
+    void add_lone() {
+        const std::size_t n = pieces_.triangles.size();
+        const Step& full = steps_.front();
+        const MeshPrimitive& m = full.mesh;
+        const std::vector<PieceFrame> frames = frames_of(m, pieces_);
+        std::vector<LoneTriangle> lone(n);
+        std::vector<char> there(n, 0);
+        in_parts("mesh-lone", n, 256, [&](std::size_t begin, std::size_t end) {
+            for (std::size_t i = begin; i < end; ++i) {
+                if (pieces_.tube[i] || full.count(static_cast<std::uint32_t>(i)) < 2) continue;
+                const Step* rough = &full;
+                for (const Step& s : steps_) if (rough->count(static_cast<std::uint32_t>(i)) > 6) rough = &s;
+                there[i] = lone[i].make(m, of_piece(full, i), rough->mesh, of_piece(*rough, i), frames[i], pieces_.area[i]) ? 1 : 0;
+            }
+        });
+        Step s;
+        s.mesh = empty_like(m);
+        s.first.assign(n + 1, 0);
+        s.error.assign(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (there[i] != 0) {
+                s.order.push_back(s.mesh.indices.size());
+                s.error[i] = lone[i].error;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const auto v = static_cast<std::uint32_t>(s.mesh.positions.size());
+                    s.mesh.indices.push_back(v);
+                    take_vertex(s.mesh, m, lone[i].like, Vec3{static_cast<float>(lone[i].at[k][0]), static_cast<float>(lone[i].at[k][1]), static_cast<float>(lone[i].at[k][2])});
+                    write_carried(s.mesh, v, lone[i].carried[k].data());
+                }
+            }
+            s.first[i + 1] = s.order.size();
+        }
+        if (!s.order.empty()) steps_.push_back(std::move(s));
+    }
+    const Pieces& pieces_;
+    std::vector<Step> steps_;
+    bool lone_ = false;
+};
 
 // How wide the usual pieces are in the mean once `growth` more area lies on each.
 double width_after(const MeshPrimitive& m, const Pieces& p, double growth) {
@@ -1038,12 +1482,11 @@ double width_after(const MeshPrimitive& m, const Pieces& p, double growth) {
 }
 
 // Drops cards evenly over the mesh and widens the ones that stay, so the covered area holds; a piece far larger than the others (a twig) stays as it is.
-// `stems` becomes the stems of the pieces kept, in their order.
-MeshPrimitive thin_cards(const MeshPrimitive& m, const Pieces& p, double ratio, std::vector<bool>& stems) {
+MeshPrimitive thin_cards(const MeshPrimitive& m, const Pieces& p, double ratio, std::vector<bool>& kept) {
     const std::size_t n = p.triangles.size();
     std::vector<std::pair<std::uint64_t, std::uint32_t>> order;
     const double span = std::max(1e-9, std::sqrt(squared(m.bounds_min, m.bounds_max)));
-    std::vector<bool> kept(n, true);
+    kept.assign(n, true);
     std::size_t small = 0, large = 0;
     for (std::uint32_t i = 0; i < n; ++i) {
         if (p.large(i)) { large += p.triangles[i]; continue; }
@@ -1120,11 +1563,11 @@ MeshPrimitive thin_cards(const MeshPrimitive& m, const Pieces& p, double ratio, 
             out.indices.push_back(index[v]);
         }
     }
-    stems.clear();
-    for (std::size_t i = 0; i < n; ++i) if (kept[i]) stems.push_back(p.stem[i]);
     return out;
 }
 
+// a piece narrower than this share of a level's error is narrow there: a pixel's side over its diagonal
+constexpr double kNarrow = 0.7071;
 // what a vertex carries beside its place shifts by this share of its way at least, where the surface itself stays
 constexpr double kWayShown = 0.1;
 // A colour painted into the vertices goes with them; one colour everywhere shows nothing.
@@ -1145,12 +1588,19 @@ MeshBlob build_lod_chain(const MeshPrimitive& primitive, const MeshTarget& targe
     std::uint32_t tris = static_cast<std::uint32_t>(primitive.indices.size() / 3);
     Pieces pieces = pieces_of(primitive);  // of the last level made
     const bool cards = made_of_cards(primitive, pieces);
+    const double blade = cards ? width_after(primitive, pieces, 1.0) : 0.0;
     // a skin or a blend shape bends the surface where the rest pose is flat, a painted one shows where its vertices went: the whole way counts
     const double shown = !primitive.joints.empty() || !primitive.shapes.empty() || painted(primitive) ? 1.0 : kWayShown;
-    double moved = 0;       // how far the vertices of folded cards went
+    double moved = 0;       // how far the pieces of a level lie from those of the last one that lost whole pieces
+    double before = 0;      // and those from the full level's
+    std::optional<PieceForms> forms;
+    Pieces formed;          // the pieces the forms were made of
+    double folded = 0;      // how far the last level's worst lies from them
     double way = 0;         // how far a simplified surface's went, over the levels
+    std::optional<SurfaceGrid> grid;  // of the full level, once a level is measured against it
+    const auto from_full = [&](const MeshPrimitive& m, bool mean) { return static_cast<double>(surface_distance(primitive, m, mean, grid ? &*grid : &grid.emplace(primitive))); };
     // a level's pieces are the ones kept of the level above, in their order, and a stem stays one after it lost its sides
-    const auto measure = [&pieces](const MeshPrimitive& m, std::vector<bool> stems) { pieces = pieces_of(m); if (stems.size() == pieces.stem.size()) pieces.stem = std::move(stems); };
+    const auto measure = [](const MeshPrimitive& m, const Pieces& finer, const std::vector<bool>& kept) { Pieces p = pieces_of(m); p.as_in(finer, kept); return p; };
     bool thinned = false;
     for (std::uint32_t i = 1; i < kMaxLodLevels; ++i) {
         const std::size_t above = blob.lods.back().mesh.indices.size();
@@ -1161,19 +1611,56 @@ MeshBlob build_lod_chain(const MeshPrimitive& primitive, const MeshTarget& targe
         LodLevel l;
         double wide = 0;
         if (cards) {
-            // cards first lose the triangles inside them, as far as that shows less than a lost card; the rest of the way whole cards go
+            // every card takes a form of fewer triangles and the rest of the way whole cards go: how much of each is tried, and the least error taken
             const MeshPrimitive& last = blob.lods.back().mesh;
-            l.mesh = fold_cards(last, pieces, static_cast<double>(target.lod_ratio), width_after(last, pieces, 1.0 / static_cast<double>(target.lod_ratio)), moved);
-            measure(l.mesh, pieces.stem);
-            const double left = static_cast<double>(tris) * 3.0 / static_cast<double>(l.mesh.indices.size());
-            if (left < 0.8) { std::vector<bool> stems; l.mesh = thin_cards(l.mesh, pieces, left, stems); measure(l.mesh, std::move(stems)); thinned = true; }
-            if (thinned) wide = std::max(width_after(l.mesh, pieces, 1.0), static_cast<double>(surface_distance(primitive, l.mesh, true)));
+            if (!forms) { formed = pieces; forms.emplace(last, formed); folded = 0; }
+            const double most = static_cast<double>(tris) * 3.0 / 0.8, usual = width_after(last, pieces, 1.0 / static_cast<double>(target.lod_ratio)), least = folded;
+            const double was = before;
+            struct Made { MeshPrimitive mesh; Pieces pieces; bool lost = false; double error = 1e30, wide = 0, moved = 0, folded = 0; };
+            const auto with_least_error = [&](std::size_t few) {
+                Made best;
+                double last_worst = -1;
+                for (const double budget : {usual, usual * 2, usual * 4, PieceForms::kNoForm * 0.5}) {
+                    PieceForms::Off off;
+                    MeshPrimitive m = forms->level(tris, std::max(budget, least), least, few, off);
+                    if (off.worst == last_worst || was + off.stated >= best.error) continue;  // the same forms, or already further off
+                    last_worst = off.worst;
+                    Pieces of_m = measure(m, formed, {});
+                    std::vector<bool> kept;
+                    const bool thin = static_cast<double>(m.indices.size()) > most;
+                    if (thin) { m = thin_cards(m, of_m, static_cast<double>(tris) * 3.0 / static_cast<double>(m.indices.size()), kept); of_m = measure(m, of_m, kept); }
+                    double gone = thin || thinned ? width_after(m, of_m, 1.0) : 0.0;
+                    if (gone >= best.error) continue;
+                    if (thin || thinned) gone = std::max(gone, from_full(m, true));
+                    const double e = std::max(was + off.stated, gone);
+                    if (e >= best.error || (best.error < 1e30 && static_cast<double>(m.indices.size()) > most && m.indices.size() > best.mesh.indices.size())) continue;
+                    best = {std::move(m), std::move(of_m), thin, e, gone, was + off.stated, off.worst};
+                    if (!thin) break;
+                }
+                return best;
+            };
+            // narrower than a pixel where the level's error is one, a blade shimmers and costs its edges: fewer and wider ones of two triangles stand for them.
+            // No error is under the one of the level above, so past a level of such blades the wide ones are tried first and the others only where they do not fit
+            const std::size_t room = std::size_t{tris} * 3 + 6;
+            const bool narrow = blade < static_cast<double>(blob.lods.back().error) * kNarrow;
+            Made made = with_least_error(narrow ? 2 : 1);
+            if (narrow ? made.mesh.indices.size() > room : blade < made.error * kNarrow) {
+                Made other = with_least_error(narrow ? 1 : 2);
+                const Made &every = narrow ? other : made, &fewer = narrow ? made : other;
+                const bool taken = fewer.pieces.triangles.size() < every.pieces.triangles.size() && fewer.mesh.indices.size() <= std::max(every.mesh.indices.size() + 6, room);
+                if (taken != narrow) made = std::move(other);
+            }
+            const bool lost = made.lost;
+            wide = made.wide; moved = made.moved; folded = made.folded;
+            l.mesh = std::move(made.mesh);
+            pieces = std::move(made.pieces);
+            if (lost) { before = moved; forms.reset(); thinned = true; }
         }
         else { l.mesh = simplify(blob.lods.back().mesh, tris, target.max_error, l.error); way += static_cast<double>(l.error); }
         if (l.mesh.indices.empty() || l.mesh.indices.size() >= above) break;  // no further reduction within the error
         if (further && l.mesh.indices.size() * 4 > above * 3) break;          // a further level sheds a quarter at least
         // a level draws once its error is under one pixel of a 1080-line view: the distance of its surface from the full level's, or of cards how far they folded and how wide the ones left have become
-        l.error = std::max(blob.lods.back().error, static_cast<float>(cards ? std::max(moved, wide) : shown < 1.0 ? std::max(shown * way, static_cast<double>(surface_distance(primitive, l.mesh, false))) : way));
+        l.error = std::max(blob.lods.back().error, static_cast<float>(cards ? std::max(moved, wide) : shown < 1.0 ? std::max(shown * way, from_full(l.mesh, false)) : way));
         const float dx = primitive.bounds_max.x - primitive.bounds_min.x, dy = primitive.bounds_max.y - primitive.bounds_min.y, dz = primitive.bounds_max.z - primitive.bounds_min.z;
         const float diameter = std::sqrt(dx * dx + dy * dy + dz * dz);
         l.screen_fraction = l.error > 0 ? std::min(blob.lods.back().screen_fraction, diameter / (l.error * 1080.0f)) : blob.lods.back().screen_fraction;

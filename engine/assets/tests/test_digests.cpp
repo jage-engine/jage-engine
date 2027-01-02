@@ -203,6 +203,44 @@ void lod_chain() {
     check_pins({{"lod-chain", hex_of(a::serialize_mesh_blob(blob)), "218519c8927444e5a860884a5dd841b1f1c5b7748c67e7d41284f60c274e9fae"}});
 }
 
+// 240 bent blades of three quads and a tip, the last `cards` of them square cards, made without a function of the platform's library
+a::MeshPrimitive blades_and_cards(int cards) {
+    a::MeshPrimitive m;
+    std::uint32_t seed = 9;
+    const auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 12) / 1048576.0f; };
+    for (int i = 0; i < 240; ++i) {
+        const bool card = i >= 240 - cards;
+        const float x = next(), z = next(), side = next() - 0.5f, deep = 0.75f - side * side, tall = 0.05f + 0.05f * next(), bow = 0.03f * next(), half = card ? 0.03f : 0.004f, tint = 0.5f + 0.5f * next();
+        const auto b = static_cast<std::uint32_t>(m.positions.size());
+        const auto put = [&](float up, float across) {
+            m.positions.push_back(a::Vec3{x + side * across - deep * bow * up * up, tall * up, z + deep * across + side * bow * up * up});
+            m.normals.push_back(a::Vec3{0, 0, 1});
+            m.uv0.push_back(a::Vec2{0.5f + across, up});
+            m.colors.push_back(a::Vec4{tint, tint, tint, up});
+        };
+        const std::uint32_t rows = card ? 1 : 3;
+        for (std::uint32_t row = 0; row <= rows; ++row) { const float up = static_cast<float>(row) / static_cast<float>(card ? 1 : 4), wide = card ? half : half * (1.0f - 0.5f * up); put(up, -wide); put(up, wide); }
+        for (std::uint32_t row = 0; row < rows; ++row) { const std::uint32_t q = b + row * 2; m.indices.insert(m.indices.end(), {q, q + 1, q + 3, q, q + 3, q + 2}); }
+        if (!card) { put(1.0f, 0.0f); m.indices.insert(m.indices.end(), {b + 6, b + 7, b + 8}); }
+    }
+    m.bounds_min = {-1, 0, -1};
+    m.bounds_max = {2, 0.1f, 2};
+    return m;
+}
+
+void lod_chain_of_cards() {
+    a::MeshTarget t;
+    t.meshlets = false;
+    const a::MeshBlob cards = a::build_lod_chain(blades_and_cards(30), t);
+    t.lod_levels = 5;
+    const a::MeshBlob blades = a::build_lod_chain(blades_and_cards(0), t);
+    JAGE_CHECK(cards.lods.size() == 4 && cards.lods[3].mesh.indices.size() * 4 < cards.lods[0].mesh.indices.size());
+    // four levels keep every blade, at last as one triangle; the fifth has fewer ones of two triangles, with four corners for six
+    JAGE_CHECK(blades.lods.size() == 5 && blades.lods[4].mesh.positions.size() * 4 < blades.lods[4].mesh.indices.size() * 3);
+    check_pins({{"lod-cards", hex_of(a::serialize_mesh_blob(cards)), "9797f154d6740b6ccb4b06addb01be80fa9a8ce9b16f2c80ab7725497e2f01f0"},
+                {"lod-blades", hex_of(a::serialize_mesh_blob(blades)), "be9079d4be8449de1e17d548c47de285d36f2afac04975e72d75116f8430d698"}});
+}
+
 void meshlets() {
     a::MeshBlob blob;
     blob.meshlets = a::build_meshlets(curved_grid(24), 64, 124);
@@ -335,6 +373,7 @@ JAGE_TEST(digest, every_derivation_hashes_the_same_on_every_platform) {
     block_codecs();
     texture_means();
     lod_chain();
+    lod_chain_of_cards();
     meshlets();
     adpcm_streams();
     opus_streams();
