@@ -1581,12 +1581,13 @@ JAGE_TEST(object_brush_view, a_mesh_that_does_not_load_is_no_ground) {
         Painter f("editor-paint-no-mesh");
         f.s.frame_loop = true;
         f.open_main();
-        // the same stroke once, so that all but the bridge's triangles is known, which a change of the asset index forgets
+        // the same stroke once, so that all but the meshes' triangles is known: these are forgotten after it, as a new import of a mesh forgets them
         const j::Value stroke = json(R"({"set": "Wood", "points": [[16, 6.5, 52]], "radius": 4, "density": 1, "soft": 0})");
         ed::CommandResult asked = f.s.run("paint.stroke", stroke), answer;
         JAGE_CHECK(asked.ok && asked.later && f.until([&] { return asked.later(f.s, answer); }) && answer.ok && f.s.run("edit.undo").ok);
-        f.s.touch("assets");
         JAGE_CHECK(f.until([&] { return !f.brush().goes_on() && !f.view().stale() && f.s.files_running().empty(); }));
+        JAGE_CHECK(f.s.find_command_state("editor.scene_ray") != nullptr);
+        f.s.command_state("editor.scene_ray").reset();
         f.brush().waits.mesh_ns = 0;
         // their job comes behind these, and the brush's own go before them
         std::atomic<bool> held{true};
