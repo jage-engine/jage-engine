@@ -127,8 +127,9 @@ Busy make_busy(r::Device& d, std::uint64_t bytes) {
     busy.list = d.create_command_list(r::QueueType::Graphics, "upload-busy");
     return busy;
 }
-std::uint64_t submit_busy(r::Device& d, Busy& busy, std::uint32_t copies) {
+std::uint64_t submit_busy(r::Device& d, Busy& busy, std::uint32_t copies, r::QueryPoolHandle stamps = {}) {
     busy.list->begin();
+    if (stamps.valid()) busy.list->write_timestamp(stamps, 0);
     const r::BufferBarrier start[] = {{busy.a, r::ResourceState::Common, r::ResourceState::CopySource}, {busy.b, r::ResourceState::Common, r::ResourceState::CopyDest}};
     busy.list->barrier({}, start);
     for (std::uint32_t i = 0; i < copies; ++i) {
@@ -141,6 +142,7 @@ std::uint64_t submit_busy(r::Device& d, Busy& busy, std::uint32_t copies) {
     const r::BufferBarrier end[] = {{busy.a, a_source ? r::ResourceState::CopySource : r::ResourceState::CopyDest, r::ResourceState::Common},
                                     {busy.b, a_source ? r::ResourceState::CopyDest : r::ResourceState::CopySource, r::ResourceState::Common}};
     busy.list->barrier({}, end);
+    if (stamps.valid()) busy.list->write_timestamp(stamps, 1);
     busy.list->end();
     r::CommandList* const lists[] = {busy.list};
     return d.submit(r::QueueType::Graphics, lists);
@@ -629,6 +631,72 @@ JAGE_TEST(reference, frame_gpu_span_reports_work_after_completion_and_never_wait
         d.destroy_command_list(copy_cl);
         d.destroy_command_list(compute_cl);
         if (inner_pool.valid()) d.destroy(inner_pool);
+        destroy_busy(d, busy);
+    }
+}
+
+// Independent stamps bound the first submission even if the ring loses its pair.
+JAGE_TEST(reference, a_frame_with_more_submissions_than_timers_answers_its_whole_gpu_time_or_none) {
+    for (std::unique_ptr<r::Device>& dev : upload_devices()) {
+        r::Device& d = *dev;
+        if (!d.capabilities().frame_gpu_span || !d.capabilities().timestamps) continue;
+        Busy busy = make_busy(d, std::uint64_t{64} << 20), tiny = make_busy(d, 256);
+        const r::QueryPoolHandle stamps = d.create_query_pool(2);
+        r::FrameGpuSpanScope span_scope(d);
+        struct Timed { bool ok = false, empty = false; std::uint64_t ns = 1, longest = 0; };
+        const auto frame_of = [&](std::uint32_t small, bool refused) {
+            d.begin_frame();
+            const std::uint64_t frame = d.frame_index();
+            d.wait(r::QueueType::Graphics, submit_busy(d, busy, 32, stamps));
+            for (std::uint32_t i = 0; i < small; ++i) d.wait(r::QueueType::Graphics, submit_busy(d, tiny, 1));
+#if defined(JAGE_RHI_VULKAN)
+            if (refused) {
+                r::CommandList* copy = d.create_command_list(r::QueueType::Copy, "refused-copy");
+                copy->begin();
+                copy->copy_buffer(tiny.a, 0, tiny.b, 0, tiny.bytes);
+                copy->end();
+                r::CommandList* const lists[] = {copy};
+                jage::core::ThreadErrorScope errors;
+                r::vulkan_faults::fail_next_copy();
+                std::uint64_t value = 0;
+                JAGE_CHECK(!d.try_submit(r::QueueType::Copy, lists, value));
+                JAGE_CHECK(d.gpu_errors() == 1 && errors.errors() == 1);
+                d.destroy_command_list(copy);
+            }
+#else
+            (void)refused;
+#endif
+            d.end_frame();
+            d.wait_idle();
+            Timed t;
+            t.ok = d.frame_gpu_span(frame, t.ns);
+            t.empty = d.frame_gpu_span_empty(frame);
+            std::uint64_t own[2] = {};
+            if (d.resolve_timestamps(stamps, own) && own[1] > own[0]) t.longest = own[1] - own[0];
+            return t;
+        };
+        const Timed alone = frame_of(0, false), within = frame_of(400, false), many = frame_of(600, false), next = frame_of(0, false);
+        JAGE_CHECK(d.gpu_errors() == 0);
+        const bool vulkan = d.capabilities().backend == r::Backend::Vulkan;
+        const Timed full = vulkan ? frame_of(511, true) : alone;
+        const auto text = [](const Timed& t) { return (t.ok ? std::to_string(t.ns) + " ns" : std::string("none")) + " (its own " + std::to_string(t.longest) + ")"; };
+        const auto whole = [](const Timed& t) { return t.ok && t.longest > 0 && t.ns >= t.longest; };
+        std::printf("    %s: the long submission alone %s, with 400 short ones %s, with 600 %s, the frame after %s, with 511 and a refused one %s\n", backend_of(d).c_str(),
+                    text(alone).c_str(), text(within).c_str(), text(many).c_str(), text(next).c_str(), vulkan ? text(full).c_str() : "not run");
+        JAGE_CHECK(whole(alone));
+        JAGE_CHECK(whole(within));
+        JAGE_CHECK(many.longest > 0 && (many.ok ? whole(many) : many.ns == 0));
+        JAGE_CHECK(whole(next));
+        JAGE_CHECK(whole(full));
+#if defined(JAGE_RHI_VULKAN)
+        if (vulkan) {
+            JAGE_CHECK(!many.ok && many.empty && !next.empty && !full.empty);
+            r::VulkanDeviceReport report;
+            JAGE_CHECK(r::vulkan_device_report(d, report) && report.validation_messages == 0);
+        }
+#endif
+        d.destroy(stamps);
+        destroy_busy(d, tiny);
         destroy_busy(d, busy);
     }
 }

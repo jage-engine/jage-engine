@@ -3519,7 +3519,7 @@ VulkanDevice::SpanToken VulkanDevice::begin_span_submit(QueueType queue, std::ui
             tok.last = span_end_cbs_[cand];
         }
         tok.saved_span_pair = cur;
-        if (cur.frame != ~std::uint64_t{0} && cur.frame != tok.frame) {
+        if (cur.frame != ~std::uint64_t{0}) {  // A frame can evict its own first pair.
             FrameSpanRecord& old_rec = frame_spans_[cur.frame % kSpanFrames];
             if (old_rec.frame == cur.frame) {
                 tok.evicted_frame = cur.frame;
