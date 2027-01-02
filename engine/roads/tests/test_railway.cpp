@@ -469,9 +469,21 @@ void throat(double spacing) {
     std::size_t missing = 0;
     for (const auto& sw : r.switches) {
         const auto& fork = r.tracks[sw.branch];
-        const double frog = sw.from ? sw.fork.frog : fork.line.length()-sw.fork.frog;
-        const double side = -sw.side*sw.along*(sw.from ? 1 : -1)*fork.head();
+        const auto& main = r.tracks[sw.main];
+        const auto probe = [&](double m) {
+            const auto v = fork.line.at(sw.from ? m : fork.line.length()-m);
+            return main.line.nearest(v.position);
+        };
+        double low = 0, high = fork.line.length()*0.5;
+        for (int step = 0; step < 32; ++step) {
+            const double m = (low+high)*0.5;
+            if (probe(m).distance < 2*fork.head()) low = m;
+            else high = m;
+        }
+        const double frog = sw.from ? high : fork.line.length()-high;
+        const double side = (probe(high).sideways > 0 ? -1 : 1)*sw.along*(sw.from ? 1 : -1)*fork.head();
         const auto row = fork.at(frog);
+        const double gap = 0.06/std::abs(row.forward.z);
         const auto centre = row.point(side);
         bool crossed = false, tip = false;
         for (const auto& [key,chunk] : meshes) {
@@ -485,8 +497,8 @@ void throat(double spacing) {
                 if (std::abs(u) > 2 || std::abs(dx*row.left.x+dz*row.left.z) > 0.025) continue;
                 const double v = static_cast<double>(b.x-a.x)*row.forward.x+static_cast<double>(b.z-a.z)*row.forward.z;
                 if (v <= 0 || std::abs(static_cast<double>(b.x-a.x)*row.left.x+static_cast<double>(b.z-a.z)*row.left.z) > v*0.015) continue;
-                if (u < sw.gap-0.01 && u+v > -sw.gap+0.01) crossed = true;
-                if (std::abs(std::abs(u)-sw.gap) < 0.01 || std::abs(std::abs(u+v)-sw.gap) < 0.01) tip = true;
+                if (u < gap-0.01 && u+v > -gap+0.01) crossed = true;
+                if (std::abs(std::abs(u)-gap) < 0.01 || std::abs(std::abs(u+v)-gap) < 0.01) tip = true;
             }
         }
         if (crossed || !tip) ++missing;
