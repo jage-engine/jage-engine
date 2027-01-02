@@ -8,6 +8,22 @@
 #include "jage/core/saturate.hpp"
 
 namespace jage::ui {
+
+std::string style_src_path(std::string_view folder, std::string_view src) {
+    const std::string relative = src.starts_with("asset:") ? std::string(src.substr(6)) : folder.empty() ? std::string(src) : std::string(folder) + "/" + std::string(src);
+    std::vector<std::string> parts;
+    for (std::size_t at = 0; at <= relative.size();) {
+        const std::size_t end = std::min(relative.find('/', at), relative.size());
+        const std::string_view part = std::string_view(relative).substr(at, end - at);
+        if (part == "..") { if (!parts.empty()) parts.pop_back(); }
+        else if (!part.empty() && part != ".") parts.emplace_back(part);
+        at = end + 1;
+    }
+    std::string path;
+    for (const std::string& part : parts) path += (path.empty() ? "" : "/") + part;
+    return path;
+}
+
 namespace {
 
 namespace json = core::json;

@@ -13,11 +13,15 @@
 #include "jage/physics/physics.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/scene/origin.hpp"
+#include "jage/scene/validation.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/ui/canvas.hpp"
 #include "jage/ui/document.hpp"
 
 namespace jage::ui {
+scene::CheckDocument world_ui_check(const scene::Project& project);
+JAGE_REGISTER(scene::project_checks, scene::ProjectCheck{"world UI", world_ui_check});
+
 namespace {
 using schema::Vec3;
 using scene::Mat4;

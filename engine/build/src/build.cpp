@@ -104,6 +104,7 @@
 #include "jage/platform/time.hpp"
 #include "jage/scene/prefab.hpp"
 #include "jage/scene/project.hpp"
+#include "jage/scene/validation.hpp"
 #include "jage/splash/splash.hpp"
 #include "jage/scene/scene_hooks.hpp"
 #include "jage/platform/resolved_root.hpp"
@@ -2766,7 +2767,13 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
                 std::map<std::string, std::size_t, std::less<>> doc_item_by_key;
                 for (std::size_t idx = 0; idx < c.items.size(); ++idx) doc_item_by_key[c.items[idx].key] = idx;
 
+                scene::ProjectChecks checks(p);
                 auto derive_doc = [&](const scene::Document& expanded, const std::string& doc_label, const std::string& owner_key) -> bool {
+                    if (primary) {
+                        std::vector<scene::Issue> issues;
+                        checks.validate(expanded, issues);
+                        for (const auto& issue : issues) warnings.push_back("document " + doc_label + ": " + issue.text());
+                    }
                     bool has_impostor = false;
                     for (const scene::LocalId id : expanded.all()) {
                         if (const scene::Entity* e = expanded.find(id); e != nullptr && e->components.contains("Impostor")) { has_impostor = true; break; }

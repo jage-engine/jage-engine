@@ -681,6 +681,7 @@ CommandResult scene_validate(Session& s, const CommandArgs& a) {
         std::string error;
         if (!own.open(root, error)) return CommandResult::fail(error);
         doc->validate(issues);
+        scene::ProjectChecks(own).validate(*doc, issues);
         for (scene::Issue& i : scene::take_unknown_fields(issues)) issues.push_back(std::move(i));
         Array arr, details;
         const auto add = [&](const scene::Issue& i, const std::string& source, std::string line) {

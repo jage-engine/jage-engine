@@ -10,6 +10,8 @@
 // The native readers of the UI's asset formats (manual 13, "Panel scale"): C# and the scene's documents read through them.
 namespace jage::ui {
 
+[[nodiscard]] std::string style_src_path(std::string_view folder, std::string_view src);
+
 // The fields of a jage-panel-settings file; absent keys keep these defaults, which are C#'s PanelSettings defaults.
 struct PanelSettingsFile {
     struct Font {

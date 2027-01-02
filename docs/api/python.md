@@ -6383,6 +6383,7 @@ No fields (a tag).
 | `tween` | `jage tween` | the tween package: its systems and components, the 31 eases with their path, error and digest, and the bench of loads A to D, idle, the keep window and the Fields write set |
 | `ui` | `jage ui` | check, lay out, validate, render, export evidence and inspect UI markup documents |
 | `update` | `jage update` | update the command line, editor and player (jage engine update). Install the newest engine the feeds offer, check it and carry over export packages before switching. Keep the newest --keep (2) engines, the running engine and any --keep-commit |
+| `validate` | `jage validate` | check a scene and its project references, as scene validate |
 | `vegetation` | `jage vegetation` | vegetation cells: validate the cover table and every chunk's cells, print the table, import raw cell grids, get and set cells of a chunk, render and bench them |
 | `verify` | `jage verify` | check a built game against its signed manifest: every file by its hash, every chunk of every pack against the pack's table, each mismatch named with the chunk's offset; the signature by default with the key the build's own player trusts, which the answer names |
 | `version` | `jage version` | print engine version and build profile |

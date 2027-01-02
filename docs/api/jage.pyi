@@ -711,6 +711,9 @@ def ui(*args: str) -> CliResult:
 def update(*args: str) -> CliResult:
     "update the command line, editor and player (jage engine update). Install the newest engine the feeds offer, check it and carry over export packages before switching. Keep the newest --keep (2) engines, the running engine and any --keep-commit (CLI: jage update [--from <feed dir, URL or name> [--token-file <file>] [--pin <sha256>]] [--keep <n>] [--keep-commit <commit>]... [--json | --progress])"
 
+def validate(*args: str) -> CliResult:
+    "check a scene and its project references, as scene validate (CLI: jage validate <project> <scene>)"
+
 def vegetation(*args: str) -> CliResult:
     "vegetation cells: validate the cover table and every chunk's cells, print the table, import raw cell grids, get and set cells of a chunk, render and bench them (CLI: jage vegetation validate <project> <world> [--json] | info <project> <world> [--json] | import <project> <world> <folder> [--ext <suffix>] [--json] | get <project> <world> --chunk <x,z> [--rect <x,z,w,h>] [--json] | set <project> <world> --chunk <x,z> [--rect <x,z,w,h>] [--type <0..255>] [--density <0..255>] [--growth <0..255>] [--bits <0|1>] | render <project> <world> [--size <WxH>] [--frames <n>] [--eye <x,y,z>] [--target <x,y,z>] [--stage auto|cpu|gpu] [--tint surface|layer_mean] [--reach <m>] [--layers <table>] [--no-shadows] [--out <png>] [--json] | bench <project> <world> [--reach <m,...>] [--tint surface,layer_mean] [--stage auto|cpu|gpu] [--size <WxH>] [--frames <n>] [--eye <x,y,z>] [--target <x,y,z>] [--layers <table>] [--wind <m/s>] [--gustiness <0..1>] [--still] [--no-shadows] [--no-casters] [--no-prepass] [--json])"
 

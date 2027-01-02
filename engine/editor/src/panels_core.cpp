@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "jage/editor/validators.hpp"
+#include "jage/editor/held_read.hpp"
 #include "jage/editor/docking.hpp"
 #include "jage/editor/hierarchy.hpp"
 #include "jage/editor/hierarchy_edit.hpp"
@@ -23,6 +24,7 @@
 #include "jage/platform/time.hpp"
 #include "jage/scene/diff.hpp"
 #include "jage/scene/project.hpp"
+#include "jage/scene/validation.hpp"
 #include "jage/ui/layout.hpp"
 
 namespace jage::editor {
@@ -614,18 +616,31 @@ private:
 
 // ---- console and validation ---------------------------------------------------------
 class ValidationPanel : public Panel {
+    HeldRead<std::vector<scene::Issue>> references_;
+    std::uint64_t refresh_ = 0;
 public:
     std::string_view id() const noexcept override { return "validation"; }
     void build(Session& s, ui::Element& root) override {
         ui::Element& bar = add_child(root, "VisualElement", "", "jage-panelbar");
         ui::Element& run = add_icon_text_button(bar, "validation-run", Icon::Refresh, "Validate", "validate the active scene");
-        run.on_click = [this](ui::Element&) { dirty = true; };
+        run.on_click = [this](ui::Element&) { ++refresh_; dirty = true; };
         ui::Element& list = add_child(root, "ScrollView", "validation-list", "jage-grow");
         OpenDocument* d = s.active();
         if (d == nullptr) { add_child(list, "Label", "", "jage-hint", "No scene open"); return; }
         std::vector<scene::Issue> issues;
         d->doc->validate(issues);
         for (scene::Issue& i : scene::take_unknown_fields(issues)) issues.push_back(std::move(i));
+        const auto turn = std::to_string(d->revision) + "/" + std::to_string(s.assets_revision()) + "/" + std::to_string(refresh_);
+        const auto* refs = references_.now(s, d->name, turn, [doc = std::make_shared<scene::Document>(d->doc->copy()), root = s.resolved_root()] {
+            scene::Project project;
+            std::string error;
+            std::vector<scene::Issue> result;
+            if (project.open(root, error)) scene::ProjectChecks(project).validate(*doc, result);
+            else result.push_back({{}, {}, {}, {}, {}, error});
+            return result;
+        }, [this] { dirty = true; });
+        if (refs) issues.insert(issues.end(), refs->begin(), refs->end());
+        else add_child(list, "Label", "", "jage-hint", "Checking project references");
         const auto checks = validator_issues(s);
         const auto show = [&](const scene::Issue& i, std::string_view source) {
             auto& row = add_child(list, "VisualElement", "", "jage-row jage-console--warning");
@@ -643,7 +658,7 @@ public:
         };
         for (const auto& i : issues) show(i, "schema");
         for (const auto& item : checks) show(item.issue, item.source);
-        if (issues.empty() && checks.empty()) add_child(list, "Label", "", "jage-hint", "scene valid");
+        if (refs && issues.empty() && checks.empty()) add_child(list, "Label", "", "jage-hint", "scene valid");
     }
 };
 

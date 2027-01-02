@@ -7585,3 +7585,77 @@ JAGE_TEST(commands, build_textures_by_path_sets_profile_and_renders_build_panel_
     jage::ui::Element* drop = ui_doc.root().find("build-textures-by-path");
     JAGE_CHECK(drop != nullptr && drop->selected_index() == 3);
 }
+
+JAGE_TEST(commands, validation_names_the_sign_and_plate_and_their_missing_references) {
+    const auto project = temp_project("world-ui-validation");
+    ed::Session s;
+    std::string error;
+    JAGE_CHECK(s.open_project(project.path(), error));
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("pier")}})).ok);
+    const auto made = s.run("entity.create", obj({{"name", j::Value("Kiosk")}}));
+    JAGE_CHECK(made.ok);
+    if (!made.ok) return;
+    const auto id = *made.value.find("created");
+    const auto add = [&](const char* type, const char* field, const char* name) {
+        return s.run("component.add", obj({{"id", id}, {"type", j::Value(type)}, {"value", obj({{field, j::Value(name)}})}})).ok;
+    };
+    JAGE_CHECK(add("WorldText", "font_family", "MissingFace"));
+    JAGE_CHECK(add("WorldLabel", "template_name", "Tickets"));
+    const auto report = s.run("scene.validate");
+    const auto text = j::write(report.value);
+    JAGE_CHECK(report.ok && text.contains("entity Kiosk component WorldText field font_family") && text.contains("MissingFace"));
+    JAGE_CHECK(text.contains("entity Kiosk component WorldLabel field template_name") && text.contains("Tickets"));
+    auto panel = ed::make_panel("validation");
+    jage::ui::Document doc;
+    panel->build(s, doc.root());
+    std::string lines;
+    doc.root().visit([&](const jage::ui::Element& e) { lines += e.text(); });
+    JAGE_CHECK(lines.contains("MissingFace") && lines.contains("Tickets"));
+    JAGE_CHECK(s.run("scene.save").ok);
+    p::ProcessResult run;
+    const std::string_view args[] = {"validate", project.path(), "pier"};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, run, 1));
+    JAGE_CHECK(run.stdout_text.contains("entity Kiosk component WorldText field font_family") && run.stdout_text.contains("MissingFace"));
+    JAGE_CHECK(run.stdout_text.contains("entity Kiosk component WorldLabel field template_name") && run.stdout_text.contains("Tickets"));
+    std::vector<jage::build::PackItem> items;
+    std::vector<std::string> warnings;
+    JAGE_CHECK(jage::build::collect_items(project.path(), items, warnings, error));
+    const auto warned = [&](std::string_view key) {
+        return std::ranges::any_of(warnings, [&](const auto& line) { return line.contains("entity Kiosk") && line.contains(key); });
+    };
+    JAGE_CHECK(warned("MissingFace") && warned("Tickets"));
+    JAGE_CHECK(s.run("property.set", obj({{"id", id}, {"type", j::Value("WorldText")}, {"field", j::Value("font_family")}, {"value", j::Value("NotoSans")}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", id}, {"type", j::Value("WorldLabel")}, {"field", j::Value("template_name")}, {"value", j::Value("")}})).ok);
+    JAGE_CHECK(s.run("scene.validate").value.find("issues")->as_array().empty());
+}
+
+JAGE_TEST(commands, world_labels_and_screens_check_the_fonts_of_their_chosen_elements) {
+    const auto root = temp_project("world-ui-families");
+    std::string error;
+    jage::scene::Project project;
+    JAGE_CHECK(project.open(root.path(), error));
+    const auto labels = obj({{"markup", j::Value(R"(<UI><Template name="Card"><Label style="font-family: MissingPlate"/></Template></UI>)")},
+                             {"style", j::Value(".unused { font-family: Unused; }")}});
+    project.settings().set("ui", obj({{"world", obj({{"labels", labels}})}}));
+    JAGE_CHECK(project.save(error));
+    JAGE_CHECK(p::create_directories(p::join(root.path(), "assets/ui")));
+    JAGE_CHECK(p::write_text(p::join(root.path(), "assets/ui/screen.xml"), R"(<UI><Style src="screen.uss"/><Button text="Pay"/></UI>)"));
+    JAGE_CHECK(p::write_text(p::join(root.path(), "assets/ui/screen.uss"), "Button { font-family: MissingScreen; }"));
+    ed::Session s;
+    JAGE_CHECK(s.open_project(root.path(), error));
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("pier")}})).ok);
+    const auto made = s.run("entity.create", obj({{"name", j::Value("Kiosk")}}));
+    JAGE_CHECK(s.run("asset.scan").ok);
+    const auto* entry = s.assets()->manifest().find_path("ui/screen.xml");
+    JAGE_CHECK(made.ok && entry);
+    if (!made.ok || !entry) return;
+    const auto id = *made.value.find("created");
+    const auto screen = obj({{"markup", j::Value(entry->id.str())}});
+    const auto label = obj({{"template_name", j::Value("Card")}});
+    JAGE_CHECK(s.run("component.add", obj({{"id", id}, {"type", j::Value("WorldPanel")}, {"value", screen}})).ok);
+    JAGE_CHECK(s.run("component.add", obj({{"id", id}, {"type", j::Value("WorldLabel")}, {"value", label}})).ok);
+    const auto text = j::write(s.run("scene.validate").value);
+    JAGE_CHECK(text.contains("entity Kiosk component WorldLabel field template_name") && text.contains("MissingPlate"));
+    JAGE_CHECK(text.contains("entity Kiosk component WorldPanel field markup") && text.contains("MissingScreen"));
+    JAGE_CHECK(!text.contains("Unused") && !text.contains("Define template"));
+}

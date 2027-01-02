@@ -21,6 +21,7 @@
 #include "jage/scene/document.hpp"
 #include "jage/scene/prefab.hpp"
 #include "jage/scene/project.hpp"
+#include "jage/scene/validation.hpp"
 #include "jage/scene/runtime.hpp"
 #include "jage/scene/synthetic.hpp"
 
@@ -378,6 +379,36 @@ bool save_scene(const Document& d) {
     return true;
 }
 
+int inspect_scene(std::string_view sub, std::string_view project_dir, std::string_view name) {
+    std::vector<Issue> issues;
+    Project project;
+    Document d;
+    if (!open_scene(std::string(project_dir), name, project, d, issues)) return 1;
+    const std::vector<Issue> fields = take_unknown_fields(issues);  // the load names their files, the validation only the folder
+    if (sub == "validate") {
+        d.validate(issues);
+        ProjectChecks(project).validate(d, issues);
+        (void)take_unknown_fields(issues);
+    }
+    for (const Issue& i : issues) std::printf("  issue %s\n", i.text().c_str());
+    for (const Issue& i : fields) std::printf("  warning %s\n", i.text().c_str());
+    if (sub == "expand") {
+        Document out;
+        PrefabCache prefabs;
+        (void)expand_prefabs(d, project_prefab_loader(project, prefabs), out, issues, prefabs);
+        for (const LocalId r : out.roots()) print_tree(out, r, 0);
+        return 0;
+    }
+    std::printf("%s: %zu entities, %zu singletons, hash %016llx\n", std::string(d.name()).c_str(), d.entity_count(), d.singletons().size(), static_cast<unsigned long long>(d.content_hash()));
+    if (sub == "show") for (const LocalId r : d.roots()) print_tree(d, r, 0);
+    return issues.empty() ? 0 : 1;
+}
+
+int cmd_validate(std::span<const std::string_view> args) {
+    if (args.size() != 2) { std::puts("usage: jage validate <project> <scene>"); return 2; }
+    return inspect_scene("validate", args[0], args[1]);
+}
+
 int cmd_scene(std::span<const std::string_view> args) {
     if (args.empty()) { std::fputs(core::usage_text(*core::find_command("scene")).c_str(), stdout); return 2; }
     const std::string_view sub = args[0];
@@ -407,28 +438,7 @@ int cmd_scene(std::span<const std::string_view> args) {
         std::printf("created %s %s\n", prefab ? "prefab" : "scene", std::string(args[2]).c_str());
         return 0;
     }
-    if ((sub == "show" || sub == "validate" || sub == "expand") && args.size() > 2) {
-        Project project;
-        Document d;
-        if (!open_scene(std::string(args[1]), args[2], project, d, issues)) return 1;
-        const std::vector<Issue> fields = take_unknown_fields(issues);  // the load names their files, the validation only the folder
-        if (sub == "validate") {
-            d.validate(issues);
-            (void)take_unknown_fields(issues);
-        }
-        for (const Issue& i : issues) std::printf("  issue %s\n", i.text().c_str());
-        for (const Issue& i : fields) std::printf("  warning %s\n", i.text().c_str());
-        if (sub == "expand") {
-            Document out;
-            PrefabCache prefabs;
-            (void)expand_prefabs(d, project_prefab_loader(project, prefabs), out, issues, prefabs);
-            for (const LocalId r : out.roots()) print_tree(out, r, 0);
-            return 0;
-        }
-        std::printf("%s: %zu entities, %zu singletons, hash %016llx\n", std::string(d.name()).c_str(), d.entity_count(), d.singletons().size(), static_cast<unsigned long long>(d.content_hash()));
-        if (sub == "show") for (const LocalId r : d.roots()) print_tree(d, r, 0);
-        return issues.empty() ? 0 : 1;
-    }
+    if ((sub == "show" || sub == "validate" || sub == "expand") && args.size() > 2) return inspect_scene(sub, args[1], args[2]);
     if (sub == "apply" && args.size() > 3) {
         Project project;
         Document d;
@@ -546,6 +556,7 @@ bool add_scene_subcommand(std::string_view name, SceneSubcommand command) { retu
 
 }  // namespace jage::scene
 
+JAGE_COMMAND("validate", "scene", "check a scene and its project references, as scene validate", "<project> <scene>", &jage::scene::cmd_validate, None);
 JAGE_COMMAND("scene", "scene", "create, show, validate, apply commands to, replay, expand and diff scene documents, load and unload them in a headless play world, release the assets no loaded scene uses, generate a synthetic project or world, time the bounded load and save and the path check", "create <project> <name> [--prefab] | show <project> <scene> | validate <project> <scene> | apply <project> <scene> <command.json> | replay <project> "
              "<scene> <journal> | expand <project> <scene> | diff <dirA> <dirB> | diff --git <repo> <refA> <refB> <scene-path> | project-create <folder> <name> | "
              "load <project> (<scene>... | --all) [--active <scene>] [--single] [--async] [--hold] [--events] [--time] | unload <project> <scene> [--load <scene>]... [--async] [--budget N] [--events] | list <project> "

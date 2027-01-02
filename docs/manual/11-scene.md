@@ -4,6 +4,8 @@
 
 A scene stores objects, their components and the links between them. Create a separate scene when a room or level should load as a unit.
 
+Both validation commands check the same scene. A missing label template or font family gives the entity, component, field and name. Define a template with one root under `settings.ui.world.labels.markup`, clear `template_name` for the default, or use a family from the project. A project font takes the file name without its extension. Labels and panels also check the fonts their elements get from markup and styles. The editor checks unsaved edits in **Window > Validation**. A client build lists these problems as warnings.
+
 Scene validation checks [WorldPanel](13-ui.md#world-panels) size in layout points. If either dimension times pixels_per_metre exceeds 4096, reduce the density or size on the named entity.
 
 ### Make a room
@@ -23,6 +25,7 @@ jage editor .
 ### Check the saved result
 
 ```sh
+jage validate . room
 jage scene validate . room
 jage edit scene.tree --project . --scene room
 ```
