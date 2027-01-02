@@ -1,10 +1,13 @@
 // engine.part.* editor commands and the question before a download (manual 01, "Engine parts").
+#include <algorithm>
 #include <mutex>
 #include <set>
 #include <string>
 
 #include "engine_parts.hpp"
+#include "jage/build/devices.hpp"
 #include "jage/build/engine_parts.hpp"
+#include "jage/build/export_install.hpp"
 #include "jage/core/engine_part.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/editor/commands.hpp"
@@ -94,10 +97,33 @@ CommandResult part_remove(Session& s, const CommandArgs& a) {
     return CommandResult::success(part_json(r.part));
 }
 
+// the play, build or compile that lacked something starts again
+void go_on(Session& s) {
+    std::string group;
+    platform::OperationDesc build;
+    const bool goes_on = s.project_code_open();  // a play, a build and the scripts' compile are not for a caller without project code: they wait on
+    {
+        Needs& n = needs();
+        const std::lock_guard lock(n.mutex);
+        if (goes_on) group.swap(n.group);
+        build = n.build;
+        n.declined.clear();
+    }
+    if (!goes_on || !s.has_project()) return;
+    if (group == "play") {
+        if (const CommandResult r = s.run("play.start"); !r.ok) s.log(core::Severity::Error, "play", r.error);
+    } else if (group == "build") {
+        const CommandResult r = start_operation(s, build, false, [](Session& session, const platform::OperationState&) { session.touch("build"); });
+        if (!r.ok) s.log(core::Severity::Error, "build", r.error);
+    } else if (s.frame_loop && s.play_compiles()) {
+        (void)s.start_schema_build();
+    }
+}
+
 void ask_for_parts(Session& s) {
     if (!s.ask_engine_part || s.unattended()) return;
     std::set<std::string> names;
-    std::string group;
+    std::string group, platform_name;
     {
         Needs& n = needs();
         const std::lock_guard lock(n.mutex);
@@ -106,7 +132,10 @@ void ask_for_parts(Session& s) {
             if (o.group == "engine" && o.stage == platform::OperationState::Stage::Running) return;
         names.swap(n.asked_for);
         group = n.group;
+        const auto named = std::ranges::find(n.build.args, "--platform");
+        if (named != n.build.args.end() && named + 1 != n.build.args.end()) platform_name = *(named + 1);
     }
+    std::vector<build::ListedPlayer> players;
     if (group == "build") {
         // a build needs the player, the compiler and its packs: one question for all it lacks
         scripting::Toolchain tc;
@@ -114,6 +143,9 @@ void ask_for_parts(Session& s) {
         for (const std::string_view part : {build::kPartPlayer, build::kPartAot})
             if (build::running_engine_lacks(part)) names.emplace(part);
         if (!scripting::find_toolchain(tc, ignored) && build::running_engine_lacks(build::kPartDotnet)) names.emplace(build::kPartDotnet);
+        players = build::missing_players(platform_name, build::android::project_abis(s.project_folder()));
+        // the simulator's build of a platform lacks another player than the release has
+        if (std::ranges::none_of(players, [&](const build::ListedPlayer& p) { return names.contains(p.name); })) players.clear();
     }
     std::string text;
     std::uint64_t bytes = 0;
@@ -125,8 +157,13 @@ void ask_for_parts(Session& s) {
         bytes += p.download;
         list.emplace_back(name);
     }
-    if (list.empty()) return;
-    text = "The engine was installed without " + std::string(list.size() == 1 ? "a part" : "parts") + " this needs:\n" + text + "\nDownload " + build::download_size(bytes) + " now?";
+    for (const build::ListedPlayer& p : players) {
+        names.insert(p.name);
+        text += "- " + build::player_purpose(p) + " (" + build::download_size(p.size) + ")\n";
+        bytes += p.size;
+    }
+    if (list.empty() && players.empty()) return;
+    text = "The engine was installed without " + std::string(list.size() + players.size() == 1 ? "a part" : "parts") + " this needs:\n" + text + "\nDownload " + build::download_size(bytes) + " now?";
     if (!s.ask_engine_part(text)) {
         Needs& n = needs();
         const std::lock_guard lock(n.mutex);
@@ -134,6 +171,13 @@ void ask_for_parts(Session& s) {
         n.group.clear();
         return;
     }
+    if (!players.empty()) {
+        // the build that starts again loads them itself, with its progress and its Cancel
+        Needs& n = needs();
+        const std::lock_guard lock(n.mutex);
+        n.build.args.insert(n.build.args.begin() + 1, "--load-player");
+    }
+    if (list.empty()) { go_on(s); return; }
     if (const CommandResult r = s.run("engine.part.install", Value(Object{{"names", Value(std::move(list))}})); !r.ok) s.log(core::Severity::Error, "engine", r.error);
 }
 
@@ -147,26 +191,8 @@ constexpr CommandParam kRemove[] = {{"name", "string", "the part to remove", tru
 void parts_arrived(Session& s, const platform::OperationState& o) {
     ++s.engine_parts_revision;
     if (o.stage != platform::OperationState::Stage::Succeeded) return;
-    std::string group;
-    platform::OperationDesc build;
-    const bool goes_on = s.project_code_open();  // a play, a build and the scripts' compile are not for a caller without project code: they wait on
-    {
-        Needs& n = needs();
-        const std::lock_guard lock(n.mutex);
-        if (goes_on) group.swap(n.group);
-        build = n.build;
-        n.declined.clear();
-    }
     s.log(core::Severity::Info, "engine", o.title + ": done");
-    if (!goes_on || !s.has_project()) return;
-    if (group == "play") {
-        if (const CommandResult r = s.run("play.start"); !r.ok) s.log(core::Severity::Error, "play", r.error);
-    } else if (group == "build") {
-        const CommandResult r = start_operation(s, build, false, [](Session& session, const platform::OperationState&) { session.touch("build"); });
-        if (!r.ok) s.log(core::Severity::Error, "build", r.error);
-    } else if (s.frame_loop && s.play_compiles()) {
-        (void)s.start_schema_build();
-    }
+    go_on(s);
 }
 
 void ask_before_engine_parts() {
