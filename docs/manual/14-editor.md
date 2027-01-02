@@ -726,7 +726,7 @@ Use `JAGE_EDITOR_VIEW_SOURCE` to show another world in an Image. Set its `src` t
 ```cpp
 namespace ed = jage::editor;
 
-ed::ViewInfo describe(ed::Session& s, std::string_view, bool has_device) {
+ed::ViewInfo describe(ed::Session& s, std::string_view, bool) {
     return {640, 480, studio(s).revision};
 }
 
@@ -742,7 +742,8 @@ JAGE_EDITOR_VIEW_SOURCE("studio", &describe, &prepare);
 Here the module keeps a world with a Camera entity in its session state. It increments `revision` whenever
 the picture changes, including when a job finishes. The editor asks `describe` for the size in pixels at
 layout and for the revision while the window rests. Keep it cheap. With no graphics device it passes
-`false` and looks for a `JAGE_EDITOR_IMAGE_SOURCE` with the same scheme to supply a picture.
+`false` and looks for a `JAGE_EDITOR_IMAGE_SOURCE` with the same scheme to supply a picture. A renderer still starting or making pipelines when the
+panel closes leaves with the editor's closing streams as soon as its worker finishes.
 
 The editor calls `prepare` on the frame thread only for a visible view that needs a picture. On
 `frame.first` set up runtime meshes and materials on `frame.renderer`. Update them there when the model

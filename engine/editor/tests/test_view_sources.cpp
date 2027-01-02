@@ -34,7 +34,7 @@ struct Studio : ed::CommandState {
     r::ExtractedCamera camera{};
     std::uint64_t revision = 1;
     unsigned draws = 0, starts = 0;
-    bool available = false;
+    bool available = true;
 };
 
 Studio& studio(ed::Session& s) {
@@ -84,6 +84,31 @@ std::unique_ptr<ed::Panel> make_studio() { return std::make_unique<StudioPanel>(
 
 JAGE_EDITOR_PANEL(.id = "test.studio", .title = "Studio", .make = &make_studio, .chapter = 14);
 JAGE_EDITOR_VIEW_SOURCE("studio", &describe, &prepare);
+
+namespace {
+std::uint64_t fallback_revision(ed::Session& s, std::string_view, bool) { return studio(s).revision; }
+
+bool fallback(ed::Session& s, std::string_view, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& pixels) {
+    JAGE_CHECK(!studio(s).available);
+    width = height = 1;
+    pixels = {35, 91, 39, 255};
+    return true;
+}
+}  // namespace
+
+JAGE_EDITOR_IMAGE_SOURCE("studio", &fallback_revision, &fallback);
+
+JAGE_TEST(view_sources, without_a_device_the_module_can_supply_pixels_instead) {
+    ed::Session session;
+    ed::EditorImageProvider images(session);
+    ui::TextureRef ref;
+    JAGE_CHECK(images.resolve("studio:front", ref, nullptr));
+    JAGE_CHECK(!studio(session).available && studio(session).draws == 0);
+    const auto uploads = images.take_pending();
+    const std::vector<std::uint8_t> expected{35, 91, 39, 255};
+    JAGE_CHECK(uploads.size() == 1 && uploads.front().key == ref.key && uploads.front().rgba == expected);
+    JAGE_CHECK(ref.width == 1 && ref.height == 1);
+}
 
 JAGE_TEST(view_sources, a_registered_window_paints_its_camera_once_and_sleeps_when_hidden) {
     jage::test::TempDir project("module-window", false);
@@ -338,9 +363,9 @@ JAGE_TEST(view_sources, two_worlds_match_the_scene_and_only_the_changed_mesh_and
     const auto green = draw();
     JAGE_CHECK(green.size() == original.size() && changed(green, taller) > 80);
     JAGE_CHECK(room.builds == 1 && studio(s).draws == calls && region(app, "studio-picture", pixels) == other);
-    JAGE_CHECK(app.show_panel("viewport") && app.frame(0.016f));
+    JAGE_CHECK(app.layout().close("test.studio") && app.show_panel("viewport") && app.frame(0.016f));
     JAGE_CHECK(displays() == before);
-    JAGE_CHECK(app.show_panel("test.studio") && app.frame(0.016f));
+    JAGE_CHECK(app.layout().dock("test.studio", "viewport", ed::DockEdge::Center));
     JAGE_CHECK(app.layout().maximise("test.studio"));
     JAGE_CHECK(app.show_panel("test.studio") && app.frame(0.016f));
     JAGE_CHECK(draw() == green && room.builds == 2);

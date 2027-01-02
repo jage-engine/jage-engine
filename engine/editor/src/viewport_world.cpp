@@ -616,7 +616,11 @@ struct ClosingStream {
     std::unique_ptr<renderer::StreamedAssets> awaits = {};
     std::unique_ptr<StreamedWorld> world = {};
     bool last = false;                             // of a closed project: the threads of its impostors have ended too
-    [[nodiscard]] bool closed() const { return (starting == nullptr || starting->done()) && (awaits == nullptr || awaits->closed()) && (world == nullptr || world->closed()) && (!last || !renderer::ImpostorsBeside::threads_run()); }
+    bool view = false;
+    [[nodiscard]] bool closed() const {
+        return (!starting || starting->done()) && (!view || renderer->threaded_jobs_unfinished() == 0) &&
+               (!awaits || awaits->closed()) && (!world || world->closed()) && (!last || !renderer::ImpostorsBeside::threads_run());
+    }
 };
 std::vector<ClosingStream>& closing_streams() { static std::vector<ClosingStream> v; return v; }
 
@@ -662,7 +666,7 @@ void tell_when_closed(const std::shared_ptr<std::atomic<bool>>& told) {
 
 void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer) {
     if (start != nullptr && !start->done()) closing_streams().push_back({.starting = std::move(start)});
-    if (renderer != nullptr && renderer->threaded_jobs_unfinished() != 0) closing_streams().push_back({.renderer = std::move(renderer)});
+    if (renderer != nullptr && renderer->threaded_jobs_unfinished() != 0) closing_streams().push_back({.renderer = std::move(renderer), .view = true});
 }
 
 void finish_closed_streams() {
