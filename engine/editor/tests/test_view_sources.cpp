@@ -7,7 +7,9 @@
 #include <string_view>
 #include <vector>
 
+#include "jage/assets/image.hpp"
 #include "jage/core/profiler.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -303,7 +305,19 @@ JAGE_TEST(view_sources, two_worlds_match_the_scene_and_only_the_changed_mesh_and
         settings.frame_camera = scene.camera.id();
         std::vector<std::uint8_t> expected;
         JAGE_CHECK(reference.render_to_image(scene.world, settings, expected, error));
+        const auto frames = reference.still_frames();
+        for (std::uint32_t i = 1; i < frames; ++i) JAGE_CHECK(reference.render_to_image(scene.world, settings, expected, error));
         JAGE_CHECK(reference.stats().forward_skin_pass);
+        const auto save = [&](const char* path, const std::vector<std::uint8_t>& image) {
+            if (image.size() != 224 * 160 * 4) return;
+            jage::assets::Image file;
+            file.width = 224;
+            file.height = 160;
+            file.pixels = image;
+            JAGE_CHECK(jage::platform::write_file(path, jage::assets::encode_png(file)));
+        };
+        save("module-panel.png", original);
+        save("module-scene.png", expected);
         JAGE_CHECK(expected.size() == original.size() && changed(original, expected) < 20);
         settings.shadows = false;
         std::vector<std::uint8_t> flat;
