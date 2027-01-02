@@ -27,7 +27,9 @@ namespace jage::ecs {
 // The entity component system (manual chapter 06).
 
 constexpr std::size_t kChunkSize = 16 * 1024;
-constexpr std::uint32_t kReservedSlots = 16384;  // address space reserved per archetype: 256 MiB
+// Address space reserved per archetype: 256 MiB, or 256 KiB where every archetype and the graphics driver share 4 GiB.
+[[nodiscard]] constexpr std::uint32_t reserved_slots(std::size_t pointer_bytes) noexcept { return pointer_bytes >= 8 ? 16384 : 16; }
+constexpr std::uint32_t kReservedSlots = reserved_slots(sizeof(void*));
 
 // The largest row in bytes of an archetype with `columns` components (columns are 16-byte aligned).
 [[nodiscard]] constexpr std::size_t max_row_bytes(std::size_t columns) noexcept {
