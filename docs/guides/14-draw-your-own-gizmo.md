@@ -10,6 +10,8 @@ minutes: 5
 
 Give a guard somewhere to walk. A green line will show its next destination even when another object is selected. Select the guard to drag the end of the line.
 
+## Step 1: Give the guard a destination
+
 In a C# game, save this component as `source/Patrol.cs`.
 
 ```csharp
@@ -22,6 +24,8 @@ public partial struct Patrol
     public Vec3 next;
 }
 ```
+
+## Step 2: Draw the line
 
 Create `editor` beside `source`. Save this drawer as `editor/Guard.cs`.
 
@@ -48,10 +52,14 @@ public static class Guard
 }
 ```
 
+## Step 3: Drag it in the Scene view
+
 1. In a project whose code you trust, choose **Tools > Trust Editor Extensions**. Run **Tools > Sync Script Components**.
 2. Select an object with a Transform. Add **GuardPatrol** in the Inspector and set **next** to (3, 0, 0). The line runs three metres to the object's right. A zero destination would leave both ends together.
 3. Choose the Select tool and drag the diamond at the end of the line. Watch **next** change. Undo once to return to the start. In the 2D view try the same drag with cell snapping on.
 4. Deselect the guard and click the green line to select it again. Turn **Guard.Path** off and on under **View > Overlays**.
+
+## How the drawer works
 
 `Begin` chooses the object that owns each line. It skips hidden rows. The editor shows field handles only on selected objects you can edit. To hide the entire line until selection, add `SelectedOnly = true` after `typeof(Patrol)` in the attribute.
 

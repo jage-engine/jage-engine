@@ -12,7 +12,7 @@ Public elevation surveys come as tiled ground sheets (bare earth) and surface sh
 
 You need a project with a streamed world (for example `valley`) and elevation sheets in a projected metric grid such as UTM. If your files use longitude and latitude degrees or another projection, convert them to a projected metric grid first (see chapter 18 of the manual).
 
-## Check your sheets before writing
+## Step 1: Check your sheets before writing
 
 Open the **Terrain** window on your world and switch to the **Real Place** tab, or inspect the files from the command line:
 
@@ -25,7 +25,7 @@ Inspect reads sheet headers, checks that every sheet shares one projected metric
 - Every ground and surface sheet must share one projected metric EPSG code. Geographic degree grids (such as EPSG 4326) are refused with the file name and code.
 - Plain XYZ files carry no projection header, so pass `--crs <epsg>` (or fill **CRS** in the **Real Place** tab) when importing XYZ without a companion GeoTIFF.
 
-## Frame the area in the editor or from the command line
+## Step 2: Frame the area in the editor or from the command line
 
 Save your world first. **Bring In** replaces the heights of the imported chunks and removes their old paint, blends, holes, sculpt layers and survey trees. Keep a copy of the world if you need those edits. The importer prepares the files beside their destinations before installing them, so allow space for both sets of files.
 
@@ -46,7 +46,7 @@ From the command line:
 jage terrain survey . valley --ground survey/ground --surface survey/surface --origin 500000,5600000 --size 2048 --sample 1 --ring 512,4 --credit "Open Elevation Data" --fill-gaps
 ```
 
-## Check borders, seams and coordinates
+## Step 3: Check borders, seams and coordinates
 
 After bringing in a landscape, inspect the world terrain and verify every chunk border and corner:
 
@@ -63,7 +63,7 @@ jage terrain locate . valley --survey 500420,5600850
 jage terrain locate . valley --world 420,-850
 ```
 
-## Use the extracted trees and buildings
+## Step 4: Use the extracted trees and buildings
 
 When surface sheets are given beside ground sheets, `surface - ground` separates buildings and trees while rejecting cars, thin power lines and narrow bridges:
 
@@ -71,7 +71,7 @@ When surface sheets are given beside ground sheets, `surface - ground` separates
 - **Buildings** are written to `survey/buildings.surveybuildings.json` below the world folder with centroid, ground height, eaves height, ridge height, footprint area, simplified counter-clockwise outline and confidence score.
 - **Preview** is written to `survey/preview.png` below the world folder as a shaded-relief map with tree circles and building outlines.
 
-## Ship the data credit
+## Step 5: Ship the data credit
 
 Many public elevation datasets require attribution in shipped software. Set `--credit` (or **Credit** in the **Real Place** tab) to store the attribution line on the world's terrain block.
 

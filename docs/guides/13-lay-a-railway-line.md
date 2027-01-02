@@ -10,21 +10,21 @@ minutes: 10
 
 Start on level ground in an open project. You will make a through line and a loop beside a station. The example uses a three-car train. You need 60 m of track to hold it before it moves.
 
-## Draw the through line
+## Step 1: Draw the through line
 
 1. Open **Window > Roads**. Enter `roads/station.network.json` and choose **New**. Use another name if it exists.
 2. Choose **Railway** under **Kinds**, then **Draw**. Click the start of the track and a point 600 m east of it. Right-click to finish.
 3. Choose **Move**, click the track and find **Railway** in the Inspector. Keep **Gauge** at 1.435 m. Turn on **End buffer**. Leave **Wooden sleepers** off for concrete, or turn it on for timber. Choose **Contact wire** for masts and a wire.
 4. To add a level crossing choose **Lane** and draw across the line about 70 m from its start. Select the track again to operate **Gates down**. Check the road in Play for the boards and the gaps inside the running faces.
 
-## Make the loop
+## Step 2: Make the loop
 
 1. Choose **Railway** and **Draw** again. Use **Snap** to choose roads. Start on the through track 100 m from its beginning.
 2. Click about 80 m farther east and 4.5 m north. Continue east for 180 m. Finish on the through track 440 m from its start. You now have a switch at each end.
 3. Choose **Move** and select the loop. Turn on **Divert at start** and **Divert at end**. Look for the green strokes following the loop. To run straight through, turn both off.
 4. Under **Section**, choose the two inner points as **From** and **To**. Under **Platform** choose **Left**. Use a height of 0.55 m and offset of 1.7 m. The green edge follows the track when you move a point.
 
-## Stop at the station
+## Step 3: Stop at the station
 
 Select the through line and press **Add train**. Set **Cars** to 3, **Speed** to 72, **Stops** to `[250]` and **Dwell** to 5. Confirm each entry. A stop measures how far the rear of the train has travelled from departure.
 
@@ -32,7 +32,7 @@ Type 9 in **Preview (s)**. The front car should be on the loop. At 14 seconds th
 
 Run `jage network railway roads/station.network.json 14` from the project folder. Look for two switches, a path of three legs and a speed of zero. If a track fails, find its name on the Railway card or in `problems`. Fix the named way in Roads. The street and other tracks remain in the document. If a switch is missing, check that the end snapped to the centre line. If the route is too short, extend the through track beyond the station or use fewer cars.
 
-## Run in Play
+## Step 4: Run in Play
 
 For a project with a single hand file, copy its saved text to `assets/data/station.json` and run `jage assets scan --project .`. For a network with surveys use the combined `network` object from `jage network show`. Keep the authoring file in Roads. For project kinds pass their way kind JSON texts after the ground height, for example `Railway.Build(text, 0, wiredKind)`.
 
