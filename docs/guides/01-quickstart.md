@@ -194,9 +194,11 @@ The enabled camera with the highest `priority` renders the game. To return to th
 
 ![The Play button lit and the Game view running: the character and the cube, the angle in degrees on top, the keys below](pictures/01/game.png)
 
+Select the cube during Play. In the Inspector, watch **Transform** > **Rotation** and **Spinner** > **Angle** change as it turns. Pause freezes the numbers. **Step** shows the next step.
+
 Changes you make in the editor while the game runs are discarded when you stop. Undo takes back single ones while it still runs.
 
-To keep a value you found while playing, look for it in the Inspector: every value you changed in this Play is marked. Right-click it and choose **Keep After Stop**, or choose the same in the component's menu for all of its changed values. When you stop, the editor writes the kept values into the scene and says how many. One **Undo** takes them all back. Objects you made while playing always go.
+To keep a value you found while playing, look for it in the Inspector: every value you changed in this Play is marked. Right-click it and choose **Keep After Stop**, or choose the same in the component's menu for all of its changed values. When you stop, the editor writes the values you entered into the scene and says how many. A change the game made after your edit leaves the kept value alone. One **Undo** takes them all back. Objects you made while playing always go.
 
 > [!NOTE]
 > If your code has an error, Play refuses to start. The Console lists the compiler's lines, one per entry.

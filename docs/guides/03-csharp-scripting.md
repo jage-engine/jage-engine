@@ -188,7 +188,7 @@ Keep it above the check of `Screen.Width`: the lines below that check run only w
 1. Go back to the editor and choose **Tools > Build Scripts**. The Console reads `compiled` when it is done, and the editor knows your component.
 2. Select `Cube` in the Hierarchy, click **Add Component** in the Inspector and choose `Bob`.
 3. Press **Play** (`Cmd+P` or `Ctrl+P`).
-4. In the game window, the cube turns and rises and falls. Hold `B` and it rises higher.
+4. In the game window, the cube turns and rises and falls. Hold `B` and it rises higher. In the Inspector, watch **Bob** > **Value** count up and **Transform** > **Position** change on the Y axis.
 5. Stop the game.
 
 ![The Inspector of Cube with the block Bob, its field Value, and the button Add Component below](pictures/03/component.png)

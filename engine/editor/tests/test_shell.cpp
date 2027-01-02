@@ -76,6 +76,7 @@
 #include "jage/ui/text_layout.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scene/synthetic.hpp"
+#include "jage/scene/transform.hpp"
 #include "jage/scripting/host.hpp"
 #include "jage/test/reference.hpp"
 #include "jage/test/rhi.hpp"
@@ -4543,6 +4544,76 @@ struct FieldsFixture : ShellFixture {
     std::size_t steps() { return s.active()->undo->undo_count(); }
 };
 }  // namespace
+
+JAGE_TEST(shell, the_inspector_follows_play_and_keeps_only_the_typed_value) {
+    FieldsFixture f("inspector-play");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const auto id = f.s.primary();
+    for (const char* type : {"EveryKind", "Light", "Camera", "WideNumbers", "Tether", "RefLists"}) JAGE_CHECK(f.add(type));
+    JAGE_CHECK(f.s.run("inspector.fold", obj({{"type", j::Value("Camera")}, {"folded", j::Value(true)}})).ok);
+    JAGE_CHECK(f.s.run("play.start").ok && f.frames() && f.s.playing());
+    if (!f.s.playing()) return;
+    const auto live = f.s.play_entity(id);
+    auto* script = f.s.world()->get<EveryKind>(live);
+    auto* pose = f.s.world()->get<jage::scene::Transform>(live);
+    JAGE_CHECK(script && pose);
+    if (!script || !pose) return;
+    const auto field = [&](const char* name) {
+        jage::ui::Element* first = nullptr;
+        if (auto* row = f.row(name)) row->visit([&](jage::ui::Element& e) { if (!first && e.type() == "TextField") first = &e; });
+        return first;
+    };
+    const auto shows = [&](const char* name, const char* text) { const auto* e = field(name); return e && e->text() == text; };
+    script->count = 5;
+    pose->position.x = 12;
+    JAGE_CHECK(f.app->frame(0.25f) && f.frames());
+    write_still(f, "play-values");
+    JAGE_CHECK(shows("EveryKind-count", "5") && shows("Transform-position", "12"));
+    auto* panel = f.app->panel("inspector");
+    auto* root = f.doc().root().find("panel-inspector");
+    JAGE_CHECK(panel && root);
+    if (!panel || !root) return;
+    std::vector<jage::ui::Element*> fields;
+    root->query(".jage-field", fields);
+    const auto sample = [&](float dt) {
+        std::int64_t elapsed = 0;
+        for (int i = 0; i < 20; ++i) {
+            script->count = 4 + i % 2;
+            pose->position.x = 11.0f + static_cast<float>(i % 2);
+            const auto start = p::monotonic_ns();
+            panel->tick(f.s, *root, dt);
+            elapsed += p::monotonic_ns() - start;
+            (void)f.doc().update(0);
+        }
+        return static_cast<double>(elapsed) / 20000.0;
+    };
+    const auto due = sample(0.21f), between = sample(0.001f);
+    std::printf("    Inspector with %zu rows, mean tick over 20 in us: refresh %.1f, between refreshes %.1f\n", fields.size(), due, between);
+    script->count = 6;
+    panel->tick(f.s, *root, 0.01f);
+    JAGE_CHECK(shows("EveryKind-count", "5"));
+    auto* count = field("EveryKind-count");
+    JAGE_CHECK(count != nullptr);
+    if (!count) return;
+    f.doc().focus(count);
+    (void)f.doc().key_down(jage::ui::KeyEvent{jage::ui::Key::A, false, true});
+    f.doc().text_input("7");
+    script->ratio = 0.25f;
+    JAGE_CHECK(f.app->frame(0.25f) && f.doc().focused() == count && count->text() == "7" && count->caret() == 1);
+    JAGE_CHECK(shows("EveryKind-ratio", "0.250") && f.s.play_changes().empty());
+    (void)f.doc().key_down(jage::ui::KeyEvent{jage::ui::Key::Enter});
+    f.doc().focus(nullptr);
+    JAGE_CHECK(f.frames() && f.s.run("play.keep", obj({{"id", j::Value(f.hero)}, {"type", j::Value("EveryKind")}, {"field", j::Value("count")}})).ok);
+    script = f.s.world()->get<EveryKind>(live);
+    JAGE_CHECK(script && script->count == 7);
+    if (!script) return;
+    script->count = 8;
+    JAGE_CHECK(f.s.run("play.pause").ok && f.app->frame(0.001f) && shows("EveryKind-count", "8"));
+    script->count = 9;
+    JAGE_CHECK(f.s.run("play.step").ok && f.app->frame(0.001f) && shows("EveryKind-count", "9"));
+    JAGE_CHECK(f.s.run("play.stop").ok && f.frames() && shows("EveryKind-count", "7") && shows("Transform-position", "0"));
+}
 
 JAGE_TEST(shell, a_colour_row_is_one_wide_swatch_with_the_alpha_below_and_the_hdr_intensity_on_it) {
     ColorFixture f("colour-row");

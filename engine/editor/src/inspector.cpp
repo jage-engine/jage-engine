@@ -57,6 +57,7 @@
 #include "jage/platform/resolved_root.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/renderer/sorting_layers.hpp"
+#include "jage/scene/components.hpp"
 #include "jage/scene/prefab.hpp"
 #include "jage/scripting/bindings.hpp"
 #include "jage/ui/document.hpp"
@@ -3092,7 +3093,7 @@ class InspectorPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "inspector"; }
     [[nodiscard]] bool holds_pointer(Session& s) override { return s.material_preview_drag.active || waits_; }
-    void tick(Session& s, ui::Element& root, float) override {
+    void tick(Session& s, ui::Element& root, float dt) override {
         s.settle_inspector_lock();
         const std::shared_ptr<const InspectorSubject> lock = s.inspector_lock();
         const InspectorScope scope(s, lock);
@@ -3159,12 +3160,18 @@ public:
             }
         }
         fit_labels(root);
+        if (!at_once && !other && !live_ids_.empty() && (!dirty || waits_)) follow_play(s, root, dt, hand);
         fit_numbers(root);
     }
     // the first picture of a rebuild shows the fitted numbers already
-    void restored(Session&, ui::Element& root) override {
+    void restored(Session& s, ui::Element& root) override {
         if (root.document() == nullptr) return;
         (void)root.document()->update(0);
+        if (!live_ids_.empty()) {
+            const InspectorScope scope(s, built_lock_);
+            if (scope.holds()) follow_play(s, root, 0, hand_of(root));
+            (void)root.document()->update(0);
+        }
         fit_labels(root);
         (void)root.document()->update(0);
         fit_numbers(root);
@@ -3222,6 +3229,10 @@ public:
         const bool whole = same_children(root.content_container(), now, numbers);
         if (!whole && !part) return false;
         numbers_written_ = true;
+        paint_numbers(numbers);
+        return whole;
+    }
+    static void paint_numbers(const std::vector<std::pair<ui::Element*, const ui::Element*>>& numbers) {
         for (const auto& [field, next] : numbers) {
             if (field->type() == "Slider") { field->set_value(next->value()); continue; }
             const std::string full = next->attribute("data-number");
@@ -3233,7 +3244,6 @@ public:
             field->set_attribute("data-short", text == full ? "" : text);
             field->repaint_text(field->has_pseudo(ui::Pseudo::Focus) ? full : text);
         }
-        return whole;
     }
     // Side by side without the pickers a person opened, which stand between the rows of the panel alone.
     static bool same_children(const ui::Element& stands, const ui::Element& next, std::vector<std::pair<ui::Element*, const ui::Element*>>& numbers) {
@@ -3348,14 +3358,111 @@ public:
         built_scene_ = scene_of(s);
         built_subject_ = subject_of(s);
         built_held_ = scope.holds();
+        live_cards_.clear();
+        live_ids_.clear();
+        live_in_ = 0;
         PickerScope pickers(*this, s, built_subject_);
         if (!built_held_) { add_child(root, "Label", "inspector-lock-hint", "jage-hint", "locked to an object of " + built_lock_->document + ": Play runs another scene"); return; }
         if (!built_lock_ && road_window::inspector(s, root)) return;
-        fill(s, root);
+        fill(s, root, true);
         hold_handlers(s, root);
     }
 private:
-    void fill(Session& s, ui::Element& root) {
+    struct LiveCard {
+        ui::Element* fields;
+        std::string type;
+        FieldCommit commit;
+        std::optional<Value> baseline;
+        std::string last;
+    };
+    std::vector<LiveCard> live_cards_;
+    std::vector<scene::LocalId> live_ids_;
+    float live_in_ = 0;
+    std::uint64_t live_frame_ = 0;
+    bool live_paused_ = false;
+
+    // Keep world ids out of the scene fields, including references inside a script's lists.
+    static Value live_value(Session& s, scene::LocalId id, const schema::Type& type, const void* row) {
+        schema::RefCodec codec = scene::scene_ref_codec();
+        codec.entity_to_text = schema::default_ref_codec().entity_to_text;
+        Value value = schema::to_json(type, row, codec);
+        scene::visit_entity_refs(type, value, [&](std::string_view path, Value& ref) {
+            const auto entity = std::strtoull(ref.as_string().c_str(), nullptr, 10);
+            if (entity == 0) { ref = Value(""); return; }
+            const auto local = scene_view(s).owner_of(entity);
+            if (local.valid() && s.play_entity(local).id() == entity) { ref = Value(local.str()); return; }
+            if (const auto* object = s.play_document()->find(id)) {
+                const auto it = object->components.find(std::string(type.name));
+                if (it != object->components.end())
+                    if (const Value* original = value_at(it->second, path)) { ref = *original; return; }
+            }
+            ref = Value("");
+        });
+        return value;
+    }
+    void follow_play(Session& s, ui::Element& root, float dt, Hand hand) {
+        if (!s.play_document()) return;
+        const bool paused = s.paused();
+        live_in_ -= dt;
+        if (live_in_ > 0 && !(paused && (!live_paused_ || live_frame_ != s.play_frames()))) return;
+        const auto* scroll = root.find("inspector-scroll");
+        if (!scroll || !root.document() || scroll->box().world.height <= 0) return;
+        JAGE_PROFILE_ZONE("editor.inspector.play", "editor");
+        live_in_ = 0.2f;
+        live_frame_ = s.play_frames();
+        live_paused_ = paused;
+        const auto view = scroll->box().world;
+        if (auto* on = root.find("inspector-enabled")) {
+            const auto enabled = [&](scene::LocalId id) {
+                const auto live = s.play_entity(id);
+                const auto* row = s.world()->alive(live) ? s.world()->get_read<scene::Enabled>(live) : nullptr;
+                return row ? row->value : entity_enabled(*s.play_document(), id);
+            };
+            on->set_checked(enabled(live_ids_.front()));
+            on->toggle_class("jage-toggle--mixed", std::ranges::any_of(live_ids_, [&](auto id) { return enabled(id) != on->checked(); }));
+        }
+        const FieldMenuScope menus(s, live_ids_);
+        const InspectorTargetScope target(InspectorTarget{live_ids_.front().str(), {}, true});
+        for (LiveCard& card : live_cards_) {
+            const auto box = card.fields->box().world;
+            if (box.height <= 0 || box.y >= view.y + view.height || box.y + box.height <= view.y) continue;
+            const auto* type = schema::find_type(card.type);
+            if (!type) continue;
+            std::vector<const void*> rows;
+            std::string stamp;
+            for (const auto id : live_ids_) {
+                const auto live = s.play_entity(id);
+                const void* row = s.world()->alive(live) ? s.world()->get_read(live, type->hash) : nullptr;
+                if (!row) break;
+                schema::append_json(stamp, *type, row);
+                rows.push_back(row);
+            }
+            if (rows.size() != live_ids_.size() || stamp == card.last) continue;
+            std::vector<Value> values;
+            for (std::size_t i = 0; i < rows.size(); ++i) values.push_back(live_value(s, live_ids_[i], *type, rows[i]));
+            std::vector<const Value*> others;
+            for (std::size_t i = 1; i < values.size(); ++i) others.push_back(&values[i]);
+            const auto build = [&](ui::Element& fields) {
+                build_component_widgets(fields, *type, card.type, values.front(), card.baseline ? &*card.baseline : nullptr, card.commit, {}, others, s.active()->doc->space());
+                build_inspector_sections(s, fields, card.type, values.front(), live_ids_);
+            };
+            if (hand == Hand::Field || (open_pickers && !open_pickers->open.empty()) || root.document()->has_open_dropdown()) {
+                ui::Element next("VisualElement");
+                build(next);
+                std::vector<std::pair<ui::Element*, const ui::Element*>> numbers;
+                (void)same_children(*card.fields, next, numbers);
+                paint_numbers(numbers);
+                card.last.clear();
+                continue;
+            }
+            const PickerScope pickers(*this, s, built_subject_);
+            root.document()->rebuild(*card.fields, build);
+            hold_handlers(s, *card.fields);
+            card.last = std::move(stamp);
+            ++builds_;
+        }
+    }
+    void fill(Session& s, ui::Element& root, bool remember = false) {
         ui_key_ = 0;
         body_card_ = {};
         bind_pickers(&s);
@@ -3516,6 +3623,7 @@ private:
         for (const scene::Entity* oe : rest)
             rest_effective.push_back(oe->prefab ? &prefabs.emplace_back(prefab_effective_root_components(s, *oe)) : &oe->components);
         const std::vector<std::string> comp_order = inspector_component_order(s, *e);
+        if (remember && s.play_document()) live_ids_ = selected_ids;
         const FieldMenuScope menu_scope(s, selected_ids);
         for (const std::string& type : comp_order) {
             const auto sc_it = shown_components.find(type);
@@ -3614,8 +3722,11 @@ private:
             }
             {
                 const InspectorTargetScope target(InspectorTarget{sid, {}, true});
-                build_component_widgets(box, *st, type, value, pv, commit, {}, others, d->doc->space());
-                build_inspector_sections(s, box, type, value, selected_ids);
+                auto& fields = s.play_document() ? add_child(box, "VisualElement", "play-fields-" + type) : box;
+                if (remember && s.play_document() && st->is_component && !st->internal)
+                    live_cards_.push_back({&fields, type, commit, pv ? std::optional<Value>(*pv) : std::nullopt, {}});
+                build_component_widgets(fields, *st, type, value, pv, commit, {}, others, d->doc->space());
+                build_inspector_sections(s, fields, type, value, selected_ids);
                 if (type == "ParticleGraph" && others.empty()) graph_inspector(s, box, id);
             }
             if (type == "UiDocument") ui_document_extras(s, box, sid, value);
