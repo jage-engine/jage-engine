@@ -554,7 +554,7 @@ The branch and through line each supply one stock rail and one tongue. At a blad
 
 Masts stand every 45 m where the track is clear. A mast that would stand in another track goes to the opposite side. With no room on either side that mast is omitted. Each crossing signal stands on a post extending below running height with the arm pivot on the approach side.
 
-In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 49 draws and 22014 triangles including sleepers. Median forward pass time over 32 frames after 16 warmup frames was 0.731 ms with the railway and 0.449 ms with the draws hidden, a difference of 0.282 ms. Before indexing the sections the same view took 49 draws and 21990 triangles with a measured difference of 0.395 ms.
+In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 49 draws and 22014 triangles including sleepers. Median forward pass time over 32 frames after 16 warmup frames was 0.731 ms with the railway and 0.449 ms with the draws hidden, a difference of 0.282 ms. A repeat measured 0.732 ms and 0.353 ms, a difference of 0.379 ms. Before indexing the sections the same view took 49 draws and 21990 triangles with a measured difference of 0.395 ms.
 
 ### Level crossings
 
@@ -617,7 +617,15 @@ On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the ey
 
 The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. Workers prepare the vertex streams, normals, tangents and sleeper transforms. Only full detail depends on the exact eye. Retain unchanged strip and ribbon cells. At most two changed cells are installed in a frame. Each replaces its old draws after upload. Distant cells retire at the end of the delivery. An intersecting street is built with the first delivery. Use `rail_street` to keep the slotted iron and paved approach materials separate. The exposed approach edges continue 640 mm down to close the gap beside the track bed. Use one connected street area per network for that view. Cars within 5 km along both ground axes share body, bogie, wheel set and coupling meshes for their gauge and suspension. A worker builds these parts in local space. Each tick positions and rotates the instances in world space. A coupling stretches between the adjacent pins. Moving the eye leaves the previous car transforms available for motion vectors. A server needs only the departure and its samples.
 
-The frame test uses two parallel 5 km tracks and two trains of six cars. It measures the railway request and renderer source on the calling thread after loading. It reports microseconds, calls to new and bytes per 60 Hz tick with a fixed eye and following the train. Delivery work counts against the tick that requested it. The wait for a worker is outside the measurement.
+The frame test uses two parallel 5 km tracks and two trains of six cars. It measures the railway request and renderer source on the calling thread after loading. It reports microseconds, calls to new and bytes per 60 Hz tick with a fixed eye and following the train. Delivery work counts against the tick that requested it. The wait for a worker is outside the measurement. The figures below come from one pair of runs on the same host. The last row includes two 8 m view changes. These are measurements of the railway part of the frame on the CPU.
+
+| Two six-car trains | Before, us per tick | After, us per tick | Calls to new before | Calls to new after |
+| --- | ---: | ---: | ---: | ---: |
+| Standing, fixed eye | 970.101 | 7.351 | 212 | 0 |
+| 80 km/h, fixed eye | 985.114 | 6.672 | 212 | 0 |
+| 80 km/h, following | 1014.115 | 9.287 | 300.083 | 17.367 |
+
+In 60 following ticks the renderer installed five replacement cells instead of 82. The car meshes stayed at the same version throughout.
 
 ### Station example
 
