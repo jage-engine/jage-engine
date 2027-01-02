@@ -723,7 +723,7 @@ struct CloudNoiseLoad::State {
     CloudNoise noise;
     std::int64_t begun_ns = 0;
     std::atomic<std::size_t> next{0}, left{kNoisePlanes};
-    std::atomic<bool> done{false}, dropped{false};
+    std::atomic<bool> done{false}, dropped{false}, building{false};
     bool cached = false;
     static void submit(std::shared_ptr<State> s, void (*step)(const std::shared_ptr<State>&)) {
         jobs::JobDesc job;
@@ -749,6 +749,7 @@ struct CloudNoiseLoad::State {
         if (s->cached) { s->done.store(true, std::memory_order_release); return; }
         s->begun_ns = platform::monotonic_ns();
         size_noise(s->noise);
+        s->building.store(true, std::memory_order_release);
         // half the pool at most, so the frame's own jobs keep workers
         const unsigned strands = std::clamp(jobs::worker_count() / 2u, 1u, 4u);
         for (unsigned k = 0; k < strands; ++k) submit(s, &plane);
@@ -764,6 +765,12 @@ std::shared_ptr<const CloudNoise> CloudNoiseLoad::noise(bool& cached) const {
     if (!done()) return nullptr;
     cached = state_->cached;
     return {state_, &state_->noise};
+}
+CloudNoiseLoad::Progress CloudNoiseLoad::progress() const noexcept {
+    if (!state_->building.load(std::memory_order_acquire)) return {};
+    const std::size_t built = kNoisePlanes - state_->left.load(std::memory_order_acquire);
+    const std::size_t begun = std::min(state_->next.load(std::memory_order_relaxed), kNoisePlanes);
+    return {built, begun - built, kNoisePlanes};
 }
 
 }  // namespace jage::weather

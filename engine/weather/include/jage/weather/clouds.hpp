@@ -131,6 +131,9 @@ public:
     [[nodiscard]] bool done() const noexcept;
     // null until done; every holder of the load gets the same noises, however often one asks
     [[nodiscard]] std::shared_ptr<const CloudNoise> noise(bool& cached) const;
+    // Plane counts stay zero before a build and on a cache hit.
+    struct Progress { std::size_t built = 0, in_flight = 0, total = 0; };
+    [[nodiscard]] Progress progress() const noexcept;
 private:
     struct State;
     std::shared_ptr<State> state_;

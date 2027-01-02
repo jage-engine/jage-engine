@@ -1649,6 +1649,46 @@ JAGE_TEST(clouds, a_nan_type_builds_the_map_of_zero) {
     JAGE_CHECK(w::cloud_type_column(anchors, nan).base == w::cloud_type_column(anchors, 0.0f).base);
 }
 
+namespace {
+using NoiseClock = std::chrono::steady_clock;
+struct NoiseWait {
+    NoiseClock::time_point last_progress;
+    w::CloudNoiseLoad::Progress previous{};
+    bool stalled(w::CloudNoiseLoad::Progress current, NoiseClock::time_point now) {
+        if (current.total != previous.total || current.built != previous.built) last_progress = now;
+        previous = current;
+        return now - last_progress >= std::chrono::seconds(120);
+    }
+};
+
+bool wait_for_noise(const w::CloudNoiseLoad& load) {
+    const auto start = NoiseClock::now();
+    NoiseWait wait{start};
+    while (!load.done()) {
+        if (wait.stalled(load.progress(), NoiseClock::now())) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const bool done = load.done();
+    const auto at = load.progress();
+    const auto now = NoiseClock::now();
+    std::printf("    noise %s after %.1f s, %zu of %zu planes built, %zu in flight, last progress %.1f s ago, %u workers in pool\n",
+                done ? "ready" : "stalled", std::chrono::duration<double>(now - start).count(), at.built, at.total, at.in_flight,
+                std::chrono::duration<double>(now - wait.last_progress).count(), jage::jobs::worker_count());
+    return done;
+}
+}  // namespace
+
+JAGE_TEST(clouds, only_two_minutes_without_progress_end_the_noise_wait) {
+    using std::chrono::seconds;
+    const NoiseClock::time_point start{};
+    NoiseWait queued{start}, building{start};
+    JAGE_CHECK(queued.stalled({}, start + seconds(120)));
+    JAGE_CHECK(!building.stalled({0, 1, 160}, start + seconds(80)));
+    JAGE_CHECK(!building.stalled({1, 1, 160}, start + seconds(150)));
+    JAGE_CHECK(!building.stalled({1, 1, 160}, start + seconds(269)));
+    JAGE_CHECK(building.stalled({1, 1, 160}, start + seconds(270)));
+}
+
 // Acceptance (manual 38, "The shape noise"): the load off the frame builds the pinned noise in background jobs, stores it and reads it back
 JAGE_TEST(clouds, the_load_off_the_frame_builds_the_same_noise) {
     if (!jage::jobs::started()) jage::jobs::start(4);
@@ -1656,10 +1696,12 @@ JAGE_TEST(clouds, the_load_off_the_frame_builds_the_same_noise) {
     const std::string dir = tmp.path();
     for (int run = 0; run < 2; ++run) {
         w::CloudNoiseLoad load(dir);
-        const auto t0 = std::chrono::steady_clock::now();
-        while (!load.done() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(120)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        JAGE_CHECK(load.done());
-        if (!load.done()) return;
+        const bool through = wait_for_noise(load);
+        JAGE_CHECK(through);
+        if (!through) return;
+        const w::CloudNoiseLoad::Progress built = load.progress();
+        JAGE_CHECK(built.built == built.total && built.in_flight == 0);
+        JAGE_CHECK(built.total == (run == 0 ? w::CloudNoise::kSize + w::CloudNoise::kDetailSize : 0u));
         bool cached = run == 0;
         std::shared_ptr<const w::CloudNoise> first = load.noise(cached), second = load.noise(cached);
         JAGE_CHECK(first != nullptr && second != nullptr);
