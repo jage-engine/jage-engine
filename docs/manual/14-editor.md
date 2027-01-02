@@ -358,11 +358,11 @@ namespace MyGame.Editor
 
 JAGE0028 points to a class the editor cannot construct. Use a public or internal class derived from `EditorExtension`, `InspectorSection` or `EditorPanel`, without type parameters or `abstract`. Give it a public or internal parameterless constructor.
 
-**Run your tools.** Open only projects from people you trust. Only a person can grant permission. MCP calls and command log replay cannot grant it. The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. New Project and `jage new` remember Yes for an engine template in a folder without editor code. An earlier No stays in effect.
+**Run your tools.** Open only projects from people you trust. Only a person can grant permission. MCP calls and command log replay cannot grant it. The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. When you first add installed tools to a folder you allowed earlier, the editor asks again and lists the tools.
 
-Choose Tools > Trust Editor Extensions to allow them later. Choose Tools > Turn Off Editor Extensions to withdraw permission. The command `jage edit extension.trust --project . allow=false` opens the folder with tools off and also works with `--no-extensions`. The choice lives in your preferences.
+Choose Tools > Trust Editor Extensions to allow them later. Choose Tools > Turn Off Editor Extensions to withdraw permission. At an interactive terminal, run `jage edit extension.trust --project .` and answer the question. Add `allow=false` to turn tools off. The choice lives in your preferences.
 
-**At the command line.** For `jage editor`, `jage edit` and `jage mcp`, pass `--trust-extensions` with the project to remember Yes, or `--no-extensions` to skip them for one session. Without a window, compile first with `jage script build . --editor`.
+**At the command line.** For `jage editor`, `jage edit` and `jage mcp`, pass `--trust-extensions` to allow tools for one run or `--no-extensions` to skip them for one run. Neither changes your saved choice. Without a window, compile first with `jage script build . --editor`.
 
 **Save a script.** The editor waits for a pause in your saves, compiles beside the frames and calls `Start` on a new instance of each extension in name order. It calls `Stop` in reverse order before a reload, Play or close. A save during Play waits for Stop.
 
@@ -396,7 +396,7 @@ The usual question about trusting editor extensions covers both kinds of tools. 
 
 For example, run `jage edit extension.install name=beds version=1.2.0`. Use `jage edit extension.list --project .` to see each unit and tool with scope `editor` or `project`. The same commands are MCP tools. MCP listings omit local paths. Give MCP write access to the export home with `--allow` for install and removal.
 
-Each package has a separate collectible assembly load context. A project script reload leaves these units running. **Remove** stops that package in the open editor and removes its files for this engine. The command is `extension.remove name=beds`. Other open editors see the change when they reopen. To put the tool back, install its version again.
+Each package has a separate collectible assembly load context. A project script reload leaves these units running. Stop Play before removing a tool. **Remove** stops that package in the open editor and removes its files for this engine. The command is `extension.remove name=beds`. Other open editors see the change when they reopen. To put the tool back, install its version again.
 
 The editor registers packages in name order, then the project's assembly. Sections for the same component appear in that order. Gizmo drawers run in order by drawer name across both scopes. Give every contribution a distinct name. If two units claim a name, the Console names both and the later unit stays off. Built-in commands keep their names. See [Editor packages](28-build.md#editor-packages) for publishing and project requirements.
 

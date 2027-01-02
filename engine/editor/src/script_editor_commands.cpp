@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "jage/editor/commands.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/player/player.hpp"
 #include "script_reload.hpp"
@@ -348,6 +349,10 @@ CommandResult script_schemas(Session& s, const CommandArgs& a) {
 CommandResult extension_trust(Session& s, const CommandArgs& a) {
     if (s.playing() || s.play_starting()) return CommandResult::fail("Stop Play before changing editor extensions.");
     const bool allow = a.flag("allow", true);
+    if (s.asks_nobody() || s.replaying() || core::mcp_call())
+        return CommandResult::fail("Only a person can change editor permissions.");
+    if (allow && (!s.ask_extensions || !s.ask_extensions(s.extension_question())))
+        return CommandResult::fail("Permission unchanged. Choose Tools > Trust Editor Extensions or run extension.trust in an interactive terminal.");
     std::string error;
     if (!s.trust_extensions(allow, error)) return CommandResult::fail(error);
     if (allow) editor_code(s).start_packages(s);

@@ -143,7 +143,10 @@ with temp_dir("bake-steps") as work:
     assert "bake garden.count verified" in answer, answer[-1200:]
     request = dict(jsonrpc="2.0", id=1, method="tools/call",
                    params=dict(name="build.run", arguments=dict(server=True, verify_bake=True, out="builds/baked")))
-    call = subprocess.run([jage, "mcp", "--project", game], input=json.dumps(request) + "\n",
+    denied = subprocess.run([jage, "mcp", "--project", game], input=json.dumps(request) + "\n",
+                            cwd=root, env=env, encoding="utf-8", capture_output=True, timeout=240)
+    assert "--trust-extensions" in denied.stdout, denied.stdout
+    call = subprocess.run([jage, "mcp", "--project", game, "--trust-extensions"], input=json.dumps(request) + "\n",
                           cwd=root, env=env, encoding="utf-8", capture_output=True, timeout=240)
     assert "bake garden.count verified" in call.stdout, (call.stdout[-1800:], call.stderr[-1200:])
     print("bake steps passed on", host)

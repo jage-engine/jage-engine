@@ -773,6 +773,8 @@ JAGE_TEST(mcp_reach, only_a_person_can_allow_editor_extensions) {
     JAGE_CHECK(write_log(log, {obj({{"command", j::Value("extension.trust")}, {"params", yes}})}));
     const auto replay = f.s.run("session.replay", obj({{"log", j::Value(log)}}));
     JAGE_CHECK(!replay.ok && replay.error.contains("Only a person") && !f.s.extensions_allowed());
+    JAGE_CHECK(!f.s.run("extension.trust", yes).ok && !f.s.extensions_allowed());
+    f.s.ask_extensions = [](const std::string&) { return true; };
     JAGE_CHECK(f.s.run("extension.trust", yes).ok && f.s.extensions_allowed());
 }
 

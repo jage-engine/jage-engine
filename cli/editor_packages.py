@@ -119,8 +119,17 @@ with temp_dir("editor-packages") as work:
         missing = invoke(*args, refusal="Place plant beds")
         assert "extension.install name=beds version=1.2.0" in missing, missing
     invoke("export", "feeds", "add", "plants", feed)
+    permission = ["edit", "extension.trust", "--project", second]
+    invoke(*permission, refusal="interactive terminal", lines="yes\n")
+    if os.name == "posix":
+        answer([jage, *permission], root, env, "editor folder")
+        assert json.loads(invoke("edit", "extension.list", "--project", second))["allowed"]
     assert "Garden Tools" in invoke(*install, refusal=fingerprint)
     assert not list((root / "home").rglob("feeds-seen.json"))
+    request = dict(jsonrpc="2.0", id=1, method="tools/call",
+                   params=dict(name="extension.install", arguments=dict(name="beds", version="1.2.0", archive=str(archive))))
+    refused = invoke("mcp", "--project", second, "--allow", root / "home", "--allow-read", feed, lines=json.dumps(request) + "\n")
+    assert '"isError":true' in refused, refused
     assert not json.loads(invoke("edit", "extension.keys"))["authors"]
     if os.name == "posix":
         answer([jage, *install], root, env, "Garden Tools", fingerprint, reply="no")
@@ -157,7 +166,8 @@ with temp_dir("editor-packages") as work:
         assert listing["units"][0]["scope"] == "editor" and listing["units"][0]["loaded"], listing
         assert (folder / "starts").read_text() == "x"
         assert not list(folder.rglob("tools.dll"))
-        scene = [*edit, "--scene", "main"]
+        assert not json.loads(invoke("edit", "extension.list", *edit))["allowed"]
+        scene = [*edit, "--trust-extensions", "--scene", "main"]
         assert "Seedlings" in invoke("edit", "panel.read", *scene, "panel=bed.view")
         assert json.loads(invoke("edit", "bed.add", *scene))["edits"] == 1
         entity = json.loads(invoke("edit", "entity.create", *scene, "name=Planter"))["created"]
@@ -166,6 +176,11 @@ with temp_dir("editor-packages") as work:
             invoke("edit", "component.add", *scene, "id=" + entity, "type=Transform")
         view = invoke(*read)
         assert "Planting position" in view, view[:1500]
+    if os.name == "posix":
+        answer([jage, *permission], root, env, "beds 1.2.0")
+        assert json.loads(invoke("edit", "extension.list", "--project", second))["allowed"]
+        answer([jage, *permission, "allow=false"], root, env, "Turn off")
+        assert not json.loads(invoke("edit", "extension.list", "--project", second))["allowed"]
     (game / "plants.txt").write_bytes(b"mint")
     data = json.loads(project.read_text(encoding="utf-8"))
     build = ["build", game, "--server", "--platform", host, "--out", root / "out", "--trust-extensions", "--verify-bake"]
@@ -186,12 +201,12 @@ with temp_dir("editor-packages") as work:
     local = game / "editor" / "Local.cs"
     local.write_text('using Jage.Editor; public class Local { [EditorCommand("bed.add")] public static void Clash(EditorContext c) {} }', encoding="utf-8")
     invoke("script", "build", game, "--editor")
-    clash = invoke("edit", "extension.list", "--project", game)
+    clash = invoke("edit", "extension.list", "--project", game, "--trust-extensions")
     assert "both beds and editor/" in clash, clash[:1500]
     local.write_text(local.read_text().replace("bed.add", "local.add"), encoding="utf-8")
     calls = [("extension.list", {}), ("script.schemas", {"compile": True}), ("extension.list", {}), ("extension.remove", {"name": "beds"}), ("extension.list", {})]
     requests = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}}) for i, (name, args) in enumerate(calls)]
-    replies = invoke("mcp", "--project", game, "--allow", root / "home", lines="\n".join(requests) + "\n")
+    replies = invoke("mcp", "--project", game, "--trust-extensions", "--allow", root / "home", lines="\n".join(requests) + "\n")
     answers = [json.loads(row) for row in replies.splitlines() if "id" in json.loads(row)]
     assert len(answers) == len(calls) and all(not row["result"].get("isError") for row in answers), replies[-3000:]
     a, b, c = [json.loads(answers[i]["result"]["content"][0]["text"]) for i in (0, 2, 4)]

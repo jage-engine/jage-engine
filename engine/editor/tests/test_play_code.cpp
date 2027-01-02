@@ -2180,6 +2180,7 @@ public sealed class Tools : EditorExtension {
     JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);
     JAGE_CHECK(s.run("script.build").ok && !p::exists(p::join(root, "editor/PlayCode.Editor.csproj")));
     JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);
+    s.ask_extensions = [&](const std::string&) { ++questions; return true; };
     const auto trust = s.run("extension.trust");
     if (!trust.ok || trust.value.find("editor_error")) std::printf("%s %s\n", trust.error.c_str(), j::write(trust.value).c_str());
     JAGE_CHECK(trust.ok && s.extensions_allowed() && trust.value.find("editor") != nullptr);
@@ -2215,7 +2216,7 @@ public sealed class Tools : EditorExtension {
     };
     JAGE_CHECK(choice("Turn Off Editor Extensions") && !s.extensions_allowed() && console_count(s, "tools stopped") == 51);
     JAGE_CHECK(choice("Trust Editor Extensions"));
-    JAGE_CHECK(s.open_project(root, error) && questions == 1 && !s.extensions_allowed());
+    JAGE_CHECK(s.open_project(root, error) && questions == 2 && !s.extensions_allowed());
     s.shutdown();
 }
 
@@ -2303,6 +2304,7 @@ public sealed class LampTools : EditorExtension {
         return layout.ok && j::write(layout.value).contains("watts");
     };
     JAGE_CHECK(fields() && s.run("play.start").ok && s.playing() && s.edit_schemas().empty());
+    JAGE_CHECK(s.run("extension.remove", obj({{"name", j::Value("beds")}})).error.contains("Stop Play"));
     s.tick(0.016f);
     const auto before = console_count(s, "active watts");
     JAGE_CHECK(s.run("play.stop").ok && fields() && console_count(s, "active watts") == before + 1);
@@ -2402,6 +2404,7 @@ public sealed class Stopper : EditorExtension {
     const auto& unit = again.value.find("units")->as_array().front();
     JAGE_CHECK(unit.find("collected")->as_bool() && unit.find("loads")->as_int() == 2 && unit.find("reload_ns")->as_int() > 0);
     JAGE_CHECK(console_count(s, "bad stop called") == 0 && console_count(s, "start failed here") == 2);
+    s.trust_on_open = true;
     JAGE_CHECK(s.open_project(root, error) && state("Good", "disabled", 0));
     JAGE_CHECK(change("Good", true) && change("Good", true) && state("Good", "enabled", 1));
     s.shutdown();
@@ -2560,9 +2563,9 @@ public static class Names {
     p::ProcessResult run;
     const std::string_view list[] = {"edit", "list", "--project", root, "--trust-extensions"};
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, list, run, 0) && run.stdout_text.find("garden.label") != std::string::npos);
-    const std::string_view help[] = {"edit", "help", "garden.label", "--project", root};
+    const std::string_view help[] = {"edit", "help", "garden.label", "--project", root, "--trust-extensions"};
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, help, run, 0) && run.stdout_text.find("integer, required") != std::string::npos);
-    const std::string_view edit[] = {"edit", "garden.label", "--project", root, "--scene", "main", a, b, "start=4", "plural=true"};
+    const std::string_view edit[] = {"edit", "garden.label", "--project", root, "--trust-extensions", "--scene", "main", a, b, "start=4", "plural=true"};
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, edit, run, 0) && files() == expected);
 }
 

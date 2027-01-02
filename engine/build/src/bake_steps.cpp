@@ -10,7 +10,6 @@
 #include <map>
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
-#include "jage/core/mcp_caller.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/core/version.hpp"
 #include "jage/core/work.hpp"
@@ -28,12 +27,12 @@ std::string extension_record(const std::string& path) {
     return platform::join(platform::join(platform::engine_data_directory(), "projects"), std::string(key) + ".extensions");
 }
 
-std::optional<bool> extension_choice(std::string_view folder) {
+std::optional<bool> extension_choice(std::string_view folder, bool user_tools) {
     const std::string path = platform::canonical_path(folder), file = extension_record(path);
     const platform::EngineRootAccess own(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
     std::string answer;
     if (path.empty() || !platform::read_text(file, answer)) return {};
-    if (answer == "yes\n" + path) return true;
+    if (answer == "yes-tools\n" + path || (!user_tools && answer == "yes\n" + path)) return true;
     if (answer == "no\n" + path) return false;
     return {};
 }
@@ -218,7 +217,7 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
     if (commands->type() != Type::Array) { error = "settings.build.bake_steps needs an array of command names"; return false; }
     if (commands->as_array().empty()) return true;
     if (core::profile() != core::Profile::Editor) { error = "bake steps need the editor profile of jage"; return false; }
-    if (!options.trust_extensions || (core::mcp_call() && extension_choice(project.folder()) != true)) {
+    if (!options.trust_extensions) {
         error = "Bake steps need trusted editor code. Choose Tools > Trust Editor Extensions or run jage build with --trust-extensions for this project.";
         return false;
     }

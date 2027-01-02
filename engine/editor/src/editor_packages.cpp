@@ -156,6 +156,7 @@ CommandResult install(Session& s, const CommandArgs& a) {
 }
 
 CommandResult remove_package(Session& s, const CommandArgs& a) {
+    if (s.playing() || s.play_starting()) return CommandResult::fail("Stop Play before changing editor extensions.");
     build::EditorPackageChange c;
     c.name = a.str("name");
     return change_package(s, a.command, std::move(c));

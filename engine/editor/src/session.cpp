@@ -1336,9 +1336,10 @@ void Session::Opening::read(bool batch, bool beside) {
     if (const auto* off = preferences.find("extensions_off"); off && off->type() == core::json::Type::Array)
         for (const auto& name : off->as_array()) if (name.type() == core::json::Type::String) extensions_off.push_back(name);
     const std::string root(project->folder());
-    if (types) trust = build::extension_choice(root);
     tools = build::editor_packages(project->settings());
-    if (extensions && !gone() && std::ranges::any_of(tools.packages, [](const auto& p) { return p.error.empty(); })) {
+    const bool user_tools = std::ranges::any_of(tools.packages, [](const auto& p) { return p.error.empty(); });
+    if (types) trust = build::extension_choice(root, user_tools);
+    if (extensions && !gone() && user_tools) {
         std::string why;
         if (!scripting::clr_start(scripting::default_gc_profile(), why) || !prepare_editor_code(why))
             for (auto& package : tools.packages) if (package.error.empty()) package.error = why;
@@ -1590,10 +1591,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
     scripts_changed_ = false;
     next_script_scan_ = 0;
     editor_present_ = o.editor_present;
-    if (std::exchange(trust_on_open, false) && o.extensions) {
-        std::string why;
-        if (!trust_extensions(true, why)) log(core::Severity::Error, "extension", why);
-    }
+    if (std::exchange(trust_on_open, false) && o.extensions && !core::mcp_call() && !asks_nobody() && !replaying()) extension_trust_ = true;
     if (o.extensions && (editor_present_ || std::ranges::any_of(tools.installed.packages, [](const auto& p) { return p.error.empty(); }))) offer_extensions();
     tools.start_packages(*this);
     schema_error_.clear();
@@ -5865,16 +5863,15 @@ std::vector<std::string> Session::edit_schema_assemblies() const {
     return out;
 }
 
-bool Session::remember_extensions(std::string_view folder, bool allow, bool only_if_unset) {
-    if (only_if_unset && build::extension_choice(folder).has_value()) return true;
-    const std::string path = platform::canonical_path(folder), file = build::extension_record(path);
-    const std::string dir(platform::parent_path(file));
-    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, dir, platform::EngineFolderOnly{});
-    return !path.empty() && platform::create_directories(dir) && platform::write_text(file, (allow ? "yes\n" : "no\n") + path);
+std::string Session::extension_question() {
+    std::string text(project_folder());
+    for (const auto& package : editor_code(*this).installed.packages)
+        if (package.error.empty()) text += "\n  " + package.name + " " + package.version;
+    return text;
 }
 
 bool Session::trust_extensions(bool allow, std::string& error) {
-    if (allow && (core::mcp_call() || asks_nobody() || replaying())) {
+    if (core::mcp_call() || asks_nobody() || replaying()) {
         error = "Only a person can allow editor extensions. Choose Tools > Trust Editor Extensions or launch with --trust-extensions.";
         return false;
     }
@@ -5882,7 +5879,12 @@ bool Session::trust_extensions(bool allow, std::string& error) {
         error = "open a project with editor extensions enabled first";
         return false;
     }
-    if (!remember_extensions(project_folder(), allow)) {
+    const std::string path = platform::canonical_path(project_folder()), file = build::extension_record(path);
+    const std::string dir(platform::parent_path(file));
+    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, dir, platform::EngineFolderOnly{});
+    const bool packages = std::ranges::any_of(editor_code(*this).installed.packages, [](const auto& p) { return p.error.empty(); });
+    const auto choice = !allow ? "no\n" : packages ? "yes-tools\n" : "yes\n";
+    if (path.empty() || !platform::create_private_directories(dir) || !platform::write_text(file, choice + path)) {
         error = "could not save the choice for editor extensions in your preferences";
         return false;
     }
@@ -5902,7 +5904,7 @@ void Session::offer_extensions() {
     }
     if (!extension_trust_.has_value() && ask_extensions && !asks_nobody() && !replaying() && !core::mcp_call()) {
         std::string error;
-        if (!trust_extensions(ask_extensions(project_folder()), error)) log(core::Severity::Error, "extension", error);
+        if (!trust_extensions(ask_extensions(extension_question()), error)) log(core::Severity::Error, "extension", error);
     }
     if (!extensions_allowed()) {
         constexpr std::string_view why = "Editor extensions are off for this folder. Choose Tools > Trust Editor Extensions or launch with --trust-extensions.";

@@ -398,7 +398,7 @@ jage script build . --editor
 jage edit entity.create --project . --scene main name=Plant
 ```
 
-Copy the value of `created` from the answer. Replace `aaaaab` with that id on each line. If you have yet to allow your tools in this project, add `--trust-extensions` to the first edit.
+Copy the value of `created` from the answer. Replace `aaaaab` with that id on each line. If you have yet to allow your tools in this project, add `--trust-extensions` to each edit or run `jage edit extension.trust --project .` at a terminal and answer Yes.
 
 ```sh
 jage edit component.add --project . --scene main id=aaaaab type=Fruit
@@ -482,7 +482,7 @@ Save this as `editor/Waves.uss`.
 3. Choose **Add wave markers**. Find **Scouts**, **Ambush** and **The last stand** in the Hierarchy. Select two of them and check the count in the window. Undo once to remove all three.
 4. Change **River crossing** in the script and save. The tab stays beside the Inspector and shows the new title inside.
 
-To try the same commands in a terminal, start in the project folder. Use `--trust-extensions` on your first edit if you have yet to make the choice.
+To try the same commands in a terminal, start in the project folder. Use `--trust-extensions` on each edit if you have yet to make the choice.
 
 ```sh
 jage script build . --editor

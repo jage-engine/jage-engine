@@ -39,9 +39,9 @@ namespace jage::build {
 [[nodiscard]] std::shared_ptr<const renderer::ProjectShaders> read_project_shaders(const assets::Manifest& manifest, const platform::ResolvedRoot& root,
                                                                                   const scene::LeftOutFiles* census = nullptr);
 
-// The editor and a build started through MCP read the same choice for the resolved project folder.
+// The choice for this resolved project folder and the scope of its tools.
 [[nodiscard]] std::string extension_record(const std::string& path);
-[[nodiscard]] std::optional<bool> extension_choice(std::string_view folder);
+[[nodiscard]] std::optional<bool> extension_choice(std::string_view folder, bool user_tools);
 
 struct BuildOptions {
     std::string project;

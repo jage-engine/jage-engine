@@ -159,6 +159,15 @@ std::string help_of(std::string_view name, const Session* session = nullptr) {
 }
 std::string edit_help(std::span<const std::string_view> args) { return args.empty() ? std::string() : help_of(args[0]); }
 
+bool terminal_yes(const std::string& question) {
+    std::printf("%s [y/N] ", question.c_str());
+    std::fflush(stdout);
+    char answer[16]{};
+    if (!std::fgets(answer, sizeof answer, stdin)) return false;
+    const std::string_view reply(answer);
+    return reply == "y\n" || reply == "Y\n" || reply == "yes\n";
+}
+
 int cmd_edit(std::span<const std::string_view> args) {
     const bool list = args.empty() || args.front() == "list";
     const bool help = args.size() >= 2 && args.front() == "help";
@@ -169,7 +178,15 @@ int cmd_edit(std::span<const std::string_view> args) {
     std::string project, scene, log, stray;
     const bool replay = !list && args[0] == "replay";
     core::json::Value params = params_from(args, replay || help ? 2 : 1, project, scene, log, stray, s);
-    if (!list && args.front() == "extension.trust" && !CommandArgs{params}.flag("allow", true)) s.no_extensions = true;
+    const bool terminal = !core::mcp_call() && platform::input_is_terminal() && platform::output_is_terminal();
+    const bool trust = !list && args.front() == "extension.trust";
+    if (trust) {
+        if (!terminal || s.trust_on_open) {
+            std::printf("Only a person can change editor permissions. Run extension.trust in an interactive terminal without --trust-extensions.\n");
+            return 1;
+        }
+        if (!CommandArgs{params}.flag("allow", true)) s.no_extensions = true;
+    }
     if (s.trust_on_open && (project.empty() || s.no_extensions)) {
         core::emit(core::Severity::Error, "editor", "--trust-extensions needs --project and cannot go with --no-extensions");
         return 2;
@@ -223,18 +240,19 @@ int cmd_edit(std::span<const std::string_view> args) {
             }
         }
     }
-    if (args[0] == "extension.install" && !core::mcp_call() && platform::input_is_terminal() && platform::output_is_terminal()) {
-        s.ask_editor_author = [](const std::string& identity) {
-            std::printf("Compare this fingerprint with the author.\n%s\nAccept this key for editor packages? [y/N] ", identity.c_str());
-            std::fflush(stdout);
-            char answer[16]{};
-            if (!std::fgets(answer, sizeof answer, stdin)) return false;
-            const std::string_view reply(answer);
-            return reply == "y\n" || reply == "Y\n" || reply == "yes\n";
+    if (trust && s.has_project()) {
+        if (!CommandArgs{params}.flag("allow", true) && !terminal_yes("Turn off editor tools for this folder?\n" + s.extension_question())) return 1;
+        s.ask_extensions = [](const std::string& folder) {
+            return terminal_yes("Allow the editor folder and installed editor tools whenever you open this project?\n" + folder);
         };
     }
+    if (args[0] == "extension.install" && terminal)
+        s.ask_editor_author = [](const std::string& identity) {
+            return terminal_yes("Compare this fingerprint with the author.\n" + identity + "\nAccept this key for editor packages?");
+        };
     const CommandResult r = s.run(args[0], params);
     s.ask_editor_author = {};
+    s.ask_extensions = {};
     if (!r.ok) {
         std::printf("refused: %s\n", r.error.c_str());
         if (!s.last_project_save_error().empty()) std::fprintf(stderr, "%s\n", s.last_project_save_error().c_str());

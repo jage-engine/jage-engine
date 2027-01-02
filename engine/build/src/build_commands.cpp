@@ -38,6 +38,7 @@
 #include "jage/platform/thread.hpp"
 #include "jage/scene/project.hpp"
 #include "bake_steps.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "build_talk.hpp"
 #include "shader_census.hpp"
 
@@ -266,7 +267,7 @@ int cmd_build(std::span<const std::string_view> args) {
         else if (a == "--shaders-only") o.shaders_only = true;
         else if (a == "--load-player") load_player = true;
         else if (a == "--device-table" && v) o.device_table = args[++i];
-        else if (a == "--trust-extensions") o.trust_extensions = true;
+        else if (a == "--trust-extensions") o.trust_extensions = !core::mcp_call();
         else if (a == "--verify-bake") o.verify_bake = true;
         else if (a == "--clean") o.clean = true;
         else if (a == "--symbols" && v) o.symbols = platform::absolute_path(args[++i]);
