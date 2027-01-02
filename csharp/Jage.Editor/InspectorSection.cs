@@ -94,16 +94,23 @@ namespace Jage.Editor
             }
         }
 
-        internal static JsonObject Tree(Element e)
+        internal static JsonObject Tree(Element e, HashSet<string>? previews = null)
         {
             var children = new JsonArray();
-            foreach (var child in e.Children) children.Add(Tree(child));
+            foreach (var child in e.Children) children.Add(Tree(child, previews));
             var tree = new JsonObject { ["type"] = e.Type, ["name"] = e.Name, ["text"] = e.ReadText(), ["tooltip"] = e.Tooltip,
                 ["classes"] = string.Join(" ", e.Classes), ["enabled"] = e.EnabledSelf, ["children"] = children };
             if (e is EditorPanel.ActionButton action)
             {
                 tree["command"] = action.Command;
                 tree["args"] = action.Arguments.DeepClone();
+            }
+            if (e is ModelPreview model)
+            {
+                if (previews == null) throw new ArgumentException("Add ModelPreview to an EditorPanel.");
+                if (string.IsNullOrWhiteSpace(e.Name) || !previews.Add(e.Name))
+                    throw new ArgumentException("Give each ModelPreview a unique name in this panel.");
+                tree["preview"] = new JsonObject { ["entity"] = model.Entity ?? "", ["width"] = model.Width, ["height"] = model.Height };
             }
             return tree;
         }

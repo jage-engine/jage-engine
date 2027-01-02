@@ -38,6 +38,29 @@ namespace Jage.Editor
         public PanelCorner Corner { get; }
     }
 
+    /// <summary>A panel image of a scene object's mesh and materials. Drag to orbit its own camera.</summary>
+    public sealed class ModelPreview : Image
+    {
+        /// <summary>Give the preview a unique name in this panel, a scene entity id and a resolution in pixels.</summary>
+        public ModelPreview(string name, string entity, int width = 640, int height = 480)
+        {
+            if (width is < 16 or > 2048) throw new ArgumentOutOfRangeException(nameof(width), "Use 16 to 2048 pixels.");
+            if (height is < 16 or > 2048) throw new ArgumentOutOfRangeException(nameof(height), "Use 16 to 2048 pixels.");
+            Name = name;
+            Entity = entity;
+            Width = width;
+            Height = height;
+            Tooltip = "Drag to orbit the model";
+        }
+
+        /// <summary>The id of an object with a MeshRenderer in the active scene. Change it in Refresh to follow selection.</summary>
+        public string Entity { get; set; }
+        /// <summary>Width of the rendered picture in pixels.</summary>
+        public int Width { get; }
+        /// <summary>Height of the rendered picture in pixels.</summary>
+        public int Height { get; }
+    }
+
     /// <summary>A window with a retained tree. Keep view data in State and make edits through commands.</summary>
     public abstract class EditorPanel
     {
@@ -45,7 +68,7 @@ namespace Jage.Editor
         public JsonObject State { get; internal set; } = new();
         /// <summary>The selected entity ids, updated before Build and Refresh.</summary>
         public IReadOnlyList<string> Selection { get; internal set; } = Array.Empty<string>();
-        /// <summary>Build the panel once. Add labels, groups and command buttons to root.</summary>
+        /// <summary>Build the panel once. Add labels, groups, model previews and command buttons to root.</summary>
         public abstract void Build(Element root);
         /// <summary>Update the existing controls after Build and when the session changes.</summary>
         public virtual void Refresh() { }
@@ -133,7 +156,7 @@ namespace Jage.Editor
                 output.WritePropertyName("styles");
                 panel.Styles.WriteTo(output);
                 output.WritePropertyName("tree");
-                InspectorBuilder.Tree(entry.Root!).WriteTo(output);
+                InspectorBuilder.Tree(entry.Root!, new HashSet<string>(StringComparer.Ordinal)).WriteTo(output);
                 output.WriteEndObject();
                 elements.Keep = entry.Root;
             })) return entry.Name + " failed: " + entry.Fault;

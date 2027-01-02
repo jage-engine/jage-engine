@@ -8,6 +8,8 @@
 
 namespace jage::editor {
 
+struct ModelPreview;
+
 // The last managed table. Listing tools needs no call into project code.
 struct EditorCode final : CommandState {
     std::string path;
@@ -56,6 +58,8 @@ struct EditorCode final : CommandState {
     };
     std::map<std::string, Section> sections;
     struct Window {
+        using Previews = std::map<std::string, std::shared_ptr<ModelPreview>, std::less<>>;
+        Previews previews;
         std::string title, corner, fault;
         PanelInfo info{};
         Section style;

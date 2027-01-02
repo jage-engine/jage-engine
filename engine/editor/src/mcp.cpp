@@ -452,6 +452,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"paint.stroke", ChannelClass::Open, "", ""},
     {"paint.thin", ChannelClass::Open, "", ""},
     {"panel.maximise", ChannelClass::Open, "", ""},
+    {"panel.orbit", ChannelClass::Full, "", "turns the camera in a project window or Scene view overlay"},
     {"panel.read", ChannelClass::Full, "", "reads a project window or Scene view overlay"},
     {"physics.body.add", ChannelClass::Open, "", ""},
     {"physics.collider.add", ChannelClass::Open, "", ""},

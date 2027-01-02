@@ -10,6 +10,8 @@
 #include "jage/rendergraph/graph.hpp"
 #include "jage/ui/window_host.hpp"
 
+namespace jage::renderer { class StreamedAssets; }
+
 namespace jage::editor {
 
 // The Scene view's display transfer with its overlays switched off.
@@ -20,7 +22,8 @@ struct ViewDisplay {
     void record(renderer::Renderer& renderer, rendergraph::Graph& graph, rendergraph::TextureId scene,
                 rendergraph::TextureId target, std::uint32_t width, std::uint32_t height) const;
 };
-void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer);
+void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer,
+                 std::unique_ptr<renderer::StreamedAssets> assets);
 
 class ViewImages {
 public:

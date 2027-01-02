@@ -664,9 +664,12 @@ void tell_when_closed(const std::shared_ptr<std::atomic<bool>>& told) {
 }
 }  // namespace
 
-void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer) {
+void retire_view(std::unique_ptr<renderer::RendererStart> start, std::unique_ptr<renderer::Renderer> renderer,
+                 std::unique_ptr<renderer::StreamedAssets> assets) {
     if (start != nullptr && !start->done()) closing_streams().push_back({.starting = std::move(start)});
-    if (renderer != nullptr && renderer->threaded_jobs_unfinished() != 0) closing_streams().push_back({.renderer = std::move(renderer), .view = true});
+    if (assets) assets->close();
+    if (renderer && (assets || renderer->threaded_jobs_unfinished() != 0))
+        closing_streams().push_back({.renderer = std::move(renderer), .awaits = std::move(assets), .view = true});
 }
 
 void finish_closed_streams() {

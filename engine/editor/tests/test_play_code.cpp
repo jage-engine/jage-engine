@@ -2815,6 +2815,13 @@ public sealed class Planner : EditorPanel {
 public sealed class Counter : EditorPanel {
     public override void Build(Element root) => root.Add(new Label("Three waves") { Name = "in-corner" });
 }
+[EditorPanel("waves.duplicate")]
+public sealed class Duplicate : EditorPanel {
+    public override void Build(Element root) {
+        root.Add(new ModelPreview("runner", ""));
+        root.Add(new ModelPreview("runner", ""));
+    }
+}
 [EditorPanel("waves.fault")]
 public sealed class Failed : EditorPanel {
     public override void Build(Element root) {
@@ -2834,6 +2841,7 @@ public sealed class Failed : EditorPanel {
     const auto handles = jage::scripting::bindings::ui_element_handles();
     const auto args = [](const char* id) { return obj({{"panel", j::Value(id)}}); };
     const auto read = [&](const char* id) { return s.run("panel.read", args(id)); };
+    JAGE_CHECK(j::write(read("waves.duplicate").value).contains("unique name"));
     JAGE_CHECK(read("waves.fault").value.find("error") && read("waves.fault").value.find("error"));
     JAGE_CHECK(console_count(s, "wave build stopped") == 1 && jage::scripting::bindings::ui_element_handles() == handles);
     {
@@ -2883,6 +2891,99 @@ public sealed class Failed : EditorPanel {
         JAGE_CHECK(jage::scripting::bindings::ui_element_handles() == handles);
     }
     s.shutdown();
+}
+
+JAGE_TEST(script_extensions, a_drag_orbits_the_model_in_a_project_window_and_leaves_the_scene_alone) {
+    if (!jage::test::require_csharp()) return;
+    const jage::test::TempDir dir("model-preview", false);
+    const auto root = dir.child("Studio");
+    std::string error;
+    JAGE_CHECK(ed::new_project(root, "Studio", "game", error));
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Studio.cs"), R"(using Jage.Editor;
+using Jage.UI;
+[EditorPanel("studio.model", "Model Studio")]
+public sealed class Studio : EditorPanel {
+    private ModelPreview figure = null!;
+    public override void Build(Element root) {
+        var group = new Element();
+        figure = new ModelPreview("figure", "aaaaal", 320, 240);
+        group.Add(figure);
+        root.Add(group);
+    }
+    public override void Refresh() => figure.Entity = Selection.Count == 0 ? "aaaaal" : Selection[0];
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.trust_on_open = true;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error));
+    app.set_size(1280, 900);
+    JAGE_CHECK(app.open_project(root, error));
+    const auto built = s.run("script.schemas");
+    if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
+    JAGE_CHECK(built.ok && built.value.find("editor"));
+    const auto args = obj({{"panel", "studio.model"}});
+    const auto read = [&] { return s.run("panel.read", args).value; };
+    const auto first = read();
+    JAGE_CHECK(j::write(first).contains("panel:studio.model:figure"));
+    JAGE_CHECK(app.layout().dock("studio.model", "viewport", ed::DockEdge::Center));
+    JAGE_CHECK(app.show_panel("studio.model") && app.frame(0.016f));
+    auto& doc = *app.main_window().doc;
+    const auto* picture = doc.root().find("figure");
+    JAGE_CHECK(picture && picture->attribute("src") == "panel:studio.model:figure");
+    if (!picture) { std::printf("%s\n", j::write(read()).c_str()); return; }
+    const auto box = picture->box().world;
+    JAGE_CHECK(box.width > 100 && std::abs(box.width * 0.75f - box.height) < 1);
+    const auto mark = s.undo_mark();
+    const auto camera = s.camera;
+    const auto pixels = [&] {
+        std::vector<std::uint8_t> screen, result;
+        if (app.host().device()->capabilities().backend == jage::rhi::Backend::Null) return result;
+        JAGE_CHECK(app.screenshot(screen, error));
+        for (int y = 0; y < 120; ++y) {
+            const auto row = static_cast<std::size_t>(box.y + box.height / 2 - 60) + static_cast<std::size_t>(y);
+            const auto at = (row * 1280 + static_cast<std::size_t>(box.x + box.width / 2 - 60)) * 4;
+            if (at + 480 <= screen.size()) result.insert(result.end(), screen.data() + at, screen.data() + at + 480);
+        }
+        JAGE_CHECK(result.size() == 120 * 120 * 4);
+        return result;
+    };
+    const auto original = pixels();
+    const auto turn = [&](int yaw, int pitch) {
+        return s.run("panel.orbit", obj({{"panel", "studio.model"}, {"preview", "figure"}, {"yaw", yaw}, {"pitch", pitch}}));
+    };
+    const auto angle = [&] {
+        const auto panel = read();
+        const auto& group = panel.find("tree")->find("children")->as_array().front();
+        return *group.find("children")->as_array().front().find("preview");
+    };
+    JAGE_CHECK(angle().find("width")->as_int() == 320 && angle().find("height")->as_int() == 240);
+    const float x = box.x + box.width / 2, y = box.y + box.height / 2;
+    doc.pointer_down({x, y, jage::ui::PointerButton::Left});
+    JAGE_CHECK(doc.explicit_capture(0) == picture);
+    doc.pointer_move({x - 120, y + 20});
+    doc.pointer_up({x - 120, y + 20, jage::ui::PointerButton::Left});
+    JAGE_CHECK(!doc.explicit_capture(0));
+    JAGE_CHECK(angle().find("yaw")->as_double() == 85 && angle().find("pitch")->as_double() == 22);
+    const auto rotated = pixels();
+    if (!original.empty()) {
+        std::size_t changes = 0;
+        for (std::size_t i = 0; i < original.size() && i < rotated.size(); i += 4)
+            if (std::abs(original[i] - rotated[i]) > 12) ++changes;
+        std::printf("    %zu changed red samples at the middle of the preview\n", changes);
+        JAGE_CHECK(changes > 200);
+    }
+    JAGE_CHECK(turn(360, 100).ok && angle().find("yaw")->as_double() == 0 && angle().find("pitch")->as_double() == 85);
+    JAGE_CHECK(!s.run("panel.orbit", args).ok);
+    JAGE_CHECK(s.undo_mark() == mark && s.camera.yaw == camera.yaw && s.camera.pitch == camera.pitch);
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Array{"aaaaab"}}})).ok && app.frame(0.016f));
+    JAGE_CHECK(angle().find("message") && !turn(0, 0).ok);
+    JAGE_CHECK(s.run("selection.clear").ok && app.frame(0.016f));
+    JAGE_CHECK(!angle().find("message") && turn(0, 0).ok);
+    JAGE_CHECK(s.run("window.close", args).ok && app.frame(0.016f) && !doc.root().find("figure"));
+    JAGE_CHECK(angle().find("pitch")->as_double() == 0);
 }
 
 namespace {

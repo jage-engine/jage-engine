@@ -492,6 +492,65 @@ jage edit waves.place --project . --scene main
 
 The first answer after the build includes the labels, button and command name. The last reports three edits. To put the planner over the Scene view instead, add `PanelCorner.TopLeft` after the title in the attribute and choose the window again. See [Project windows](../manual/14-editor.md#project-windows) for saving view state.
 
+### Turn a model in your window
+
+Start with the **game** template. Its **main** scene has **Walker > Figure**, an object with a MeshRenderer. The id of Figure is `aaaaal` (the last letter is a lower-case L). In your own scene, use the id of the object that holds the mesh. Make the `editor` folder next to `source` if needed.
+
+Save this as `editor/ModelStudio.cs`.
+
+```csharp
+using Jage.Editor;
+using Jage.UI;
+using System.Text.Json.Nodes;
+
+[EditorPanel("studio.model", "Model Studio")]
+public sealed class ModelStudio : EditorPanel
+{
+    public override void Build(Element root)
+    {
+        StyleSheet("Studio.uss");
+        root.Add(new Label("Walker   /   Figure") { Name = "subject" });
+        root.Add(new ModelPreview("figure", "aaaaal", 800, 720));
+        root.Add(new Label("Drag the figure to orbit the camera.") { Name = "hint" });
+        var views = new Element { Name = "views" };
+        views.Add(View("Front", 0));
+        views.Add(View("Side", 90));
+        views.Add(View("Back", 180));
+        views.Add(View("Reset", 25));
+        root.Add(views);
+    }
+
+    private Button View(string label, int yaw) =>
+        CommandButton(label, "panel.orbit", new JsonObject {
+            ["panel"] = "studio.model", ["preview"] = "figure",
+            ["yaw"] = yaw, ["pitch"] = 12
+        });
+}
+```
+
+Save this as `editor/Studio.uss`.
+
+```css
+#subject { color: var(--fg-strong); font-size: var(--type-m); margin-bottom: var(--space-4); }
+#hint { color: var(--fg); margin-top: var(--space-4); margin-bottom: var(--space-4); }
+#views { flex-direction: row; }
+#views Button { flex-grow: 1; margin-right: var(--space-2); }
+```
+
+1. Open **main** and choose **Window > Model Studio**. Drag the tab to the right edge of the Scene view.
+2. Drag the figure left, then down. The preview camera moves around the model and up. The Scene view stays put.
+3. Choose **Side** to see the profile and **Reset** to return to the opening angle.
+
+To check the same window from a terminal, run these commands in the project folder. Use `--trust-extensions` only for editor code you trust.
+
+```sh
+jage script build . --editor
+jage edit panel.read --project . --trust-extensions --scene main panel=studio.model
+jage editor . --trust-extensions --headless --size 1920x1080 --run window.dock '{"panel":"studio.model","beside":"viewport","edge":"right"}' --screenshot module-window.png
+```
+
+Find `figure` in the tree. Its `preview` gives the entity, size and angles. Open `module-window.png` to see the model beside the scene. To capture the profile, add `--run panel.orbit '{"panel":"studio.model","preview":"figure","yaw":90,"pitch":12}'` before `--screenshot`. See [Project windows](../manual/14-editor.md#project-windows) to follow the selection instead.
+
 ## Step 9: Run the tests
 
 The template has seven tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.

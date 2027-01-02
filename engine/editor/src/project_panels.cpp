@@ -1,8 +1,10 @@
 // source: own, manual 14 "Project windows"
 #include "editor_code.hpp"
+#include "model_preview.hpp"
 #include "jage/editor/panels.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace jage::editor {
@@ -81,27 +83,35 @@ const Value& snapshot(Session& s, EditorCode::Window& window) {
         if (window.fault.empty() && window.view.is_null()) window.fault = read_panel_styles(window.style, panel->find("styles")->as_array());
         if (window.fault.empty()) {
             state = std::move(*panel->find("state"));
+            bind_previews(s, window, tree);
             view.set("tree", std::move(tree));
         } else {
             (void)code.invoke(s, "reject", {{"name", Value(id)}, {"reason", Value(window.fault)}});
         }
     } else window.fault = answer.ok ? "No panel returned. Rebuild the editor scripts." : answer.error;
-    if (!window.fault.empty()) view.set("error", Value(window.fault));
+    if (!window.fault.empty()) {
+        window.previews.clear();
+        view.set("error", Value(window.fault));
+    }
     view.set("state", state);
     window.version = s.version();
     window.view = std::move(view);
     return window.view;
 }
 
-void place(Session& s, ui::Element& parent, const Value& node) {
+void place(Session& s, ui::Element& parent, const Value& node, const EditorCode::Window::Previews& previews) {
     auto& e = add_child(parent, node.find("type")->as_string(), node.find("name")->as_string(),
                         node.find("classes")->as_string(), node.find("text")->as_string());
     e.set_attribute("tooltip", node.find("tooltip")->as_string());
     e.set_enabled(node.find("enabled")->as_bool());
+    if (const auto* spec = node.find("preview")) {
+        if (const auto* message = spec->find("message")) add_child(e, "Label", "", "jage-dim", message->as_string());
+        else place_preview(e, previews.at(node.find("name")->as_string()), node);
+    }
     if (const auto* command = node.find("command")) {
         e.on_click = [&s, name = command->as_string(), args = *node.find("args")](ui::Element&) { (void)s.run(name, args); };
     }
-    for (const auto& child : node.find("children")->as_array()) place(s, e, child);
+    for (const auto& child : node.find("children")->as_array()) place(s, e, child, previews);
 }
 
 void fill(Session& s, ui::Element& root, EditorCode::Window& window) {
@@ -109,7 +119,7 @@ void fill(Session& s, ui::Element& root, EditorCode::Window& window) {
     auto& box = add_child(root, "VisualElement", "content-" + std::string(window.info.id), window.style.scope + " jage-project-content");
     if (const auto* tree = view.find("tree")) {
         attach_panel_styles(box, window.style);
-        place(s, box, *tree);
+        place(s, box, *tree, window.previews);
     } else add_child(box, "Label", "", "jage-palette-error", window.fault);
 }
 
@@ -128,14 +138,40 @@ private:
     std::string id_;
 };
 
+void describe_previews(Value& node, const EditorCode::Window::Previews& previews) {
+    if (auto* spec = node.find("preview")) previews.at(node.find("name")->as_string())->describe(*spec);
+    for (auto& child : node.find("children")->as_array()) describe_previews(child, previews);
+}
+
 CommandResult read_panel(Session& s, const CommandArgs& args) {
     const auto id = args.str("panel");
     auto& code = editor_code(s);
     const auto it = code.windows.find(id);
     if (it == code.windows.end()) return CommandResult::fail("No project window named " + id + ". See extension.list.");
-    return CommandResult::success(snapshot(s, it->second));
+    auto& window = it->second;
+    const auto& view = snapshot(s, window);
+    if (args.command == "panel.orbit") {
+        const auto key = args.str("preview");
+        const auto found = window.previews.find(key);
+        if (found == window.previews.end()) return CommandResult::fail("No preview named " + key + " in " + id + ". See panel.read.");
+        auto& preview = *found->second;
+        if (!preview.enabled || !preview.model.mesh.id) return CommandResult::fail("Choose an object with a mesh in an enabled preview.");
+        const auto* yaw = args.get("yaw");
+        const auto* pitch = args.get("pitch");
+        if (!yaw || !pitch || !yaw->is_number() || !pitch->is_number() || !std::isfinite(yaw->as_double()) || !std::isfinite(pitch->as_double()))
+            return CommandResult::fail("Give yaw and pitch in degrees.");
+        preview.orbit(yaw->as_double(), pitch->as_double());
+        Value result(Object{{"panel", id}, {"preview", key}});
+        preview.describe(result);
+        return CommandResult::success(std::move(result));
+    }
+    Value result = view;
+    if (!window.previews.empty()) describe_previews(*result.find("tree"), window.previews);
+    return CommandResult::success(std::move(result));
 }
 constexpr CommandParam kReadPanel[] = {{"panel", "string", "project panel id from extension.list", true}};
+constexpr CommandParam kOrbit[] = {kReadPanel[0], {"preview", "string", "ModelPreview name from panel.read", true},
+    {"yaw", "number", "angle around the model in degrees", true}, {"pitch", "number", "degrees above the ground, clamped to 0 through 85", true}};
 }  // namespace
 
 std::unique_ptr<Panel> make_project_panel(Session& s, std::string_view id) {
@@ -163,4 +199,5 @@ void build_project_overlays(Session& s, ui::Element& stage) {
 }
 }  // namespace jage::editor
 
-JAGE_EDITOR_COMMAND("panel.read", "Read Project Window", "Window", "", "reads a project window or Scene view overlay with its tree, commands and state", jage::editor::kReadPanel, &jage::editor::read_panel, true, false, false, Runs);
+JAGE_EDITOR_COMMAND("panel.orbit", "Orbit Model Preview", "Window", "", "sets the camera angles of a model preview in a project window or overlay", jage::editor::kOrbit, &jage::editor::read_panel, true, false, false, Runs);
+JAGE_EDITOR_COMMAND("panel.read", "Read Project Window", "Window", "", "reads a project window or Scene view overlay with its tree, preview angles, commands and state", jage::editor::kReadPanel, &jage::editor::read_panel, true, false, false, Runs);

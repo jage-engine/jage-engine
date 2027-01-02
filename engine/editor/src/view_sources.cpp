@@ -8,6 +8,7 @@
 #include "jage/core/profiler.hpp"
 #include "jage/editor/shader_wait.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/renderer/streamed_assets.hpp"
 #include "jage/schema/types.hpp"
 
 namespace jage::editor {
@@ -21,6 +22,46 @@ bool visible(const ui::HostWindow& window) {
 }
 }  // namespace
 
+struct ViewAssets {
+    std::unique_ptr<renderer::StreamedAssets> stream;
+    std::vector<std::uint64_t> ids;
+    std::uint64_t index = 0;
+    std::uint32_t group = 0;
+    bool pending = false;
+};
+
+bool ViewFrame::load(Session& session, std::span<const std::uint64_t> ids) const {
+    if (!session.project()) return false;
+    auto& stream = assets.stream;
+    std::string error;
+    if (!stream) {
+        stream = std::make_unique<renderer::StreamedAssets>(renderer, *session.project());
+        assets.index = session.assets_written();
+        if (!stream->start_beside(error)) {
+            core::emit(core::Severity::Error, "editor", error);
+            stream.reset();
+            return false;
+        }
+    } else if (assets.index != session.assets_written()) {
+        assets.index = session.assets_written();
+        stream->refresh_beside();
+    }
+    if (!stream->poll(error)) {
+        core::emit(core::Severity::Error, "editor", error);
+        return false;
+    }
+    if (!std::ranges::equal(ids, assets.ids)) {
+        const auto previous = assets.group++;
+        if (!ids.empty()) stream->want(assets.group, ids);
+        if (!assets.ids.empty()) stream->release(previous);
+        assets.ids.assign(ids.begin(), ids.end());
+    }
+    stream->register_graph_schemas();
+    stream->upload();
+    assets.pending = stream->index_under_way() || stream->counters().replacing || !stream->ready(assets.group, renderer::LoadDetail::Whole);
+    return !assets.pending;
+}
+
 struct ViewImages::Slot {
     const ViewSource& entry;
     rhi::Device& device;
@@ -33,6 +74,8 @@ struct ViewImages::Slot {
     ShaderWait shaders;
     std::unique_ptr<renderer::RendererStart> start;
     std::unique_ptr<renderer::Renderer> renderer;
+    std::unique_ptr<CommandState> state;
+    ViewAssets assets;
     std::shared_ptr<ViewDisplay> display;
     std::unique_ptr<rendergraph::Graph> graph;
     rhi::TextureHandle shown;
@@ -44,7 +87,8 @@ struct ViewImages::Slot {
     ~Slot() {
         graph.reset();
         if (shown.valid()) device.destroy(shown);
-        retire_view(std::move(start), std::move(renderer));
+        state.reset();
+        retire_view(std::move(start), std::move(renderer), std::move(assets.stream));
     }
 
     bool ready(bool wait, bool live, std::string& error) {
@@ -93,7 +137,9 @@ struct ViewImages::Slot {
         settings.width = info.width;
         settings.height = info.height;
         settings.exposure_at_once = true;
-        ecs::World* world = entry.prepare(session, name, {*renderer, settings, std::exchange(first, false), wait});
+        assets.pending = false;
+        ecs::World* world = entry.prepare(session, name, {*renderer, settings, std::exchange(first, false), wait, state, assets});
+        if (assets.pending) { pending = true; return; }
         if (!world) return;
         settings.width = info.width;
         settings.height = info.height;

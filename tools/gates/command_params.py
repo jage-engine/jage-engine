@@ -23,6 +23,7 @@ SHARED = {
     "impostor.inspect": {"write"},
     "nav.raycast": {"max_nodes"},  # one reader fills every query
     "nav.sample": {"max_nodes"},
+    "panel.read": {"pitch", "preview", "yaw"},  # one body with panel.orbit, which turns the preview
     "region.add": {"id"},  # one writer adds and sets
     "region.set": {"entity", "name", "stable"},
     "roads.open": {"create", "edit"},  # one body reads a network and writes an edit of it

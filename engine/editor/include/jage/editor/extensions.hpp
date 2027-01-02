@@ -80,10 +80,15 @@ struct ViewInfo {
     bool operator==(const ViewInfo&) const = default;
 };
 
+struct ViewAssets;
 struct ViewFrame {
     renderer::Renderer& renderer;
     renderer::RenderSettings& settings;  // set view or frame_camera here
     bool first, wait;  // first use of this renderer, a picture that asks for finished work
+    std::unique_ptr<CommandState>& state;  // optional, owned by this view until it closes
+    ViewAssets& assets;
+    // Keep the previous picture and ask again next frame while the project's meshes and materials load.
+    [[nodiscard]] bool load(Session& session, std::span<const std::uint64_t> ids) const;
 };
 
 struct ViewSource {

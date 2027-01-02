@@ -28,6 +28,7 @@ EDITOR = [
     "M:Jage.Editor.EditorContext.Apply(Jage.Editor.SceneEdit)", "T:Jage.Editor.InspectorSectionAttribute",
     "M:Jage.Editor.InspectorSection.Build(Jage.Editor.InspectorBuilder)", "M:Jage.Editor.InspectorBuilder.Field(System.String)",
     "M:Jage.Editor.InspectorBuilder.StyleSheet(System.String)",
+    "T:Jage.Editor.ModelPreview", "P:Jage.Editor.ModelPreview.Entity",
     "T:Jage.Editor.BakeStepAttribute", "T:Jage.Editor.BakeContext", "M:Jage.Editor.BakeContext.Read(System.String)",
     "M:Jage.Editor.BakeContext.Write(System.String,System.ReadOnlySpan{System.Byte})",
     "T:Jage.Editor.GizmoDrawerAttribute", "T:Jage.Editor.GizmoChunk`1", "T:Jage.Editor.GizmoWriter",
