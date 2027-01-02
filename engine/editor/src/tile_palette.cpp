@@ -986,12 +986,17 @@ void TilePalette::queue_tileset_reload(std::uint64_t id, std::string rel_path, b
         return;
     }
     if (!s_.has_project()) return;
-    const std::string full = platform::join(s_.project_folder(), "assets/" + rel_path);
+    std::string full, refused;
+    (void)assets_path(s_, "tileset", rel_path, full, refused);
     const std::string project_root = std::string(s_.project_folder());
-    auto load_one = [id, rel_path, full, project_root]() -> PendingReload::Ready {
+    auto load_one = [id, rel_path, full, refused, project_root]() -> PendingReload::Ready {
         PendingReload::Ready out;
         out.id = id;
         out.rel = rel_path;
+        if (!refused.empty()) {
+            out.error = refused;
+            return out;
+        }
         std::string txt, err;
         if (!platform::read_text(full, txt)) {
             out.error = "cannot read tileset " + rel_path;

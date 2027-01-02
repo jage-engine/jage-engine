@@ -424,7 +424,7 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
             if (!assets::read_sprite(*session_.assets(), sid, info)) return false;
             const auto rec = session_.assets()->find(info.texture);
             if (!rec) return false;
-            full = platform::join(session_.assets()->assets_dir(), rec->path);
+            if (std::string refused; !assets_path(session_, "sprite", rec->path, full, refused)) return false;
         }
         platform::FileInfo file;
         if (!platform::stat(full, file) || file.directory) return false;
