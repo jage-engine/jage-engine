@@ -191,13 +191,35 @@ std::vector<std::string> picture_findings(const std::string& guides, std::size_t
 // every `jage` command, --option, editor command and key= a guide names, and every palette title it quotes, against the reference
 std::vector<std::string> guide_findings(std::string_view name, std::string_view text, const CliReference& ref, std::size_t& checked) {
     std::vector<std::string> out;
-    bool fence = false;
+    auto commands = ref.editor;
+    std::string example;
+    bool fence = false, csharp = false;
     std::size_t number = 0;
     for (const std::string_view line : lines_of(text)) {
         ++number;
         const std::string where = std::string(name) + ":" + std::to_string(number) + ": ";
         if (line.starts_with("```")) {
             fence = !fence;
+            csharp = fence && line == "```csharp";
+            example.clear();
+            continue;
+        }
+        if (csharp) {
+            constexpr std::string_view mark = "[EditorCommand(\"";
+            const auto start = line.find(mark);
+            if (start != std::string_view::npos) {
+                const auto first = start + mark.size();
+                if (const auto end = line.find('"', first); end != std::string_view::npos) example = line.substr(first, end - first);
+            } else if (!example.empty() && line.contains("(EditorContext ")) {
+                std::string params;
+                for (auto at = line.find(','); at < line.find(')'); at = line.find(',', at + 1)) {
+                    const auto end = line.find_first_of(",)", at + 1);
+                    const auto space = line.rfind(' ', end);
+                    if (space > at && space < end) params += "`" + std::string(line.substr(space + 1, end - space - 1)) + "`";
+                }
+                commands.emplace(example, params);
+                example.clear();
+            }
             continue;
         }
         std::vector<std::string_view> codes;
@@ -229,8 +251,9 @@ std::vector<std::string> guide_findings(std::string_view name, std::string_view 
                 if (option.starts_with("--") && command->second.find(option) == std::string::npos) out.push_back(where + "jage " + std::string(words[1]) + " has no option " + std::string(option));
             }
             if (words[1] != "edit" || words.size() < 3) continue;
-            const auto editor = ref.editor.find(words[2]);
-            if (editor == ref.editor.end()) {
+            if (words[2] == "list" && command->second.contains("| list ")) continue;
+            const auto editor = commands.find(words[2]);
+            if (editor == commands.end()) {
                 out.push_back(where + std::string(words[2]) + " is no editor command (docs/api/python.md)");
                 continue;
             }
@@ -417,6 +440,10 @@ JAGE_TEST(manual_html, every_command_option_and_palette_title_a_guide_names_is_i
     JAGE_CHECK(found.size() == 5 && found[0] == "x.md:1: jage bild is no command of the CLI (docs/api/cli.md)" && found[1] == "x.md:1: jage build has no option --plattform");
     JAGE_CHECK(found.size() == 5 && found[2] == "x.md:3: shadergraph.material has no parameter pth" && found[3] == "x.md:4: shadergraph.nope is no editor command (docs/api/python.md)");
     JAGE_CHECK(found.size() == 5 && found[4] == "x.md:6: Add Rigid Bodies is no editor command title (docs/api/jage.pyi)");
+    const auto examples = guide_findings("garden.md", "```csharp\n[EditorCommand(\"garden.pick\", \"Pick\")]\npublic static void Pick(EditorContext c, string id) {}\n```\n"
+                                                      "```sh\njage edit list --project .\njage edit garden.pick id=a\njage edit garden.pick di=a\njage edit garden.pik\n```\n",
+                                         ref, planted);
+    JAGE_CHECK(examples.size() == 2 && examples[0].contains("no parameter di") && examples[1].contains("garden.pik is no editor command"));
 }
 
 // A picture is part of the subset only where the caller names pictures: it links to itself and stands at the size the caller gives.
