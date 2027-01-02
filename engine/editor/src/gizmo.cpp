@@ -2016,10 +2016,10 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     SceneView& view = scene_view(s);
     const float w = static_cast<float>(a.num("width", static_cast<double>(static_cast<float>(view.width()) / view.scale()))), h = static_cast<float>(a.num("height", static_cast<double>(static_cast<float>(view.height()) / view.scale())));
     if (a.get("x") == nullptr || a.get("y") == nullptr) return CommandResult::fail("x and y name the point");
-    if (const std::string id_str = a.str("id"); !id_str.empty()) {
+    if (const std::string entity_str = a.str("entity"); !entity_str.empty()) {
         const scene::Document* doc = edited(s);
-        const scene::LocalId want = scene::LocalId::parse(id_str);
-        if (doc == nullptr || !want.valid() || doc->find(want) == nullptr) return CommandResult::fail("no entity " + id_str);
+        const scene::LocalId want = scene::LocalId::parse(entity_str);
+        if (doc == nullptr || !want.valid() || doc->find(want) == nullptr) return CommandResult::fail("no entity " + entity_str);
         s.select({want}, want);
     }
     const GizmoFrame f = gizmo_frame(s, w, h);
@@ -2074,21 +2074,29 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
     const float x0 = static_cast<float>(a.num("x0")), y0 = static_cast<float>(a.num("y0")), x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
     const scene::Document* doc = edited(s);
     if (doc == nullptr) return CommandResult::fail("no active scene");
-    if (const std::string id_str = a.str("id"); !id_str.empty()) {
-        const scene::LocalId want = scene::LocalId::parse(id_str);
-        if (!want.valid() || doc->find(want) == nullptr) return CommandResult::fail("no entity " + id_str);
-        s.select({want}, want);
+    const std::string entity_str = a.str("entity");
+    scene::LocalId entity_id{};
+    if (!entity_str.empty()) {
+        entity_id = scene::LocalId::parse(entity_str);
+        if (!entity_id.valid() || doc->find(entity_id) == nullptr) return CommandResult::fail("no entity " + entity_str);
+        if (s.selection().size() != 1 || s.selection().front() != entity_id) s.select({entity_id}, entity_id);
     }
     DragState& d = drag_state(s);
     GizmoHandle handle = GizmoHandle::None;
     const std::string name = a.str("handle");
-    if (name.starts_with("field:") || a.get("entity")) {
-        const auto id = scene::LocalId::parse(a.get("entity") ? a.str("entity") : name.substr(6, name.find(':', 6) - 6));
-        if (!id.valid() || !doc->find(id) || s.playing()) return CommandResult::fail("Select a field handle in the active scene.");
-        if (std::ranges::find(s.selection(), id) == s.selection().end()) s.select({id}, id);
-        const auto bound = field_handle_at(s, w, h, x0, y0, name);
-        if (!bound || bound->id != id) return CommandResult::fail("No editable field handle here. Check gizmo.list and View > Overlays.");
-        return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+    if (name.starts_with("field:") || entity_id.valid()) {
+        const scene::LocalId id = entity_id.valid() ? entity_id : scene::LocalId::parse(name.substr(6, name.find(':', 6) - 6));
+        if (name.starts_with("field:")) {
+            if (!id.valid() || !doc->find(id) || s.playing()) return CommandResult::fail("Select a field handle in the active scene.");
+            if (std::ranges::find(s.selection(), id) == s.selection().end()) s.select({id}, id);
+            const auto bound = field_handle_at(s, w, h, x0, y0, name);
+            if (!bound || bound->id != id) return CommandResult::fail("No editable field handle here. Check gizmo.list and View > Overlays.");
+            return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+        }
+        if (!s.playing() && name.empty()) {
+            if (const auto bound = field_handle_at(s, w, h, x0, y0, name); bound && bound->id == id)
+                return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+        }
     }
     if (name.empty()) {
         if (d.bound && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && s.active() &&
@@ -2449,14 +2457,13 @@ CommandResult transform_scale(Session& s, const CommandArgs& a) {
 
 constexpr CommandParam kGizmoPick[] = {{"x", "number", "viewport point from the left", true}, {"y", "number", "viewport point from the top", true},
     {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false}, {"tolerance", "number", "hit distance in points (8)", false},
-    {"id", "string", "entity id to select before picking (default: the current selection)", false}};
+    {"entity", "string", "entity id to select before picking (default: the current selection)", false}};
 constexpr CommandParam kGizmoDrag[] = {{"x0", "number", "where the drag began, viewport points from the left", true}, {"y0", "number", "from the top", true},
     {"x", "number", "where the pointer is now", true}, {"y", "number", "", true}, {"handle", "string", "the handle (gizmo.pick's name); empty: the one at x0 y0", false},
     {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false},
-    {"entity", "string", "select this entity to drag a bound field handle at x0 y0", false},
+    {"entity", "string", "entity id to select before dragging a bound field handle or gizmo handle at x0 y0 (default: the current selection)", false},
     {"snap", "bool", "inverts view.snap for this drag (Command or Ctrl held)", false}, {"symmetric", "bool", "rect handles resize about the centre (Alt held)", false},
-    {"live", "bool", "a pointer still moving: meshes not read yet stand in by their bounds", false},
-    {"id", "string", "entity id to select before dragging (default: the current selection)", false}};
+    {"live", "bool", "a pointer still moving: meshes not read yet stand in by their bounds", false}};
 constexpr CommandParam kMove[] = {{"x", "number", "metres along the frame's x", false}, {"y", "number", "metres along y", false}, {"z", "number", "metres along z", false},
     {"ids", "array", "entities (default: the selection; a selected parent carries its children)", false}, {"space", "string", "global or local (view.space)", false}};
 constexpr CommandParam kDropDown[] = {

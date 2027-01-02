@@ -689,14 +689,20 @@ JAGE_TEST(scene_2d, all_2d_component_handles_drag_by_events_cli_and_mcp_with_und
         float px0 = 0.0f, py0 = 0.0f, px1 = 0.0f, py1 = 0.0f, dep = 0.0f;
         const float p0w[3] = {swx, swy, 0.0f}, p1w[3] = {ewx, ewy, 0.0f};
         JAGE_CHECK(ed::world_to_view(s.camera, 800.0f, 600.0f, p0w, px0, py0, dep) && ed::world_to_view(s.camera, 800.0f, 600.0f, p1w, px1, py1, dep));
-        const std::string a_id = "id=" + id.str();
+        const std::string a_ent = "entity=" + id.str();
         const std::string a_h = std::string("handle=") + handle_str;
+        const std::string a_px = "x=" + std::to_string(px0), a_py = "y=" + std::to_string(py0);
         const std::string a_x0 = "x0=" + std::to_string(px0), a_y0 = "y0=" + std::to_string(py0);
         const std::string a_x1 = "x=" + std::to_string(px1), a_y1 = "y=" + std::to_string(py1);
+        p::ProcessResult pk_res;
+        JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, std::vector<std::string_view>{
+            "edit", "gizmo.pick", "--project", root, "--scene", "handles",
+            a_ent, a_px, a_py, "width=800", "height=600"}, pk_res, 0));
+        JAGE_CHECK(pk_res.stdout_text.find(handle_str) != std::string::npos);
         p::ProcessResult res;
         JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, std::vector<std::string_view>{
             "edit", "gizmo.drag", "--project", root, "--scene", "handles",
-            a_id, a_h, a_x0, a_y0, a_x1, a_y1, "width=800", "height=600"}, res, 0));
+            a_ent, a_h, a_x0, a_y0, a_x1, a_y1, "width=800", "height=600"}, res, 0));
         JAGE_CHECK(res.stdout_text.find(expect) != std::string::npos);
     };
     cli_drag(pt_id, "light2d-range", 3.0f, 0.0f, 5.0f, 0.0f, "\"range\": 5");
