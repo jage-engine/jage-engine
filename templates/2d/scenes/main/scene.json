@@ -9,21 +9,21 @@
       "sun": "",
       "ambient_mode": "Flat",
       "ambient_sky_color": [
-        0.015,
-        0.026,
-        0.055,
+        0.025,
+        0.038,
+        0.075,
         1.0
       ],
       "ambient_equator_color": [
-        0.015,
-        0.026,
-        0.055,
+        0.025,
+        0.038,
+        0.075,
         1.0
       ],
       "ambient_ground_color": [
-        0.015,
-        0.026,
-        0.055,
+        0.025,
+        0.038,
+        0.075,
         1.0
       ],
       "ambient_intensity": 1.0,
@@ -34,9 +34,9 @@
       "fog": false,
       "fog_mode": "ExponentialSquared",
       "fog_color": [
-        0.015,
-        0.026,
-        0.055,
+        0.025,
+        0.038,
+        0.075,
         1.0
       ],
       "fog_density": 0.01,
@@ -49,17 +49,17 @@
     "aaaaab",
     "aaaaac",
     "aaaaad",
-    "aaaaae",
     "aaaaaf",
-    "aaaaag",
+    "aaaaaq",
     "aaaaah",
+    "aaaaas",
     "aaaaai",
     "aaaaaj",
-    "aaaaak",
     "aaaaal",
     "aaaaam",
     "aaaaan",
-    "aaaaao"
+    "aaaaao",
+    "aaaaap"
   ],
-  "next_id": 15
+  "next_id": 19
 }

@@ -16,6 +16,7 @@
 #include "jage/core/json.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/core/profiler.hpp"
+#include "jage/ecs/determinism.hpp"
 #include "jage/ecs/ecs.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
@@ -29,8 +30,10 @@
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/inject.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/schema/schema.hpp"
@@ -256,7 +259,7 @@ JAGE_TEST(play_code, the_first_play_of_a_new_project_holds_the_games_components_
     s.jage_program = JAGE_CLI_BINARY;
     s.install_console_sink();
     JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
-    JAGE_CHECK(jage::schema::find_type("Mover") == nullptr && s.play_compiles());
+    JAGE_CHECK(jage::schema::find_type("Hero") == nullptr && s.play_compiles());
     std::vector<std::string> held[2];
     for (std::vector<std::string>& names : held) {
         const ed::CommandResult r = s.run("play.start");
@@ -270,12 +273,12 @@ JAGE_TEST(play_code, the_first_play_of_a_new_project_holds_the_games_components_
         };
         for (const auto world = jage::ecs::hash_world(*s.world()); const jage::ecs::WorldHashPart& of : world.parts) names.emplace_back(of.name);
         names.push_back(std::to_string(part("layout")));
-        const std::size_t movers = holders(s, "Mover"), platforms = holders(s, "Platform"), pickups = holders(s, "Pickup");
+        const std::size_t heroes = holders(s, "Hero"), tile_layers = holders(s, "TileLayer2D"), pickups = holders(s, "Pickup");
         const std::uint64_t before = part("Transform");
         for (int i = 0; i < 60; ++i) s.tick(1.0f / 60.0f);
         const bool moved = part("Transform") != before;
-        std::printf("    %zu movers, %zu platforms, %zu pickups, %s\n", movers, platforms, pickups, moved ? "moved" : "nothing moved");
-        JAGE_CHECK(movers == 1 && platforms == 6 && pickups == 5 && moved);
+        std::printf("    %zu heroes, %zu tile layers, %zu pickups, %s\n", heroes, tile_layers, pickups, moved ? "moved" : "nothing moved");
+        JAGE_CHECK(heroes == 1 && tile_layers == 3 && pickups == 5 && moved);
         JAGE_CHECK(s.run("play.stop").ok);
     }
     for (std::size_t i = 0; i < held[0].size() && i < held[1].size(); ++i) if (held[0][i] != held[1][i]) std::printf("    first Play %s, second %s\n", held[0][i].c_str(), held[1][i].c_str());
@@ -286,7 +289,97 @@ JAGE_TEST(play_code, the_first_play_of_a_new_project_holds_the_games_components_
     JAGE_CHECK(s.active() != nullptr && s.run("entity.create", obj({{"name", j::Value("Late")}})).ok);
     if (s.active() == nullptr || s.active()->doc->find(s.primary()) == nullptr) return;
     s.active()->doc->find(s.primary())->components["FreshLate"] = obj({{"rate", j::Value(5.0)}});
-    JAGE_CHECK(s.run("play.start").ok && holders(s, "FreshLate") == 1 && holders(s, "Mover") == 1);
+    JAGE_CHECK(s.run("play.start").ok && holders(s, "FreshLate") == 1 && holders(s, "Hero") == 1);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Replaying tests/play.input.json on the 2d template wins in Editor Play Mode with the exact same world hash as standalone jage play.
+JAGE_TEST(play_code, the_2d_template_wins_from_recorded_keys_with_matching_editor_and_player_world_hash) {
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return;
+    const jage::test::TempDir root_dir("play-code-2d-hash", false);
+    const std::string root = p::join(root_dir.path(), "LanternRun");
+    std::string error;
+    JAGE_CHECK(ed::new_project(root, "LanternRun", "2d", error));
+    const std::string script_path = p::join(root, "tests/play.input.json");
+    std::string script_text;
+    j::Value script_val;
+    j::ParseError perr;
+    JAGE_CHECK(p::read_text(script_path, script_text) && j::parse(script_text, script_val, perr) && script_val.type() == j::Type::Array);
+    if (script_val.type() != j::Type::Array) return;
+
+    struct KeyEv { int frame = 0; p::Key key = p::Key::Unknown; bool down = false; };
+    std::vector<KeyEv> key_evs;
+    for (const j::Value& row : script_val.as_array()) {
+        if (row.type() != j::Type::Object) continue;
+        const j::Value* f = row.find("frame");
+        if (f == nullptr || !f->is_number()) continue;
+        const j::Value* down = row.find("down");
+        const j::Value* up = row.find("up");
+        const j::Value* kv = down != nullptr ? down : up;
+        if (kv == nullptr || kv->type() != j::Type::String) continue;
+        const std::string& nm = kv->as_string();
+        const std::uint32_t code = jage::scripting::api().input_key_named(nm.data(), static_cast<std::uint32_t>(nm.size()));
+        JAGE_CHECK(code != 0);
+        if (code != 0) key_evs.push_back({static_cast<int>(f->as_int()), static_cast<p::Key>(code), down != nullptr});
+    }
+
+    // 1. Standalone jage play (headless, 180 frames at 60 Hz with tests/play.input.json).
+    const std::string_view play_args[] = {"play", root, "--headless", "--frames", "180", "--fixed-hz", "60", "--input", script_path, "--fail-on", "warning", "--json"};
+    p::ProcessResult pr;
+    JAGE_CHECK(p::run_process(p::ProgramClass::Engine, JAGE_CLI_BINARY, play_args, pr, root));
+    if (pr.exit_code != 0) std::printf("    player failed (%d):\n%s\n%s\n", pr.exit_code, pr.stdout_text.c_str(), pr.stderr_text.c_str());
+    JAGE_CHECK(pr.exit_code == 0);
+    const std::size_t jpos = pr.stdout_text.find('{');
+    j::Value pjson;
+    JAGE_CHECK(jpos != std::string::npos && j::parse(pr.stdout_text.substr(jpos), pjson, perr));
+    const j::Value* phash_v = pjson.find("world_hash");
+    JAGE_CHECK(phash_v != nullptr && phash_v->type() == j::Type::String && !phash_v->as_string().empty());
+    const std::string player_hash = phash_v != nullptr && phash_v->type() == j::Type::String ? phash_v->as_string() : std::string();
+
+    // 2. Editor Play Mode with the exact same recorded keys and 180 exact simulation steps at 60 Hz.
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    const ed::CommandResult started = s.run("play.start");
+    if (!started.ok) std::printf("    play.start failed: %s\n", started.error.c_str());
+    JAGE_CHECK(started.ok && s.playing() && s.world() != nullptr);
+    if (!s.playing() || s.world() == nullptr) { s.shutdown(); return; }
+    JAGE_CHECK(s.run("play.pause").ok);
+
+    std::vector<p::Event> events;
+    for (int f = 1; f <= 180; ++f) {
+        for (const KeyEv& ev : key_evs) if (ev.frame == f) p::inject_key(p::WindowId{0}, ev.key, ev.down);
+        events.clear();
+        (void)p::poll_events(events);
+        JAGE_CHECK(s.run("play.step").ok);
+        s.tick(0.0f);
+    }
+    for (const KeyEv& ev : key_evs) p::inject_key(p::WindowId{0}, ev.key, false);
+    events.clear();
+    (void)p::poll_events(events);
+
+    int collected = 0, won = 0;
+    if (const jage::schema::Type* htype = jage::schema::find_type("Hero")) {
+        jage::ecs::Query q(*s.world(), jage::ecs::QueryDesc{{htype->hash}, {}, {}, {}, true});
+        for (const jage::ecs::ChunkView& ch : q.chunks()) {
+            if (ch.count == 0) continue;
+            const auto* bytes = static_cast<const std::byte*>(ch.column_read(htype->hash));
+            if (bytes != nullptr) {
+                for (const jage::schema::Field& fld : htype->fields) {
+                    if (fld.name == "collected") std::memcpy(&collected, bytes + fld.offset, sizeof(int));
+                    else if (fld.name == "won") std::memcpy(&won, bytes + fld.offset, sizeof(int));
+                }
+            }
+        }
+    }
+    const std::string editor_hash = jage::ecs::hash_text(jage::ecs::world_hash(*s.world()));
+    std::printf("    2d parity: collected=%d won=%d editor=%s player=%s\n", collected, won, editor_hash.c_str(), player_hash.c_str());
+    JAGE_CHECK(collected == 5 && won == 1);
+    JAGE_CHECK(!player_hash.empty() && editor_hash == player_hash);
     JAGE_CHECK(s.run("play.stop").ok);
     s.shutdown();
 }

@@ -90,8 +90,12 @@ def fixtures():
         'seaLevelMetres': coast['SEA'], 'pngSha256': hashlib.sha256(tile).hexdigest(),
     }
     yield 'engine/water/tests/scenes/data/coast.json', (json.dumps(metadata, indent=2) + '\n').encode()
-    for name, rows in recipe('cli/make_sprites.py')['sprites']():
+    sprites_mod = recipe('cli/make_sprites.py')
+    for name, rows in sprites_mod['sprites']():
         yield f'templates/2d/assets/sprites/{name}.png', png(32, 32, rows)
+    tw, th, trows = sprites_mod['tilesheet']()
+    yield 'templates/2d/assets/sprites/tiles.png', png(tw, th, trows)
+    yield 'templates/2d/assets/audio/pickup.wav', sprites_mod['pickup_wav']()
     yield 'tools/fuzz/seeds/font/cff-marker.otf', recipe('tools/fuzz/make_cff.py')['font']()
 
 
@@ -103,6 +107,7 @@ if __name__ == '__main__':
     for name, data in fixtures():
         path = ROOT / name
         if args.write:
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         if not path.is_file() or path.read_bytes() != data:
             print(f'{name}: differs from the generator')

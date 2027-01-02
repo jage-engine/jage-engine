@@ -1,12 +1,12 @@
 {
   "id": "aaaaah",
   "stable": "2d01a8c4e5b79017",
-  "name": "StepMid",
+  "name": "LanternLight",
   "components": {
     "Transform": {
       "position": [
-        1.0,
-        0.1,
+        0.5,
+        2.45,
         0.0
       ],
       "rotation": [
@@ -21,31 +21,25 @@
         1.0
       ]
     },
-    "SpriteRenderer": {
-      "sprite": "3eb9c9340fa30e97",
+    "Light2D": {
+      "kind": "Point",
       "color": [
         1.0,
-        1.0,
-        1.0,
+        0.93,
+        0.78,
         1.0
       ],
-      "flip_x": false,
-      "flip_y": false,
-      "draw_mode": "Sliced",
-      "size": [
-        2.8,
-        0.5
+      "intensity": 1.65,
+      "range": 18.0,
+      "height": 6.5,
+      "direction": [
+        0.0,
+        -1.0
       ],
-      "sorting_layer": 0,
-      "order_in_layer": 0,
-      "sort_point": "Center",
-      "mask_interaction": "None",
-      "material": "b24a7c2e903d5f19",
-      "layers": 1
-    },
-    "Platform": {
-      "half_width": 1.4,
-      "half_height": 0.25
+      "cone": 60.0,
+      "softness": 0.45,
+      "layers": 1,
+      "shadows": true
     }
   },
   "children": []

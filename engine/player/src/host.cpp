@@ -2994,12 +2994,16 @@ struct Host::Impl {
                 device->pipeline_cache_flush();
                 startup::mark("pipelines_stored");
             }
-        } else if (ok && options.prewarm && device) {
-            // without the splash as behind it: a shipped start makes the shader objects here and the pipelines beside play
-            report.replay_in_play = replay_in_play();
-            replay_lists(load_cancel);
-            if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
-            if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
+        } else {
+            // match warm_up() and Editor Play Mode so initial LocalToWorld composes at tick 1 before step 1
+            if (ok && world != nullptr) (void)scene::compose_scheduled(*world);
+            if (ok && options.prewarm && device) {
+                // without the splash as behind it: a shipped start makes the shader objects here and the pipelines beside play
+                report.replay_in_play = replay_in_play();
+                replay_lists(load_cancel);
+                if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
+                if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
+            }
         }
         if (ok && device && !shipped_shaders()) log_own_shaders(*device);
         progress.begin(LoadStep::Done);

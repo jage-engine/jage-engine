@@ -649,10 +649,12 @@ engine/water/tests/scenes/data/coast.png	5fdf98a3ab46e21f43320d1b1fc46a6e25e1343
 engine/water/tests/scenes/ref/world_stage.f32	d33021f1f9ac2de9f73d853719b3af4c54ab4ead	Apache-2.0	JAGE world stage placements from engine/water/tests/scenes/world_stage.cpp and the generated coast in engine/water/tests/make_coast.py
 engine/water/tests/scenes/ref/world_stage.u32	8b7dafece3debf573d1dad5d4559d8d7cce08c9e	Apache-2.0	JAGE counts and kinds in engine/water/tests/scenes/world_stage.cpp and engine/water/tests/test_render.cpp
 engine/weather/tests/fixtures/rain_game/assets/ground/ground.gltf	49ed882a46753b7c179fa2c4496be1a6d4b495a4	Apache-2.0	JAGE rain scene ground, engine/weather/tests/fixtures/rain_game
+templates/2d/assets/audio/pickup.wav	d5dbc1bed9d64629c5cef5eb513af84dc60024e4	Apache-2.0	JAGE pickup chime, cli/make_sprites.py
 templates/2d/assets/sprites/hero.png	1bc4c07b27d4f7d78a257a3b901846b818ef2949	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/assets/sprites/pickup.png	e6e07b2eb301e551b7af80a252bca0505d5eca33	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/assets/sprites/platform.png	591370264e56b2e597b438cf0c2f402303333911	Apache-2.0	JAGE pixel art, cli/make_sprites.py
-templates/2d/template.png	37ac5e3c95ea3b915c5ac6d4c0b2f84bba8563fa	Apache-2.0	JAGE gallery frame 60 from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
+templates/2d/assets/sprites/tiles.png	850bf1156658cb8f81d2d0cf6dc09965d74ad74f	Apache-2.0	JAGE pixel art tilesheet, cli/make_sprites.py
+templates/2d/template.png	41b25fac7cb42763ee537ec1931d0a7a76613b03	Apache-2.0	JAGE gallery picture from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
 templates/coop/assets/models/figure/figure.glb	4378e6c7f6485384f71ec57b19069a4f41a417a1	Apache-2.0	JAGE template figure in the green shirt, own work: model, textures and clips, manual 39
 templates/coop/template.png	a7f906ef7a3df9034b8d415ecac5244925e21839	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
 templates/game/assets/models/figure/figure.glb	36dbf55e661880179c0a496d4e611f3d7ab3bbad	Apache-2.0	JAGE template figure in the dark shirt, own work: model, textures and clips, manual 39

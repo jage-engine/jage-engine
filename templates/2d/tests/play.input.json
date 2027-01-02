@@ -1,1 +1,9 @@
-[{"frame": 10, "down": "D"}, {"frame": 50, "up": "D"}, {"frame": 65, "ui": "cache/play.ui.txt"}]
+[
+  {"frame": 3, "down": "D"},
+  {"frame": 60, "down": "Space"},
+  {"frame": 66, "up": "Space"},
+  {"frame": 124, "up": "D"},
+  {"frame": 124, "down": "A"},
+  {"frame": 165, "up": "A"},
+  {"frame": 175, "ui": "cache/play.ui.txt"}
+]

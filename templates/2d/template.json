@@ -4,7 +4,7 @@
   "id": "2d",
   "title": "2D platformer",
   "order": 15,
-  "description": "Run, jump and collect five gems.",
+  "description": "Painted tile room, 2D character, following camera, lantern light with shadow, sound and five gems.",
   "tags": [
     "2D",
     "C#"
@@ -13,22 +13,22 @@
   "editor_camera": {
     "x": 0,
     "y": 0,
-    "z": 9,
+    "z": 11,
     "yaw": 0,
     "pitch": 0,
     "fov": 50,
-    "focus": 9
+    "focus": 11
   },
   "tour": [
     {
       "anchor": "game",
-      "title": "Run and jump",
-      "text": "Press Play: move with A and D (or the left stick) and jump with Space to collect the five pick-ups."
+      "title": "Run, jump and win",
+      "text": "Press Play: move with A and D (or the left stick) and jump with Space up the ramp and onto the mossy ledge to collect all five gems."
     },
     {
       "anchor": "assets",
-      "title": "Make it yours",
-      "text": "The pictures are in assets/sprites. Replace one with your own under the same name, and the game shows it. How the hero runs and jumps is written in source/Game.cs."
+      "title": "Paint the room",
+      "text": "Open Window > Tile Palette to paint more turf, ramps and ledges onto the Tiles layer, move LanternLight to cast a new shadow, or edit source/Game.cs."
     }
   ]
 }

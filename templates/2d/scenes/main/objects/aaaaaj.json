@@ -5,8 +5,8 @@
   "components": {
     "Transform": {
       "position": [
-        -4.0,
-        -1.6,
+        -5.5,
+        -2.0,
         0.0
       ],
       "rotation": [
@@ -21,39 +21,94 @@
         1.0
       ]
     },
-    "SpriteRenderer": {
-      "sprite": "aa1d430640062b9a",
-      "color": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "flip_x": false,
-      "flip_y": false,
-      "draw_mode": "Simple",
-      "size": [
-        1.0,
-        1.0
-      ],
-      "sorting_layer": 0,
-      "order_in_layer": 10,
-      "sort_point": "Center",
-      "mask_interaction": "None",
-      "material": "b24a7c2e903d5f19",
-      "layers": 1
+    "CharacterMotor": {
+      "$v": 3,
+      "gravity": 22.0,
+      "jump_height": 2.65,
+      "walk_speed": 3.5,
+      "run_speed": 6.5,
+      "sprint_speed": 8.0,
+      "acceleration": 38.0,
+      "braking": 42.0,
+      "reversal": 52.0,
+      "step_height": 0.25,
+      "max_slope": 50.0,
+      "radius": 0.32,
+      "height": 0.92,
+      "drawn_on_ground": true
     },
-    "Mover": {
-      "vx": 0.0,
-      "vy": 0.0,
-      "speed": 5.0,
-      "jump_speed": 8.5,
-      "gravity": 20.0,
+    "Body2D": {
+      "one_way": false,
+      "drop_through": false
+    },
+    "TileFocus2D": {},
+    "AudioSource": {
+      "clip": "bb4a7c2e903d5f22",
+      "volume": 0.8,
+      "pitch": 1.0,
+      "loop": false,
+      "play_on_awake": false,
+      "mute": false,
+      "spatial_blend": 0.0
+    },
+    "Hero": {
+      "collected": 0,
+      "won": 0,
       "half_width": 0.38,
-      "half_height": 0.5,
-      "grounded": 1,
-      "collected": 0
+      "half_height": 0.5
     }
   },
-  "children": []
+  "children": [
+    {
+      "id": "aaaaak",
+      "stable": "2d01a8c4e5b79020",
+      "name": "HeroSprite",
+      "components": {
+        "Transform": {
+          "position": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "SpriteRenderer": {
+          "sprite": "aa1d430640062b9a",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "flip_x": false,
+          "flip_y": false,
+          "draw_mode": "Simple",
+          "size": [
+            1.0,
+            1.0
+          ],
+          "sorting_layer": 0,
+          "order_in_layer": 10,
+          "sort_point": "Center",
+          "mask_interaction": "None",
+          "material": "b24a7c2e903d5f19",
+          "layers": 1
+        },
+        "HeroVisual": {
+          "facing": 0
+        }
+      },
+      "children": []
+    }
+  ]
 }

@@ -1,12 +1,12 @@
 {
   "id": "aaaaad",
   "stable": "2d01a8c4e5b79013",
-  "name": "Ground",
+  "name": "Tiles",
   "components": {
     "Transform": {
       "position": [
         0.0,
-        -2.5,
+        0.0,
         0.0
       ],
       "rotation": [
@@ -21,32 +21,56 @@
         1.0
       ]
     },
-    "SpriteRenderer": {
-      "sprite": "3eb9c9340fa30e97",
-      "color": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
+    "TileLayer2D": {
+      "$v": 2,
+      "tile_set": "bd4a7c2e903d5f24",
+      "origin": [
+        -8.0,
+        -4.0
       ],
-      "flip_x": false,
-      "flip_y": false,
-      "draw_mode": "Sliced",
-      "size": [
-        13.0,
-        0.8
+      "center": [
+        0.0,
+        0.0
       ],
+      "cell_size": 1.0,
+      "depth": 0.0,
+      "radius": 1,
       "sorting_layer": 0,
-      "order_in_layer": 0,
-      "sort_point": "Center",
-      "mask_interaction": "None",
-      "material": "b24a7c2e903d5f19",
-      "layers": 1
-    },
-    "Platform": {
-      "half_width": 6.5,
-      "half_height": 0.4
+      "order": 0
     }
   },
-  "children": []
+  "children": [
+    {
+      "id": "aaaaae",
+      "stable": "2d01a8c4e5b79014",
+      "name": "TilesChunk",
+      "components": {
+        "TileChunk2D": {
+          "$v": 2,
+          "x": 0,
+          "y": 0,
+          "cells": "",
+          "rows": [
+            "3 2 2 2 2 2 2 2 2 2 2 2 2 2 2 3",
+            "3 1 1 1 1 2 2 2 2 2 1 1 1 1 1 3",
+            "3 . . . . 5:4 1 1 1 5 . . . . . 3",
+            "3 . . . . . . . . . . . . . . 3",
+            "3 . . . . . . . . . 10 4 11 . . 3",
+            "3 . . . . . . . . . . . . . . 3",
+            "3 . . . . . . . . . . . . . . 3",
+            "3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . ."
+          ]
+        }
+      },
+      "children": []
+    }
+  ]
 }

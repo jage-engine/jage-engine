@@ -1,5 +1,9 @@
 // __NAME__ tests on Jage.Testing: `jage script test --project <this project>` compiles and runs them (JAGE manual, chapter 39).
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
 using Jage;
 using Jage.Components;
 using Jage.Input;
@@ -9,119 +13,97 @@ using Jage.Testing;
 
 namespace __NAME__.Tests
 {
-    public class PlatformerTests
+    public class PlatformerTests : InputFixture
     {
         [Test]
-        public void AJumpRisesAndLandsOnAPlatform()
+        public void OverlapsPickupDetectsBodyAndGemContact()
         {
-            SolidBox[] solids =
-            {
-                new SolidBox(0f, -2.5f, 6.5f, 0.4f),
-                new SolidBox(2.2f, -0.8f, 1.4f, 0.25f),
-            };
-            BodyState body = new BodyState { X = 0f, Y = -1.6f, Grounded = true };
-            float peak = body.Y;
-            for (int f = 0; f < 60; ++f)
-            {
-                float move = f < 28 ? 1f : 0f;
-                body = Platformer.Step(body, move, f == 0, 5f, 8.5f, 20f, 0.38f, 0.5f, 1f / 60f, solids);
-                if (body.Y > peak) peak = body.Y;
-            }
-            Expect.True(peak > 0.1f);
-            Expect.True(body.Grounded);
-            Expect.Near(-0.05f, body.Y, 1e-3f);
+            Expect.True(PlatformerRules.OverlapsPickup(0f, -2f, 0.38f, 0.5f, 0.6f, -1.5f, 0.55f));
+            Expect.False(PlatformerRules.OverlapsPickup(0f, -2f, 0.38f, 0.5f, 2.0f, -1.5f, 0.55f));
         }
 
         [Test]
-        public void AWallStopsHorizontalMovement()
+        public void HasWonRequiresEveryGemInTheRoom()
         {
-            SolidBox[] solids =
-            {
-                new SolidBox(0f, -2.5f, 6.5f, 0.4f),
-                new SolidBox(2.0f, -1.0f, 0.25f, 1.5f),
-            };
-            BodyState body = new BodyState { X = 0f, Y = -1.6f, Grounded = true };
-            for (int f = 0; f < 60; ++f)
-            {
-                body = Platformer.Step(body, 1f, false, 5f, 8.5f, 20f, 0.38f, 0.5f, 1f / 60f, solids);
-            }
-            Expect.Near(2.0f - 0.25f - 0.38f, body.X, 1e-3f);
-            Expect.Near(0f, body.Vx, 1e-4f);
-        }
-
-        [Test]
-        public void WalkingIntoAStepNeverLiftsTheBodyOntoIt()
-        {
-            SolidBox[] solids =
-            {
-                new SolidBox(0f, -2.5f, 6.5f, 0.4f),
-                new SolidBox(4.3f, -0.9f, 1.2f, 0.25f),
-            };
-            for (int side = -1; side <= 1; side += 2)
-            {
-                BodyState body = new BodyState { X = 4.3f + side * 2f, Y = -1.6f, Grounded = true };
-                for (int f = 0; f < 120; ++f)
-                {
-                    body = Platformer.Step(body, -side, false, 5f, 8.5f, 20f, 0.38f, 0.5f, 1f / 60f, solids);
-                    Expect.Near(-1.6f, body.Y, 1e-3f);
-                }
-                Expect.Near(4.3f + side * (1.2f + 0.38f), body.X, 1e-3f);
-            }
+            Expect.False(PlatformerRules.HasWon(0, 0));
+            Expect.False(PlatformerRules.HasWon(4, 5));
+            Expect.True(PlatformerRules.HasWon(5, 5));
         }
 
         [FrameTest]
-        public IEnumerator WalkingRightCollectsTheFirstPickup()
+        public IEnumerator RecordedKeysPlayTheRoomAndWin()
         {
             World world = TestRun.World;
-            Entity ground = world.Create<Platform, Transform>();
-            world.Get<Transform>(ground).position = new Vec3(0f, -2.5f, 0f);
-            world.Get<Platform>(ground).half_width = 6.5f;
-            world.Get<Platform>(ground).half_height = 0.4f;
+            Scene scene = Scenes.Load(world, "main");
+            Expect.True(scene.IsValid, "main scene did not load");
 
-            Entity hero = world.Create<Mover, Transform>();
-            world.Get<Transform>(hero).position = new Vec3(-4.0f, -1.6f, 0f);
-            ref Mover m = ref world.Get<Mover>(hero);
-            m.speed = 5.0f;
-            m.jump_speed = 8.5f;
-            m.gravity = 20.0f;
-            m.half_width = 0.38f;
-            m.half_height = 0.5f;
-            m.grounded = 1;
-
-            Entity pickup = world.Create<Pickup, Transform>();
-            world.Get<Transform>(pickup).position = new Vec3(-1.6f, -1.55f, 0f);
-            world.Get<Pickup>(pickup).radius = 0.55f;
+            string scriptPath = Path.Combine(Application.DataPath, "tests", "play.input.json");
+            Expect.True(File.Exists(scriptPath), "tests/play.input.json not found");
+            var events = new List<(int Frame, Key Key, bool Down)>();
+            int lastFrame = 0;
+            using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(scriptPath)))
+            {
+                foreach (JsonElement row in doc.RootElement.EnumerateArray())
+                {
+                    int frame = row.GetProperty("frame").GetInt32();
+                    if (frame > lastFrame) lastFrame = frame;
+                    if (row.TryGetProperty("down", out JsonElement down))
+                        events.Add((frame, ParseKey(down.GetString()!), true));
+                    else if (row.TryGetProperty("up", out JsonElement up))
+                        events.Add((frame, ParseKey(up.GetString()!), false));
+                }
+            }
 
             Keyboard kb = Keyboard.Current!;
-            Input.Inject(kb, new KeyboardState(Key.D));
-            yield return Wait.Seconds(0.6f);
+            var held = new HashSet<Key>();
+            int totalFrames = Math.Max(lastFrame, 180);
+            for (int frame = 1; frame <= totalFrames; ++frame)
+            {
+                bool changed = false;
+                for (int i = 0; i < events.Count; ++i)
+                {
+                    if (events[i].Frame != frame) continue;
+                    if (events[i].Down) changed |= held.Add(events[i].Key);
+                    else changed |= held.Remove(events[i].Key);
+                }
+                if (changed)
+                {
+                    var keys = new Key[held.Count];
+                    held.CopyTo(keys);
+                    Input.Inject(kb, new KeyboardState(keys));
+                }
+                yield return Wait.Frames(1);
+            }
             Input.Inject(kb, new KeyboardState());
-            yield return Wait.Frames(1);
 
-            Expect.Equal(1, world.Get<Pickup>(pickup).collected);
-            Expect.Equal(1, world.Get<Mover>(hero).collected);
-        }
+            int collected = 0, won = 0;
+            uint chimes = 0;
+            using (Query heroes = world.Query<Hero, AudioSource>())
+            {
+                foreach (var chunk in heroes.Chunks)
+                {
+                    if (chunk.Count == 0) continue;
+                    collected = chunk.Get<Hero>()[0].collected;
+                    won = chunk.Get<Hero>()[0].won;
+                    chimes = chunk.Get<AudioSource>()[0].play_serial;
+                }
+            }
 
-        [FrameTest]
-        public IEnumerator AScaledPlatformCarriesTheHeroUpToItsEnd()
-        {
-            World world = TestRun.World;
-            Entity platform = world.Create<Platform, Transform>();
-            world.Get<Transform>(platform).scale = new Vec3(2f, 3f, 1f);
-            world.Get<Platform>(platform).half_width = 1.4f;
-            world.Get<Platform>(platform).half_height = 0.25f;
+            float camX = -999f;
+            using (Query cameras = world.Query<Camera2D, Transform>())
+            {
+                foreach (var chunk in cameras.Chunks)
+                {
+                    if (chunk.Count == 0) continue;
+                    camX = chunk.Get<Transform>()[0].position.x;
+                }
+            }
 
-            Entity hero = world.Create<Mover, Transform>();
-            world.Get<Transform>(hero).position = new Vec3(2.7f, 1.6f, 0f);
-            ref Mover m = ref world.Get<Mover>(hero);
-            m.gravity = 20.0f;
-            m.half_width = 0.38f;
-            m.half_height = 0.5f;
-
-            yield return Wait.Seconds(0.6f);
-
-            Expect.Near(3f * 0.25f + 0.5f, world.Get<Transform>(hero).position.y, 1e-3f);
-            Expect.Equal(1, world.Get<Mover>(hero).grounded);
+            Expect.Equal(5, collected);
+            Expect.Equal(1, won);
+            Expect.Equal(5u, chimes);
+            Expect.True(camX > -1.0f, "Camera2D did not follow Hero across the room");
+            Expect.NotEqual(0UL, world.Hash);
         }
 
         [Test]
@@ -130,5 +112,13 @@ namespace __NAME__.Tests
             Expect.NotEmpty(Application.Version);
             Expect.NotEqual(Application.EngineVersion, Application.Version);
         }
+
+        private static Key ParseKey(string name) => name switch
+        {
+            "A" => Key.A,
+            "D" => Key.D,
+            "Space" => Key.Space,
+            _ => throw new InvalidOperationException("unexpected key in tests/play.input.json: " + name),
+        };
     }
 }

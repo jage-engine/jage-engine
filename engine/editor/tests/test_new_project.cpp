@@ -342,7 +342,7 @@ JAGE_TEST(new_project, the_empty_project_starts_with_a_camera_and_a_sun) {
     JAGE_CHECK(!ed::check_new_project(taken, "Taken", "empty").ok && !p::exists(p::join(taken, "project.json")));
 }
 
-// 2d: an orthographic sprite platformer with platforms, character, five pick-ups, controls, HUD and tour steps (manual 39, "Template 2d")
+// 2d: a painted tile platformer on TileLayer2D, CharacterMotor + Body2D, Camera2D, Light2D + Occluder2D, AudioSource, HUD and tour steps (manual 39, "Template 2d")
 JAGE_TEST(new_project, the_2d_template_is_an_orthographic_sprite_platformer) {
     const ed::ProjectTemplate* tpl = nullptr;
     const std::vector<ed::ProjectTemplate> all = ed::project_templates();
@@ -361,35 +361,61 @@ JAGE_TEST(new_project, the_2d_template_is_an_orthographic_sprite_platformer) {
     JAGE_CHECK(j::parse(text_of(p::join(app, "project.json")), project, perr));
     JAGE_CHECK(j::parse(text_of(p::join(app, "assets.manifest.json")), manifest, perr));
     JAGE_CHECK(j::parse(text_of(p::join(app, "scenes/main/objects/aaaaab.json")), cam_doc, perr));
-    const j::Value* cam = cam_doc.find("components") != nullptr ? cam_doc.find("components")->find("Camera") : nullptr;
+    const j::Value* cam_parts = cam_doc.find("components");
+    const j::Value* cam = cam_parts != nullptr ? cam_parts->find("Camera") : nullptr;
+    const j::Value* cam2d = cam_parts != nullptr ? cam_parts->find("Camera2D") : nullptr;
     JAGE_CHECK(cam != nullptr && cam->find("orthographic") != nullptr && cam->find("orthographic")->as_bool() &&
                cam->find("clear_flags") != nullptr && cam->find("clear_flags")->as_string() == "SolidColor" &&
                cam->find("post_processing") != nullptr && !cam->find("post_processing")->as_bool());
+    JAGE_CHECK(cam2d != nullptr && cam2d->find("reference_width") != nullptr && cam2d->find("reference_width")->as_int() == 320 &&
+               cam2d->find("reference_height") != nullptr && cam2d->find("reference_height")->as_int() == 180 &&
+               cam2d->find("target") != nullptr && cam2d->find("target")->as_string() == "aaaaaj");
     const j::Value* entries = manifest.find("entries");
     JAGE_CHECK(entries != nullptr && entries->type() == j::Type::Array);
     if (entries != nullptr && entries->type() == j::Type::Array) {
         std::vector<std::string> paths;
         for (const j::Value& e : entries->as_array()) if (const j::Value* path = e.find("path")) paths.push_back(path->as_string());
-        for (const char* need : {"sprites/hero.png", "sprites/platform.png", "sprites/pickup.png", "materials/sprite.material.json",
-                                 "input/controls.actions.json", "ui/hud.xml", "ui/hud.uss", "ui/credits.json", "ui/credits.xml", "ui/credits.uss"})
+        for (const char* need : {"audio/pickup.wav", "sprites/hero.png", "sprites/platform.png", "sprites/pickup.png", "sprites/tiles.png",
+                                 "tilesets/level.tileset.json", "materials/sprite.material.json", "input/controls.actions.json",
+                                 "ui/hud.xml", "ui/hud.uss", "ui/credits.json", "ui/credits.xml", "ui/credits.uss"})
             JAGE_CHECK(std::find(paths.begin(), paths.end(), need) != paths.end());
     }
-    // the editor's first view holds every sprite of the level, in the Scene view of a 1440 x 900 window (840 x 495)
+    // the editor's first view holds every tile and sprite of the room, in the Scene view of a 1440 x 900 window (840 x 495)
     const double high = static_cast<double>(tpl->camera.z * std::tan(tpl->camera.fov * 3.14159265f / 360.0f)), wide = high * 840.0 / 495.0;
     std::vector<p::FileInfo> objects;
-    int sprites = 0;
+    int sprites = 0, tile_layers = 0, lights_2d = 0, occluders_2d = 0, motors = 0;
     JAGE_CHECK(tpl->has_camera && !tpl->camera.orthographic && p::list_directory(p::join(app, "scenes/main/objects"), objects));
+    JAGE_CHECK(8.0 < wide && 4.0 < high);
+    std::function<void(const j::Value&, double, double)> walk = [&](const j::Value& node, double px, double py) {
+        const j::Value* parts = node.find("components");
+        double nx = px, ny = py;
+        if (parts != nullptr) {
+            if (const j::Value* tr = parts->find("Transform")) {
+                if (const j::Value* pos = tr->find("position"); pos != nullptr && pos->type() == j::Type::Array && pos->as_array().size() >= 2) {
+                    nx += pos->as_array()[0].as_double();
+                    ny += pos->as_array()[1].as_double();
+                }
+            }
+            if (const j::Value* sprite = parts->find("SpriteRenderer")) {
+                ++sprites;
+                const j::Array& size = sprite->find("size")->as_array();
+                JAGE_CHECK(std::fabs(nx - static_cast<double>(tpl->camera.x)) + size[0].as_double() / 2 < wide &&
+                           std::fabs(ny - static_cast<double>(tpl->camera.y)) + size[1].as_double() / 2 < high);
+            }
+            if (parts->find("TileLayer2D") != nullptr) ++tile_layers;
+            if (parts->find("Light2D") != nullptr) ++lights_2d;
+            if (parts->find("Occluder2D") != nullptr) ++occluders_2d;
+            if (parts->find("CharacterMotor") != nullptr && parts->find("Body2D") != nullptr && parts->find("TileFocus2D") != nullptr && parts->find("AudioSource") != nullptr) ++motors;
+        }
+        if (const j::Value* kids = node.find("children"); kids != nullptr && kids->type() == j::Type::Array)
+            for (const j::Value& k : kids->as_array()) walk(k, nx, ny);
+    };
     for (const p::FileInfo& o : objects) {
         j::Value object;
         JAGE_CHECK(j::parse(text_of(p::join(app, "scenes/main/objects/" + o.name)), object, perr));
-        const j::Value* parts = object.find("components");
-        const j::Value* sprite = parts != nullptr ? parts->find("SpriteRenderer") : nullptr;
-        if (sprite == nullptr) continue;
-        ++sprites;
-        const j::Array &size = sprite->find("size")->as_array(), &at = parts->find("Transform")->find("position")->as_array();
-        JAGE_CHECK(std::fabs(at[0].as_double() - static_cast<double>(tpl->camera.x)) + size[0].as_double() / 2 < wide && std::fabs(at[1].as_double() - static_cast<double>(tpl->camera.y)) + size[1].as_double() / 2 < high);
+        walk(object, 0.0, 0.0);
     }
-    JAGE_CHECK(sprites == 12);
+    JAGE_CHECK(sprites == 6 && tile_layers == 3 && lights_2d == 2 && occluders_2d == 1 && motors == 1);
     JAGE_CHECK(has(text_of(p::join(app, "source/Game.cs")), "namespace Hop") &&
                has(text_of(p::join(app, "tests/PlatformerTests.cs")), "namespace Hop.Tests"));
     (void)p::remove_directory(root_dir.path());

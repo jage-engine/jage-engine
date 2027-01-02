@@ -1,12 +1,12 @@
 {
   "id": "aaaaai",
   "stable": "2d01a8c4e5b79018",
-  "name": "StepRight",
+  "name": "ShadowEdge",
   "components": {
     "Transform": {
       "position": [
-        4.3,
-        -0.9,
+        3.5,
+        0.5,
         0.0
       ],
       "rotation": [
@@ -21,31 +21,16 @@
         1.0
       ]
     },
-    "SpriteRenderer": {
-      "sprite": "3eb9c9340fa30e97",
-      "color": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
+    "Occluder2D": {
+      "a": [
+        -1.45,
+        0.0
       ],
-      "flip_x": false,
-      "flip_y": false,
-      "draw_mode": "Sliced",
-      "size": [
-        2.4,
-        0.5
+      "b": [
+        1.45,
+        0.0
       ],
-      "sorting_layer": 0,
-      "order_in_layer": 0,
-      "sort_point": "Center",
-      "mask_interaction": "None",
-      "material": "b24a7c2e903d5f19",
       "layers": 1
-    },
-    "Platform": {
-      "half_width": 1.2,
-      "half_height": 0.25
     }
   },
   "children": []

@@ -1,0 +1,46 @@
+{
+  "id": "aaaaas",
+  "stable": "2d01a8c4e5b79023",
+  "name": "AmbientLight",
+  "components": {
+    "Transform": {
+      "position": [
+        0.0,
+        4.3,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "Light2D": {
+      "kind": "Directional",
+      "color": [
+        0.72,
+        0.84,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.22,
+      "range": 1.5,
+      "height": 10.0,
+      "direction": [
+        0.0,
+        -1.0
+      ],
+      "cone": 60.0,
+      "softness": 0.0,
+      "layers": 1,
+      "shadows": false
+    }
+  },
+  "children": []
+}

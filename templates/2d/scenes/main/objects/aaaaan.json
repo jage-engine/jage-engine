@@ -1,12 +1,12 @@
 {
   "id": "aaaaan",
-  "stable": "2d01a8c4e5b7901d",
-  "name": "Pickup4",
+  "stable": "2d01a8c4e5b7901c",
+  "name": "Pickup3",
   "components": {
     "Transform": {
       "position": [
-        1.0,
-        0.95,
+        3.5,
+        1.55,
         0.0
       ],
       "rotation": [

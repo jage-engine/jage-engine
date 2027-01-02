@@ -2,11 +2,13 @@
   --ink: #f4f6ff;
   --accent: #ffd652;
   --dim: #9ab2d4;
+  --win: #96f5bf;
 }
 
 .root { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .title { position: absolute; left: 0; right: 0; top: 20px; text-align: center; color: var(--dim); font-size: 24px; letter-spacing: 5px; -unity-font-style: bold; }
 .count { position: absolute; left: 0; right: 0; top: 52px; text-align: center; color: var(--accent); font-size: 56px; -unity-font-style: bold; }
+.win { position: absolute; left: 0; right: 0; top: 122px; text-align: center; color: var(--win); font-size: 36px; letter-spacing: 6px; -unity-font-style: bold; }
 .hint { position: absolute; left: 40px; bottom: 26px; color: var(--dim); font-size: 16px; letter-spacing: 1px; }
 .version { position: absolute; right: 40px; bottom: 26px; color: var(--dim); font-size: 16px; letter-spacing: 1px; }
 .credits { position: absolute; right: 40px; top: 18px; min-height: 44px; margin: 0; padding: 0 12px; color: var(--dim); background-color: transparent; border-width: 0; font-size: 16px; letter-spacing: 1px; }

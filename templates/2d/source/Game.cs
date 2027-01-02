@@ -1,6 +1,7 @@
-// __NAME__: a 2D platformer template with sprite platforms, a character, five pick-ups and a HUD (JAGE manual, chapter 39).
+// __NAME__: a 2D platformer template on JAGE's TileLayer2D, CharacterMotor, Body2D, Camera2D, Light2D and AudioSource (JAGE manual, chapter 39).
 using System;
 using Jage;
+using Jage.Audio;
 using Jage.Components;
 using Jage.Input;
 using Jage.UI;
@@ -9,60 +10,29 @@ using Jage.UI;
 
 namespace __NAME__
 {
-    // The player character: horizontal speed, jump speed, gravity, box half-extents and collected count.
-    [Component("Mover")]
-    public partial struct Mover
+    // The player character's run state: pickup bounds, collected count and win flag.
+    [Component("Hero")]
+    public partial struct Hero
     {
-        public float vx;
-        public float vy;
-        public float speed;
-        public float jump_speed;
-        public float gravity;
-        public float half_width;
-        public float half_height;
-        public int grounded;
         public int collected;
-    }
-
-    // A solid axis-aligned sprite platform: its half-extents, which the Transform's scale multiplies.
-    [Component("Platform")]
-    public partial struct Platform
-    {
+        public int won;
         public float half_width;
         public float half_height;
     }
 
-    // A collectible pick-up in the level.
+    // Marks the Hero's child sprite so MoveSystem flips it without turning the CharacterMotor.
+    [Component("HeroVisual")]
+    public partial struct HeroVisual
+    {
+        public int facing;
+    }
+
+    // A collectible gem in the level.
     [Component("Pickup")]
     public partial struct Pickup
     {
         public float radius;
         public int collected;
-    }
-
-    public readonly struct SolidBox
-    {
-        public readonly float X;
-        public readonly float Y;
-        public readonly float HalfWidth;
-        public readonly float HalfHeight;
-
-        public SolidBox(float x, float y, float halfWidth, float halfHeight)
-        {
-            X = x;
-            Y = y;
-            HalfWidth = halfWidth;
-            HalfHeight = halfHeight;
-        }
-    }
-
-    public struct BodyState
-    {
-        public float X;
-        public float Y;
-        public float Vx;
-        public float Vy;
-        public bool Grounded;
     }
 
     public sealed class Game : IGame
@@ -78,97 +48,37 @@ namespace __NAME__
         }
     }
 
-    // Plain arithmetic platformer rule so tests run it directly without a world.
-    public static class Platformer
+    // Plain arithmetic rules so unit tests run them directly without a world.
+    public static class PlatformerRules
     {
-        // A contact thinner than this is a touch: rounding after a push out never counts as an overlap on the other axis.
-        private const float Skin = 1e-3f;
-
-        public static BodyState Step(
-            BodyState body,
-            float moveInput,
-            bool jumpPressed,
-            float speed,
-            float jumpSpeed,
-            float gravity,
-            float halfWidth,
-            float halfHeight,
-            float dt,
-            ReadOnlySpan<SolidBox> solids)
+        public static bool OverlapsPickup(float feetX, float feetY, float halfWidth, float halfHeight, float gemX, float gemY, float radius)
         {
-            float clamped = moveInput < -1f ? -1f : (moveInput > 1f ? 1f : moveInput);
-            body.Vx = clamped * speed;
-            body.X += body.Vx * dt;
-            for (int i = 0; i < solids.Length; ++i)
-            {
-                SolidBox s = solids[i];
-                if (!Overlaps(body.X, body.Y, halfWidth, halfHeight - Skin, s.X, s.Y, s.HalfWidth, s.HalfHeight)) continue;
-                if (body.Vx > 0f) body.X = s.X - s.HalfWidth - halfWidth;
-                else if (body.Vx < 0f) body.X = s.X + s.HalfWidth + halfWidth;
-                body.Vx = 0f;
-            }
-
-            if (body.Grounded && jumpPressed)
-            {
-                body.Vy = jumpSpeed;
-                body.Grounded = false;
-            }
-            body.Vy -= gravity * dt;
-            body.Y += body.Vy * dt;
-            body.Grounded = false;
-
-            for (int i = 0; i < solids.Length; ++i)
-            {
-                SolidBox s = solids[i];
-                if (!Overlaps(body.X, body.Y, halfWidth - Skin, halfHeight, s.X, s.Y, s.HalfWidth, s.HalfHeight)) continue;
-                if (body.Vy <= 0f)
-                {
-                    body.Y = s.Y + s.HalfHeight + halfHeight;
-                    body.Vy = 0f;
-                    body.Grounded = true;
-                }
-                else
-                {
-                    body.Y = s.Y - s.HalfHeight - halfHeight;
-                    body.Vy = 0f;
-                }
-            }
-            return body;
-        }
-
-        public static bool OverlapsPickup(float px, float py, float halfWidth, float halfHeight, float cx, float cy, float radius)
-        {
-            float dx = MathF.Max(MathF.Abs(cx - px) - halfWidth, 0f);
-            float dy = MathF.Max(MathF.Abs(cy - py) - halfHeight, 0f);
+            float centerY = feetY + halfHeight;
+            float dx = MathF.Max(MathF.Abs(gemX - feetX) - halfWidth, 0f);
+            float dy = MathF.Max(MathF.Abs(gemY - centerY) - halfHeight, 0f);
             return dx * dx + dy * dy <= radius * radius;
         }
 
-        private static bool Overlaps(float ax, float ay, float ahw, float ahh, float bx, float by, float bhw, float bhh)
-        {
-            return MathF.Abs(ax - bx) < ahw + bhw && MathF.Abs(ay - by) < ahh + bhh;
-        }
+        public static bool HasWon(int collected, int total) => total > 0 && collected >= total;
     }
 
-    // Moves every Mover against the scene's Platform boxes using the Move and Jump actions.
+    // Drives Hero's CharacterMotor in XY against the painted TileLayer2D using Move and Jump actions.
     public sealed class MoveSystem : ISystem
     {
-        private Query _movers;
-        private Query _platforms;
-        private World _world;
+        private Query _heroes;
+        private Query _visuals;
         private InputActionMap? _controls;
         private InputAction? _move;
         private InputAction? _jump;
-        private SolidBox[] _solids = new SolidBox[16];
 
-        public void Declare(SystemBuilder b) => b.Name("__NAME__.move").Doc("steps every Mover with Platformer.Step");
+        public void Declare(SystemBuilder b) => b.Name("__NAME__.move").Doc("drives Hero's 2D CharacterMotor from Move and Jump");
 
         public void OnCreate(World world)
         {
-            _world = world;
-            _movers = world.Query<Mover, Transform>();
-            _platforms = world.Query<Platform, Transform>();
+            _heroes = world.Query<Hero, CharacterMotor, Transform>();
+            _visuals = world.Query<HeroVisual, SpriteRenderer>();
             string? json = Assets.Text(Assets.FindPath("input/controls.actions.json"));
-            if (json != null && InputActionMap.TryParse(json, out var map, out string error))
+            if (json != null && InputActionMap.TryParse(json, out var map, out string _))
             {
                 _controls = map;
                 map.Enable();
@@ -186,55 +96,30 @@ namespace __NAME__
 
         public void OnUpdate(ref SystemContext ctx)
         {
-            int count = 0;
-            foreach (var chunk in _platforms.Chunks)
+            float moveInput = _move != null ? _move.Value : 0f;
+            bool jumpPressed = _jump != null && _jump.IsPressed;
+            MotorInput input = new MotorInput
             {
-                var plats = chunk.Get<Platform>();
-                var transforms = chunk.Get<Transform>();
+                x = Math.Clamp(moveInput, -1f, 1f),
+                gait = Gait.Run,
+                jump = jumpPressed,
+            };
+
+            foreach (var chunk in _heroes.Chunks)
+            {
                 for (int i = 0; i < chunk.Count; ++i)
                 {
-                    if (count == _solids.Length)
-                    {
-#pragma warning disable JAGE0001
-                        Array.Resize(ref _solids, _solids.Length * 2);
-#pragma warning restore JAGE0001
-                    }
-                    Vec3 at = transforms[i].position;
-                    Vec3 scale = transforms[i].scale;
-                    _solids[count++] = new SolidBox(at.x, at.y, plats[i].half_width * MathF.Abs(scale.x), plats[i].half_height * MathF.Abs(scale.y));
+                    Physics.MotorStep(ctx.World, chunk.Entities[i], in input, ctx.DeltaTime);
                 }
             }
 
-            float moveInput = _move != null ? _move.Value : 0f;
-            bool jumpPressed = _jump != null && _jump.IsPressed;
-            ReadOnlySpan<SolidBox> solids = _solids.AsSpan(0, count);
-
-            foreach (var chunk in _movers.Chunks)
+            if (moveInput < -0.05f || moveInput > 0.05f)
             {
-                var movers = chunk.Get<Mover>();
-                var transforms = chunk.Get<Transform>();
-                for (int i = 0; i < chunk.Count; ++i)
+                bool faceLeft = moveInput < 0f;
+                foreach (var chunk in _visuals.Chunks)
                 {
-                    ref Mover m = ref movers[i];
-                    ref Transform t = ref transforms[i];
-                    BodyState state = new BodyState
-                    {
-                        X = t.position.x,
-                        Y = t.position.y,
-                        Vx = m.vx,
-                        Vy = m.vy,
-                        Grounded = m.grounded != 0,
-                    };
-                    state = Platformer.Step(state, moveInput, jumpPressed, m.speed, m.jump_speed, m.gravity, m.half_width, m.half_height, ctx.DeltaTime, solids);
-                    t.position.x = state.X;
-                    t.position.y = state.Y;
-                    m.vx = state.Vx;
-                    m.vy = state.Vy;
-                    m.grounded = state.Grounded ? 1 : 0;
-                    if (_world.Has<SpriteRenderer>(chunk.Entities[i]) && (moveInput < -0.05f || moveInput > 0.05f))
-                    {
-                        _world.Get<SpriteRenderer>(chunk.Entities[i]).flip_x = moveInput < 0f;
-                    }
+                    var sprites = chunk.Get<SpriteRenderer>();
+                    for (int i = 0; i < chunk.Count; ++i) sprites[i].flip_x = faceLeft;
                 }
             }
         }
@@ -242,37 +127,41 @@ namespace __NAME__
         public void OnDestroy()
         {
             _controls?.Dispose();
-            _movers.Dispose();
-            _platforms.Dispose();
+            _heroes.Dispose();
+            _visuals.Dispose();
         }
     }
 
-    // Collects pick-ups overlapped by a Mover and hides their sprites.
+    // Collects overlapped Pickups, plays the chime AudioSource and marks the level won.
     public sealed class PickupSystem : ISystem
     {
-        private Query _movers;
+        private Query _heroes;
         private Query _pickups;
         private World _world;
 
-        public void Declare(SystemBuilder b) => b.Name("__NAME__.pickup").Order(10).Doc("collects overlapped Pickups");
+        public void Declare(SystemBuilder b) => b.Name("__NAME__.pickup").Order(10).Doc("collects overlapped Pickups and plays the chime");
 
         public void OnCreate(World world)
         {
             _world = world;
-            _movers = world.Query<Mover, Transform>();
+            _heroes = world.Query<Hero, Transform>();
             _pickups = world.Query<Pickup, Transform>();
         }
 
         public void OnUpdate(ref SystemContext ctx)
         {
-            foreach (var mChunk in _movers.Chunks)
+            int total = 0;
+            foreach (var pChunk in _pickups.Chunks) total += pChunk.Count;
+
+            foreach (var hChunk in _heroes.Chunks)
             {
-                var movers = mChunk.Get<Mover>();
-                var mTransforms = mChunk.Get<Transform>();
-                for (int mi = 0; mi < mChunk.Count; ++mi)
+                var heroes = hChunk.Get<Hero>();
+                var hTransforms = hChunk.Get<Transform>();
+                for (int hi = 0; hi < hChunk.Count; ++hi)
                 {
-                    ref Mover m = ref movers[mi];
-                    Vec3 mp = mTransforms[mi].position;
+                    ref Hero h = ref heroes[hi];
+                    Entity heroEntity = hChunk.Entities[hi];
+                    Vec3 hp = hTransforms[hi].position;
                     foreach (var pChunk in _pickups.Chunks)
                     {
                         var pickups = pChunk.Get<Pickup>();
@@ -282,43 +171,50 @@ namespace __NAME__
                             ref Pickup p = ref pickups[pi];
                             if (p.collected != 0) continue;
                             Vec3 pp = pTransforms[pi].position;
-                            if (!Platformer.OverlapsPickup(mp.x, mp.y, m.half_width, m.half_height, pp.x, pp.y, p.radius)) continue;
+                            if (!PlatformerRules.OverlapsPickup(hp.x, hp.y, h.half_width, h.half_height, pp.x, pp.y, p.radius)) continue;
                             p.collected = 1;
-                            m.collected += 1;
+                            h.collected += 1;
                             if (_world.Has<SpriteRenderer>(pChunk.Entities[pi]))
                             {
                                 _world.Get<SpriteRenderer>(pChunk.Entities[pi]).layers = 0u;
                             }
+                            if (_world.Has<AudioSource>(heroEntity))
+                            {
+                                AudioSources.Play(_world, heroEntity);
+                            }
                         }
                     }
+                    if (PlatformerRules.HasWon(h.collected, total)) h.won = 1;
                 }
             }
         }
 
         public void OnDestroy()
         {
-            _movers.Dispose();
+            _heroes.Dispose();
             _pickups.Dispose();
         }
     }
 
-    // Shows the collected pick-up count in the HUD label.
+    // Shows the collected count and win banner in the HUD labels.
     public sealed class HudSystem : ISystem
     {
-        private Query _movers;
+        private Query _heroes;
         private Query _pickups;
         private Query _huds;
         private World _world;
         private Label? _count;
+        private Label? _win;
         private int _shownCollected = -1;
         private int _shownTotal = -1;
+        private int _shownWon = -1;
 
-        public void Declare(SystemBuilder b) => b.Name("__NAME__.hud").Group(SystemGroup.Presentation).Doc("shows the collected count in the HUD");
+        public void Declare(SystemBuilder b) => b.Name("__NAME__.hud").Group(SystemGroup.Presentation).Doc("shows the collected count and win banner in the HUD");
 
         public void OnCreate(World world)
         {
             _world = world;
-            _movers = world.Query<Mover>();
+            _heroes = world.Query<Hero>();
             _pickups = world.Query<Pickup>();
             _huds = world.Query<UiDocument>();
             FindHud();
@@ -332,6 +228,7 @@ namespace __NAME__
                 Document? document = EntityDocuments.Get(_world, chunk.Entities[0]);
                 if (document == null) return;
                 _count = document.Root.Find("count") as Label;
+                _win = document.Root.Find("win") as Label;
                 if (document.Root.Find("version") is Label version) version.Text = Application.Version;
                 if (document.Root.Find("credits") is Button credits) credits.Clicked += CreditsSystem.Open;
                 return;
@@ -340,27 +237,34 @@ namespace __NAME__
 
         public void OnUpdate(ref SystemContext ctx)
         {
-            if (_count is not { IsAlive: true }) { _count = null; _shownCollected = -1; _shownTotal = -1; FindHud(); }
+            if (_count is not { IsAlive: true }) { _count = null; _win = null; _shownCollected = -1; _shownTotal = -1; _shownWon = -1; FindHud(); }
             if (_count == null) return;
             int total = 0;
             foreach (var chunk in _pickups.Chunks) total += chunk.Count;
-            foreach (var chunk in _movers.Chunks)
+            foreach (var chunk in _heroes.Chunks)
             {
                 if (chunk.Count == 0) continue;
-                int collected = chunk.Get<Mover>()[0].collected;
-                if (collected == _shownCollected && total == _shownTotal) return;
-                _shownCollected = collected;
-                _shownTotal = total;
+                ref readonly Hero h = ref chunk.Get<Hero>()[0];
+                if (h.collected != _shownCollected || total != _shownTotal)
+                {
+                    _shownCollected = h.collected;
+                    _shownTotal = total;
 #pragma warning disable JAGE0001
-                _count.Text = collected + " / " + total;
+                    _count.Text = h.collected + " / " + total;
 #pragma warning restore JAGE0001
+                }
+                if (_win != null && h.won != _shownWon)
+                {
+                    _shownWon = h.won;
+                    _win.Text = h.won != 0 ? "YOU WIN" : "";
+                }
                 return;
             }
         }
 
         public void OnDestroy()
         {
-            _movers.Dispose();
+            _heroes.Dispose();
             _pickups.Dispose();
             _huds.Dispose();
         }

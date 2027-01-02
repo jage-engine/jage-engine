@@ -1,0 +1,138 @@
+{
+  "format": "jage-tileset",
+  "version": 1,
+  "name": "Level",
+  "columns": 4,
+  "tiles": [
+    {
+      "id": 1,
+      "name": "turf",
+      "sprite": "5b605abb1236c270",
+      "prefab": "",
+      "solid": true,
+      "shape": "full",
+      "order": 0
+    },
+    {
+      "id": 2,
+      "name": "subsoil",
+      "sprite": "5b605bbb1236bc03",
+      "prefab": "",
+      "solid": true,
+      "shape": "full",
+      "order": 1
+    },
+    {
+      "id": 3,
+      "name": "brick",
+      "sprite": "5b6054bb1236bece",
+      "prefab": "",
+      "solid": true,
+      "shape": "full",
+      "order": 2
+    },
+    {
+      "id": 5,
+      "name": "ramp",
+      "sprite": "5b6056bb1236bb24",
+      "prefab": "",
+      "solid": true,
+      "shape": "slope_bl",
+      "order": 3
+    },
+    {
+      "id": 10,
+      "name": "ledge_left",
+      "sprite": "5b6053bb1236b2ab",
+      "prefab": "",
+      "solid": true,
+      "shape": "half_top",
+      "order": 4
+    },
+    {
+      "id": 4,
+      "name": "ledge",
+      "sprite": "5b6055bb1236b899",
+      "prefab": "",
+      "solid": true,
+      "shape": "half_top",
+      "order": 5
+    },
+    {
+      "id": 11,
+      "name": "ledge_right",
+      "sprite": "993a5b2dd6c45259",
+      "prefab": "",
+      "solid": true,
+      "shape": "half_top",
+      "order": 6
+    },
+    {
+      "id": 8,
+      "name": "tuft",
+      "sprite": "5b6051bb1236b64d",
+      "prefab": "",
+      "solid": false,
+      "shape": "none",
+      "order": 7
+    },
+    {
+      "id": 6,
+      "name": "pillar",
+      "sprite": "5b6057bb1236b5f7",
+      "prefab": "",
+      "solid": false,
+      "shape": "none",
+      "order": 8
+    },
+    {
+      "id": 12,
+      "name": "pillar_cap",
+      "sprite": "993a5a2dd6c4538e",
+      "prefab": "",
+      "solid": false,
+      "shape": "none",
+      "order": 9
+    },
+    {
+      "id": 7,
+      "name": "lantern",
+      "sprite": "5b6050bb1236b782",
+      "prefab": "",
+      "solid": false,
+      "shape": "none",
+      "order": 10
+    },
+    {
+      "id": 9,
+      "name": "backwall",
+      "sprite": "5b6052bb1236b018",
+      "prefab": "",
+      "solid": false,
+      "shape": "none",
+      "order": 11
+    }
+  ],
+  "stamps": [
+    {
+      "name": "Mossy Ledge",
+      "width": 3,
+      "height": 1,
+      "cells": [
+        [10, 0],
+        [4, 0],
+        [11, 0]
+      ]
+    },
+    {
+      "name": "Arch Pillar",
+      "width": 1,
+      "height": 3,
+      "cells": [
+        [12, 0],
+        [6, 0],
+        [6, 0]
+      ]
+    }
+  ]
+}

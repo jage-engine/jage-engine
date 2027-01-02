@@ -3,6 +3,11 @@
   "default_licence": "proprietary",
   "entries": [
     {
+      "id": "bb4a7c2e903d5f22",
+      "path": "audio/pickup.wav",
+      "licence": "Apache-2.0"
+    },
+    {
       "id": "b14a7c2e903d5f18",
       "path": "input/controls.actions.json",
       "licence": "Apache-2.0"
@@ -68,6 +73,182 @@
           "id": "3eb9c9340fa30e97"
         }
       ]
+    },
+    {
+      "id": "bc4a7c2e903d5f23",
+      "path": "sprites/tiles.png",
+      "licence": "Apache-2.0",
+      "settings": {
+        "sprite_mode": "multiple",
+        "pixels_per_unit": 32,
+        "filter_mode": "point",
+        "alpha_dilate": true,
+        "sprites": [
+          {
+            "name": "tiles_0",
+            "rect": [
+              0,
+              64,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_1",
+            "rect": [
+              32,
+              64,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_2",
+            "rect": [
+              64,
+              64,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_3",
+            "rect": [
+              96,
+              64,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_4",
+            "rect": [
+              0,
+              32,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_5",
+            "rect": [
+              32,
+              32,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_6",
+            "rect": [
+              64,
+              32,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_7",
+            "rect": [
+              96,
+              32,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_8",
+            "rect": [
+              0,
+              0,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_9",
+            "rect": [
+              32,
+              0,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_10",
+            "rect": [
+              64,
+              0,
+              32,
+              32
+            ]
+          },
+          {
+            "name": "tiles_11",
+            "rect": [
+              96,
+              0,
+              32,
+              32
+            ]
+          }
+        ]
+      },
+      "subassets": [
+        {
+          "name": "sprite:tiles_0",
+          "id": "5b605abb1236c270"
+        },
+        {
+          "name": "sprite:tiles_1",
+          "id": "5b605bbb1236bc03"
+        },
+        {
+          "name": "sprite:tiles_2",
+          "id": "5b6054bb1236bece"
+        },
+        {
+          "name": "sprite:tiles_3",
+          "id": "5b6055bb1236b899"
+        },
+        {
+          "name": "sprite:tiles_4",
+          "id": "5b6056bb1236bb24"
+        },
+        {
+          "name": "sprite:tiles_5",
+          "id": "5b6057bb1236b5f7"
+        },
+        {
+          "name": "sprite:tiles_6",
+          "id": "5b6050bb1236b782"
+        },
+        {
+          "name": "sprite:tiles_7",
+          "id": "5b6051bb1236b64d"
+        },
+        {
+          "name": "sprite:tiles_8",
+          "id": "5b6052bb1236b018"
+        },
+        {
+          "name": "sprite:tiles_9",
+          "id": "5b6053bb1236b2ab"
+        },
+        {
+          "name": "sprite:tiles_10",
+          "id": "993a5b2dd6c45259"
+        },
+        {
+          "name": "sprite:tiles_11",
+          "id": "993a5a2dd6c4538e"
+        }
+      ]
+    },
+    {
+      "id": "bd4a7c2e903d5f24",
+      "path": "tilesets/level.tileset.json",
+      "licence": "Apache-2.0"
     },
     {
       "id": "b84a7c2e903d5f1f",

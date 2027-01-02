@@ -68,6 +68,7 @@ guides/11-draw-roads.md
 guides/12-coding-agents.md
 guides/13-lay-a-railway-line.md
 guides/14-draw-your-own-gizmo.md
+guides/15-make-a-2d-game.md
 guides/16-real-landscape.md
 api/cli.md
 api/components.md

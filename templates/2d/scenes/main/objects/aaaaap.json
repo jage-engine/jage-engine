@@ -1,12 +1,12 @@
 {
-  "id": "aaaaag",
-  "stable": "2d01a8c4e5b79016",
-  "name": "StepLeft",
+  "id": "aaaaap",
+  "stable": "2d01a8c4e5b7901e",
+  "name": "Pickup5",
   "components": {
     "Transform": {
       "position": [
-        -2.8,
-        -0.8,
+        2.8,
+        -1.45,
         0.0
       ],
       "rotation": [
@@ -22,7 +22,7 @@
       ]
     },
     "SpriteRenderer": {
-      "sprite": "3eb9c9340fa30e97",
+      "sprite": "4d047830bffb6260",
       "color": [
         1.0,
         1.0,
@@ -31,21 +31,21 @@
       ],
       "flip_x": false,
       "flip_y": false,
-      "draw_mode": "Sliced",
+      "draw_mode": "Simple",
       "size": [
-        2.8,
-        0.5
+        1.0,
+        1.0
       ],
       "sorting_layer": 0,
-      "order_in_layer": 0,
+      "order_in_layer": 5,
       "sort_point": "Center",
       "mask_interaction": "None",
       "material": "b24a7c2e903d5f19",
       "layers": 1
     },
-    "Platform": {
-      "half_width": 1.4,
-      "half_height": 0.25
+    "Pickup": {
+      "radius": 0.55,
+      "collected": 0
     }
   },
   "children": []

@@ -695,4 +695,94 @@ JAGE_TEST(tiles, project_tileset_cache_and_unload_isolation) {
     p::set_tileset_binder({});
 }
 
+// Legacy v1 (TileRule2D + cells) and v2 (.tileset.json + rows) tile layers coexist cleanly in one world.
+JAGE_TEST(tiles, legacy_v1_and_v2_layers_coexist_with_deterministic_contacts) {
+    const Jobs jobs;
+    p::TileSetData ts;
+    ts.name = "coexist";
+    p::TileDef ledge;
+    ledge.id = 4;
+    ledge.name = "ledge";
+    ledge.solid = true;
+    JAGE_CHECK(p::parse_tile_shape("half_top", ledge.shape));
+    ts.tiles.push_back(ledge);
+    constexpr std::uint64_t kSetId = 0x33445566778899aaull;
+    p::bind_tileset(kSetId, std::make_shared<const p::TileSetData>(ts));
+
+    e::World w;
+    (void)floor_layer(w, -1, 1);  // legacy v1 floor top at y = 0
+    const auto v2 = w.create<p::TileLayer2D>();
+    w.get<p::TileLayer2D>(v2)->tile_set.id = kSetId;
+    w.get<p::TileLayer2D>(v2)->origin = {0.0f, 0.0f};
+    w.get<p::TileLayer2D>(v2)->radius = 0;
+    const auto ch = w.create<p::TileChunk2D>();
+    auto& tc = *w.get<p::TileChunk2D>(ch);
+    tc.rows.push_back(jage::schema::intern(". . . . . . . . . . . . . . . ."));
+    tc.rows.push_back(jage::schema::intern(". . 4 4 4 . . . . . . . . . . ."));
+    for (int r = 2; r < 16; ++r) tc.rows.push_back(jage::schema::intern(". . . . . . . . . . . . . . . ."));
+    JAGE_CHECK(e::set_parent(w, ch, v2));
+
+    p::TileStats stats;
+    std::string err;
+    JAGE_CHECK(p::stream_tiles(w, stats, err) && stats.resident == 4);
+    p::sync(w);
+    p::Hit hit_v1, hit_v2;
+    JAGE_CHECK(p::raycast_2d(w, {0.5f, 1.0f}, {0, -1}, 2.0f, hit_v1) && std::fabs(hit_v1.distance - 1.0f) < 0.01f);
+    JAGE_CHECK(p::raycast_2d(w, {3.5f, 3.0f}, {0, -1}, 2.0f, hit_v2) && std::fabs(hit_v2.distance - 1.0f) < 0.01f);
+    p::release(w);
+    p::unbind_tileset(kSetId);
+}
+
+// Mirrored slope_bl (turn=4) + half_top ledge contacts are bit-identical across runs for a planar CharacterMotor.
+JAGE_TEST(tiles, turned_slope_and_half_top_ledge_contacts_are_deterministic) {
+    const Jobs jobs;
+    p::TileSetData ts;
+    ts.name = "ramp-ledge";
+    p::TileDef turf, ledge, ramp;
+    turf.id = 1; turf.solid = true; JAGE_CHECK(p::parse_tile_shape("full", turf.shape));
+    ledge.id = 4; ledge.solid = true; JAGE_CHECK(p::parse_tile_shape("half_top", ledge.shape));
+    ramp.id = 5; ramp.solid = true; JAGE_CHECK(p::parse_tile_shape("slope_bl", ramp.shape));
+    ts.tiles = {turf, ledge, ramp};
+    constexpr std::uint64_t kSetId = 0x445566778899aabfull;
+    p::bind_tileset(kSetId, std::make_shared<const p::TileSetData>(ts));
+
+    const auto run_once = [&](float& out_x, float& out_y) {
+        e::World w;
+        const auto layer = w.create<p::TileLayer2D>();
+        w.get<p::TileLayer2D>(layer)->tile_set.id = kSetId;
+        w.get<p::TileLayer2D>(layer)->radius = 0;
+        const auto ch = w.create<p::TileChunk2D>();
+        auto& tc = *w.get<p::TileChunk2D>(ch);
+        tc.rows.push_back(jage::schema::intern("1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"));
+        tc.rows.push_back(jage::schema::intern(". . . 5:4 1 1 4 4 4 4 . . . . . ."));
+        for (int r = 2; r < 16; ++r) tc.rows.push_back(jage::schema::intern(". . . . . . . . . . . . . . . ."));
+        JAGE_CHECK(e::set_parent(w, ch, layer));
+        const auto hero = w.create<Transform, p::CharacterMotor, p::Body2D, p::TileFocus2D>();
+        w.get<Transform>(hero)->position = {1.5f, 1.0f, 0.0f};
+        w.get<p::CharacterMotor>(hero)->run_speed = 6.0f;
+        w.get<p::CharacterMotor>(hero)->max_slope = 50.0f;
+        jage::sim::Simulation sim(w, 60);
+        for (int i = 0; i < 90; ++i) {
+            JAGE_CHECK(sim.step_once() == 1);
+            p::MotorInput in;
+            in.x = 1.0f;
+            JAGE_CHECK(p::motor_step(w, hero, in, tick));
+        }
+        const Transform t = *w.get_read<Transform>(hero);
+        out_x = t.position.x;
+        out_y = t.position.y;
+        const std::uint64_t h = e::world_hash(w);
+        p::release(w);
+        return h;
+    };
+
+    float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    const std::uint64_t h1 = run_once(x1, y1);
+    const std::uint64_t h2 = run_once(x2, y2);
+    std::printf("    slope+ledge: (%.3f, %.3f) vs (%.3f, %.3f)\n", static_cast<double>(x1), static_cast<double>(y1), static_cast<double>(x2), static_cast<double>(y2));
+    JAGE_CHECK(x1 > 6.0f && std::fabs(y1 - 2.0f) < 0.05f);
+    JAGE_CHECK(x1 == x2 && y1 == y2 && h1 == h2);
+    p::unbind_tileset(kSetId);
+}
+
 }  // namespace

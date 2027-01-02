@@ -6592,6 +6592,51 @@ JAGE_TEST(sprites, a_built_player_draws_an_atlas_sprite_from_its_table) {
     }
 }
 
+// A packaged build ships its .tileset.json asset and draws the referenced atlas sprite from the sprite table without shipping the atlas member PNG source.
+JAGE_TEST(sprites, a_built_player_ships_a_tileset_without_keeping_atlas_member_source) {
+    const jage::test::TempDir dir_tmp("build-tileset-pack", false);
+    const std::string& dir = dir_tmp.path();
+    const std::string runtime = make_runtime(p::join(dir, "runtime"));
+    const std::string project = make_sprite_project(p::join(dir, "project"));
+    const std::string frame = jage::assets::AssetId::sub(jage::assets::AssetId::parse(kSheetId), jage::assets::sprite_subasset_name("f1")).str();
+    constexpr const char* kTilesetId = "4444444444444444";
+    JAGE_CHECK(p::create_directories(p::join(project, "assets/tilesets")));
+    JAGE_CHECK(p::write_text(p::join(project, "assets/tilesets/room.tileset.json"),
+        std::string(R"({"format":"jage-tileset","version":1,"name":"Room","columns":4,"tiles":[{"id":1,"name":"ground","sprite":")") + frame + R"(","solid":true,"shape":"full","order":0}]})"));
+    std::string man;
+    JAGE_CHECK(p::read_text(p::join(project, "assets.manifest.json"), man));
+    const std::size_t close = man.rfind("]}");
+    JAGE_CHECK(close != std::string::npos);
+    if (close != std::string::npos) {
+        man.insert(close, std::string(R"(, {"id": ")") + kTilesetId + R"(", "path": "tilesets/room.tileset.json", "licence": "proprietary"})");
+        JAGE_CHECK(p::write_text(p::join(project, "assets.manifest.json"), man));
+    }
+    jage::scene::Document doc;
+    std::vector<jage::scene::Issue> issues;
+    JAGE_CHECK(doc.load(p::join(project, "scenes/main"), issues));
+    auto& lay = doc.create("Tiles", jage::scene::LocalId{});
+    lay.components["TileLayer2D"] = parse(std::string(R"({"$v":2,"tile_set":")") + kTilesetId + R"(","cell_size":1.0,"radius":1})");
+    auto& ch = doc.create("Chunk", lay.id);
+    ch.components["TileChunk2D"] = parse(R"({"$v":2,"x":0,"y":0,"cells":"","rows":["1 1 1 1 . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . .",". . . . . . . . . . . . . . . ."]})");
+    JAGE_CHECK(doc.save(p::join(project, "scenes/main"), issues));
+
+    const std::string out = p::join(dir, "out");
+    const b::BuildResult r = build(project, runtime, out);
+    JAGE_CHECK(r.sprite_atlases == 1 && r.sprite_sources_shipped == 0);
+    std::string error;
+    b::Content c;
+    JAGE_CHECK(c.open(out, key_of(out), error));
+    std::vector<std::uint8_t> bytes;
+    JAGE_CHECK(!c.read("assets/sheet/frames.png", bytes, error));
+    JAGE_CHECK(c.read("assets/tilesets/room.tileset.json", bytes, error));
+    j::Value ts_doc;
+    j::ParseError pe;
+    JAGE_CHECK(j::parse(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), ts_doc, pe));
+    const j::Value* tiles = ts_doc.find("tiles");
+    JAGE_CHECK(tiles != nullptr && tiles->type() == j::Type::Array && tiles->as_array().size() == 1 &&
+               tiles->as_array()[0].find("sprite")->as_string() == frame);
+}
+
 // A mobile client derives its sprite pages once per listed texture format into that format's texture pack, with a sprite table per
 // format; each texture table resolves the stripped atlas member by path, and a device without ASTC samples the ETC2 pages natively.
 JAGE_TEST(sprites, a_mobile_client_carries_sprite_pages_per_format_and_each_table_resolves_a_stripped_member) {

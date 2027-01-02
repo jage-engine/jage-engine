@@ -253,7 +253,7 @@ GROUPS = [
     {"dir": "engine/player/tests/ref", "ext": ".png", "tests": ["player.testgame", "player.photo"],
      "shared": {"testgame": "player.testgame and player.photo compare with mean 1.5 levels; `jage play --compare` takes testgame.d3d12.png instead when it exists"}},
     {"files": ["templates/game/template.png", "templates/2d/template.png", "templates/coop/template.png"], "tests": ["cli.templates"],
-     "metal_only": "a gallery picture, compared on the system that made it: cli.templates draws it again on macOS, from the commands of cli/template_picture_game.jsonl or by playing the start scene with mean 1.5 levels"},
+     "metal_only": "a gallery picture, compared on the system that made it: cli.templates draws it again on macOS, from the commands of cli/template_picture_<id>.jsonl or by playing the start scene with mean 1.5 levels"},
 ]
 
 SKIP_DIRS = {"build", ".git", "node_modules", "cache", ".claude", "_deps"}

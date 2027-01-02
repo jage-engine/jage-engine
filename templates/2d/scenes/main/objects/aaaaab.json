@@ -9,14 +9,14 @@
       "near_plane": 0.1,
       "far_plane": 100.0,
       "orthographic": true,
-      "ortho_size": 4.0,
+      "ortho_size": 2.8125,
       "layers": 4294967295,
       "priority": 0,
       "clear_flags": "SolidColor",
       "clear_color": [
-        0.015,
-        0.026,
-        0.055,
+        0.025,
+        0.038,
+        0.075,
         1.0
       ],
       "msaa": 1,
@@ -27,7 +27,7 @@
       "iso": 100.0,
       "exposure_compensation": 0.0,
       "post_processing": false,
-      "dithering": true,
+      "dithering": false,
       "target_texture": "",
       "viewport": [
         0.0,
@@ -43,10 +43,29 @@
       ],
       "occlusion_culling": false
     },
+    "Camera2D": {
+      "reference_width": 320,
+      "reference_height": 180,
+      "pixels_per_unit": 32.0,
+      "integer_scale": true,
+      "pixel_snap": true,
+      "target": "aaaaaj",
+      "offset": [
+        0.5,
+        1.0
+      ],
+      "margins": [
+        1.5,
+        1.5,
+        0.8,
+        1.2
+      ],
+      "half_life": 0.15
+    },
     "Transform": {
       "position": [
-        0.0,
-        0.0,
+        -2.5,
+        -0.5,
         5.0
       ],
       "rotation": [
