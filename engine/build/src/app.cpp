@@ -30,7 +30,7 @@ constexpr std::string_view kFields[] = {"product_name", "company_name", "version
                                         "usage.camera", "usage.local_network", "usage.microphone", "usage.photo_library", "usage.photo_album", "android_package", "orientation", "android_kiosk", "android_bundle", "android_asset_packs", "windows_10", "android_test_only", "android_former_activity", "android_admin_receiver", "android_data_folder", "android_ar", "android_icon_foreground", "android_icon_background", "android_icon_monochrome", "android_abis", "ios_ar", "keep_screen_on", "android_fullscreen", "android_edge_touches", "speech", "share", "haptics",
                                         "ios.bundle_id", "orientations", "drawable_scale", "suspend_save_seconds"};
 // the other members of settings.player: the host, the code build and the exporters read them
-constexpr std::string_view kPlayerKeys[] = {"application_identifiers", "default_width", "default_height", "fullscreen", "vsync", "run_in_background", "system_failure", "crash_records", "hardware_test_endpoint", "hardware_test_target_fps", "frame_rate_policy", "late_input", "quit_grace_seconds",
+constexpr std::string_view kPlayerKeys[] = {"application_identifiers", "default_width", "default_height", "fullscreen", "vsync", "run_in_background", "system_failure", "crash_records", "hardware_test_endpoint", "hardware_test_target_fps", "auto_tier", "frame_rate_policy", "late_input", "quit_grace_seconds",
                                             "annotate_hotkey", "annotate_clip_seconds", "annotate_clip_width", "fail_on", "intended_streaming", "run_protocol", "protocol_interval", "assemblies", "modules", "libraries", "census_modules", "native_libraries", "steam_app_id",
                                             "android_java", "android_graphics", "android_graphics_classes", "android_drivers", "android_textures", "back_default", "controller_mappings"};
 constexpr auto kSection = core::join_keys(kFields, kPlayerKeys);
@@ -176,10 +176,30 @@ bool read_suspend_save_seconds(const Value& project_settings, float& seconds, bo
     return true;
 }
 
+bool read_hardware_test_settings(const Value& settings, HardwareTestSettings& out, std::string& error) {
+    out = {};
+    const Value* player = settings.find("player");
+    if (!player) return true;
+    if (const Value* automatic = player->find("auto_tier")) {
+        if (automatic->type() != Type::Bool) { error = "player.auto_tier takes true or false"; return false; }
+        out.auto_tier = automatic->as_bool();
+    }
+    if (const Value* fps = player->find("hardware_test_target_fps")) {
+        if (!fps->is_number() || !(fps->as_double() >= 1 && fps->as_double() <= 1000)) {
+            error = "player.hardware_test_target_fps takes a number from 1 to 1000";
+            return false;
+        }
+        out.target_fps = fps->as_double();
+    }
+    return true;
+}
+
 bool read_app_settings(const Value& project_settings, std::string_view project_name, AppSettings& out, std::string& error) {
     out = AppSettings{};
     const Value* player = project_settings.find("player");
     if (player != nullptr && player->type() != Type::Object) { error = "player is not an object"; return false; }
+    HardwareTestSettings hardware;
+    if (!read_hardware_test_settings(project_settings, hardware, error)) return false;
     std::string identifier, category;
     if (!string_of(player, "product_name", out.name, error) || !string_of(player, "company_name", out.company, error) || !string_of(player, "version", out.version, error) ||
         !string_of(player, "bundle_identifier", identifier, error) || !string_of(player, "category", category, error) || !string_of(player, "copyright", out.copyright, error) ||

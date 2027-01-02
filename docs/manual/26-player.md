@@ -68,8 +68,11 @@ A player who quits before that has ended is measured again at the next start. A 
 
 When a player picks a quality tier in the settings, the game keeps it and measures no more. That holds for your game's own tier too, also after the game had taken a lower one. When the player sets the tier back to its default, the game chooses by itself again, with what it has measured or by measuring at the next start. On phones it never measures.
 
-- To aim for another rate, set `hardware_test_target_fps` under `settings.player` in `project.json`, for example to 30.
+- To aim for another rate, set `hardware_test_target_fps` under `settings.player` in `project.json` to a number from 1 to 1000, for example 30.
+- To skip the automatic check, set `auto_tier` there to `false`. You can still run the hardware test with F8.
 - To start with the same tier on every computer, name it as `default` under `settings.quality`. A slow computer then only gets a smaller picture.
+
+In your options screen, read `Quality.FirstStart`. It is null if this run has had no check. Once `Ended` is true and `GpuMs` is positive, read `Tier`, `Width`, `Height` and `RenderScale` for the measured picture. With an upscaler, the check tries a smaller mode before going to a lower tier. A mode you set stays.
 
 ### Capture a frame without a window
 
@@ -583,6 +586,10 @@ project defaults.
 
 A game somebody starts on a desktop system, where neither the command line nor the player nor the game's code chose a quality tier, measures its own frames once and lowers the quality when the graphics chip misses the frame rate. The target is the hardware test's, `settings.player.hardware_test_target_fps`, 60 without one. The check counts the graphics chip's time of loaded frames, the median of 31 after ten warm-up frames, in the picture the window really has. The check uses the frame number on each reading. Only frames drawn after warm-up count, even if an earlier reading comes in late. A change or a return to loading restarts warm-up. Where that time is more than twice the budget, nine frames are enough, so that a chip far too slow draws a smaller picture within seconds. Those nine have to be calm: neither they nor the frames since the one the time belongs to made a pipeline, waited for one, sent a texture, baked the surroundings, a probe or a ground, or saw their window hidden or resized. The time is always the graphics chip's own, never the one between two frames, so a strong machine that stutters while it loads and makes programs keeps its quality, and a device without that time lowers nothing. Frames in which the scene still loads or derives its meshes' levels count for nothing, however long a first start takes; 3600 loaded frames without an answer end the check and leave the quality as it is.
 
+The check runs by default. `settings.player.auto_tier` takes `true` or `false`. A wrong type or a target outside 1 to 1000 stops play and the build with the setting's name and its allowed values. Neither a loading screen nor a cover the game holds with `Application.BeginCover` contributes a frame. After either, warm-up starts again.
+
+With FSR or XeSS, the mode sets the size. The check measures the next smaller mode before lowering the tier, down to half size (FSR Performance or XeSS Balanced). A mode chosen or locked by the game, player, project, profile or command line stands. The result gives the fraction the mode draws at. With no upscaler the following scale steps apply.
+
 A miss first lowers the render scale (chapter 15, "Render scale") to the size whose cost fits, in steps of five hundredths and never below 0.6: that keeps the tier's look and compiles no shader. Where 0.6 is not enough the picture still takes that size at once, since it is quicker there than a tier, and the next lower tier follows at the same size: directly when the pixels saved cannot reach the budget, else after a measurement. The lowest tier may go down to half the size. A tier whose size the project fixed keeps it, and the step to 0.6 then goes to that size, so that the way down to it shows no larger picture again. Only a smaller size that should have fitted and did not can lie below it.
 
 While the check runs the picture does not grow again, so a tier that ends with room to spare draws smaller than it could for the rest of that run. The larger size whose computed cost fits is saved for the next start, which begins with it and measures it. When it has to go down again, it saves exactly the size it then shows, and no later start computes a larger one for that tier: a size swings once at most.
@@ -592,8 +599,8 @@ Once the check has ended, its result is written into graphics.json, and the next
 | Key | Holds |
 |---|---|
 | `recommended_tier` | the tier |
-| `recommended_measure` | how the time behind it was read (3) |
-| `recommended_scale` | the render scale, when it is not the tier's own |
+| `recommended_measure` | how the time behind it was read (4) |
+| `recommended_scale` | the render scale or the upscaler mode's scale, when it differs from the tier's own |
 | `recommended_size` | absent: the size was drawn and measured; `computed`: not measured yet, larger than the drawn one or where a check stood when the player picked its tier; `kept`: a computed one did not hold, and this size stays |
 | `recommended_pixels` | the picture it was measured at |
 | `recommended_ms` | the graphics chip's time with the lowered quality, where the game's own was too slow |
@@ -603,6 +610,8 @@ A check puts its choice there when it ends (`QualitySettings::advise`), also on 
 A picture more than a quarter larger, after a change of the window or on another display, is measured again. The scale lies above the tier and below every key of the game and the player, so a setting always wins; a game or a player that sets or locks `render.scale` keeps it and only the tier follows. The same holds for what `project.json` sets: a `render_scale` in `settings.renderer` or in a tier stands, and a project that names `quality.default` keeps that tier, so only the scale is left to lower.
 
 A lowered machine is not lowered for good, since it may have been on battery or beside a build. Every later start with a lowered quality that was drawn compares the median of its own frames, counted by the same rule, with `recommended_ms`; under 60 % of that time it measures again from the game's own quality. A device that gives no GPU time in 300 loaded frames is noted with the quality it has and never asked again.
+
+The fourth measure replaces automatic choices made under a cover or with an ineffective scale. A manual hardware test from measure 3 still counts. In game code, `Quality.FirstStart` gives the result for this run (chapter 22, "Graphics settings API").
 
 The chip's time of a frame is its own time, without what the frame before still ran in (chapter 08, "Frame GPU span"). Counted with it, frames of 15 ms that follow each other without a pause read 22 ms and more, and the check's rule lowers a picture that holds its 60 frames a second, in the test's model of such a chip down to the lowest tier at half the size. On Direct3D 12 the reading held the main graph alone up to number 2, so a game with a second camera could start at a quality the chip cannot hold. A choice saved from such a reading has no `recommended_measure`, or another number: it counts as none, the hardware test's too, so the next start measures from the game's own quality once and saves anew, and the player's own keys and tier stay. A frame that really misses the budget is lowered until it fits as before: the check measures each choice again and stops only at a time within the budget.
 

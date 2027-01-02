@@ -4797,13 +4797,14 @@ struct SlowChipStarts {
     pl::Options options;
     std::string path;
 
-    explicit SlowChipStarts(const std::string& name) : dir("frame-host-" + name, false) {
+    explicit SlowChipStarts(const std::string& name, bool automatic = true) : dir("frame-host-" + name, false) {
         namespace p = jage::platform;
         namespace sc = jage::scene;
         namespace j = jage::core::json;
         std::string error;
         sc::Project project;
         JAGE_CHECK(sc::Project::create(dir.path(), name, error) && project.open(dir.path(), error));
+        if (!automatic) project.settings().set("player", j::Object{{"auto_tier", false}});
         project.settings().set("quality", j::Value(j::Object{{"default", j::Value("low")}}));
         JAGE_CHECK(project.save(error));
         sc::Document scene;
@@ -4865,6 +4866,48 @@ struct SlowChipStarts {
     }
 };
 }  // namespace
+
+JAGE_TEST(frame_host, a_cover_holds_the_first_start_until_the_game_is_visible) {
+    if (!jage::test::require_native_backend("the first start's check")) return;
+    SlowChipStarts game("CoveredStart");
+    SlowChipStarts::judged = 0;
+    pl::startup::begin_run();
+    {
+        pl::Host host(game.options);
+        const auto snapshot = [] {
+            char buffer[512]{};
+            const auto length = jage::scripting::api().app_text(JAGE_APP_FIRST_START, buffer, sizeof(buffer));
+            return std::string(buffer, std::min<std::size_t>(length, sizeof(buffer)));
+        };
+        int covered = 0;
+        for (const jage::test::HangDeadline deadline(kRunHangSeconds); deadline.open() && host.frame();) {
+            if (!SlowChipStarts::judged) continue;
+            if (covered == 0) jage::scripting::bindings::begin_cover();
+            if (++covered == 80) {
+                JAGE_CHECK(host.report().first_start.is_null() && host.report().quality_changes.empty());
+                JAGE_CHECK(snapshot() == R"({"ended":false})");
+                jage::scripting::bindings::end_cover();
+            }
+            if (covered >= 80 && !host.report().first_start.is_null()) break;
+            jage::platform::sleep_ns(1'000'000);
+        }
+        JAGE_CHECK(covered > 90 && !host.report().first_start.is_null());
+        auto result = host.report().first_start;
+        if (!result.is_null()) {
+            result.set("ended", true);
+            JAGE_CHECK(snapshot() == jage::core::json::write_line(result));
+        }
+        close_run(host);
+    }
+    pl::startup::end_run();
+}
+
+JAGE_TEST(frame_host, a_game_can_leave_the_first_start_at_its_own_quality) {
+    if (!jage::test::require_native_backend("the first start's check")) return;
+    SlowChipStarts game("NoAutoTier", false);
+    const auto first = game.play(SlowChipStarts::Leave::AfterTheCheck);
+    JAGE_CHECK(SlowChipStarts::judged == 0 && !first.lowered && !first.keeps_a_choice());
+}
 
 // Bug: a setting the player changed while the first start still measured saved the choice so far, and no later start measured again.
 JAGE_TEST(frame_host, a_first_start_left_in_its_check_is_measured_again_and_keeps_the_players_settings) {

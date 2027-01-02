@@ -376,6 +376,7 @@ namespace Jage.Native
         public const uint JAGE_APP_GRAPHICS_DRIVER_VERSION = 13;
         public const uint JAGE_APP_STOREFRONT = 14;
         public const uint JAGE_APP_STORE_SETTINGS = 15;
+        public const uint JAGE_APP_FIRST_START = 16;
         public const uint JAGE_SCENE_NONE = 0;
         public const uint JAGE_SCENE_LOADING = 1;
         public const uint JAGE_SCENE_LOADED = 2;

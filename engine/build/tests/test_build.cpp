@@ -3731,6 +3731,18 @@ JAGE_TEST(app, an_ios_bundle_holds_the_layout_beside_its_executable) {
     (void)p::remove_directory(dir);
 }
 
+JAGE_TEST(app, the_first_start_refuses_bad_targets_and_switches) {
+    b::AppSettings app;
+    std::string error;
+    const auto reads = [&](j::Value target) {
+        return b::read_app_settings(j::Object{{"player", j::Object{{"hardware_test_target_fps", target}}}}, "Game", app, error);
+    };
+    JAGE_CHECK(reads(1) && reads(1000) && reads(59.94));
+    for (const auto& fps : {j::Value(0), j::Value(1001), j::Value("60")})
+        JAGE_CHECK(!reads(fps) && error.find("hardware_test_target_fps") != std::string::npos && error.find("1 to 1000") != std::string::npos);
+    JAGE_CHECK(!b::read_app_settings(parse(R"({"player":{"auto_tier":1}})"), "Game", app, error) && error.find("auto_tier") != std::string::npos);
+}
+
 // player.suspend_save_seconds is a number field of the application settings: 2 s unset and absent from the JSON, refused outside 0.1 to 30 s.
 JAGE_TEST(app, suspend_save_seconds_is_a_number_field_refused_outside_its_range) {
     b::AppSettings app;

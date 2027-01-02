@@ -6661,6 +6661,8 @@ C# `Quality.Features`, `Quality.Upscaler` and `Quality.UpscalerQuality`). The mo
 | `performance` | 2.0 | 2.3 | 960x540 | 835x470 |
 | `ultra_performance` | 3.0 | 3.0 | 640x360 | 640x360 |
 
+The automatic check at first start can step down this table before changing the quality tier. It stops at half size and keeps a mode you set or lock (chapter 26, "The first start's tier").
+
 `upscaler_ratio`, `upscaler_scale` and `upscaler_render_side` give the table (FSR rounds a side to the nearest pixel, XeSS rounds
 it up, since `xessGetOptimalInputResolution` names the side rounded up as its smallest input: 189 x 106 for 320 x 180 in `quality`); `render_scale_size` lets an upscaler's scale go down to
 a third (`kUpscalerScaleMin`), below `render.scale`'s floor of 0.5.

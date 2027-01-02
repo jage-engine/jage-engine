@@ -12,6 +12,8 @@ Add `--release` when the build is for other people. The first such build makes a
 2. Check that the game tests pass.
 3. Choose an output folder separate from the sources.
 
+A build checks the frame target in `settings.player`. Set `hardware_test_target_fps` to a number from 1 to 1000 (default 60). Use `auto_tier: false` to skip automatic measurement on the first start (chapter 26).
+
 ```sh
 jage assets scan --project .
 jage script test --project .

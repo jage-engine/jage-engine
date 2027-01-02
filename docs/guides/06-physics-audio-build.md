@@ -363,7 +363,7 @@ For a world named `valley`, run `jage play . --scene valley --stream valley --fr
 3. In the standalone player, press F8 and choose **Hardware test**. The camera visits each station at every available quality tier. The player saves its recommendation for the next launch. A quality tier picked in the game's settings still wins.
 4. To run the same flight from the project directory and inspect the timings, use `jage play . --hardware-test --json`.
 
-Reports stay on the device unless you choose to send one to the project's configured endpoint. Chapter 26 describes how to set the frame rate target and read the results.
+Reports stay on the device unless you choose to send one to the project's configured endpoint. Set `hardware_test_target_fps` under `settings.player` in `project.json` to a number from 1 to 1000 (default 60). The first start aims for the same rate. Set `auto_tier` there to `false` to leave the choice to the player. Your options screen can read [the first start's result](../manual/26-player.md) with `Quality.FirstStart`.
 
 ## Where to go next
 

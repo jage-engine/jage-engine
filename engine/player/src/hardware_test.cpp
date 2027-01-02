@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "jage/assets/http.hpp"
+#include "jage/build/app.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/process.hpp"
@@ -166,15 +167,9 @@ bool Flight::start(ecs::World& world, std::uint32_t scene_id, std::vector<std::s
         return false;
     }
     tiers_ = std::move(tiers);
-    if (const Value* player = settings.find("player")) {
-        if (const Value* fps = player->find("hardware_test_target_fps")) {
-            if (!fps->is_number() || !(fps->as_double() >= 1 && fps->as_double() <= 1000)) {
-                error = "hardware_test_target_fps must be between 1 and 1000";
-                return false;
-            }
-            budget_ms_ = 1000.0 / fps->as_double();
-        }
-    }
+    build::HardwareTestSettings hardware;
+    if (!build::read_hardware_test_settings(settings, hardware, error)) return false;
+    budget_ms_ = hardware.budget_ms();
     ecs::Query query(world, ecs::QueryDesc{{ecs::type_id<spline::JageHardwareStation>(), ecs::type_id<scene::Transform>()}, {}, {}, {}, false});
     for (ecs::ChunkView& chunk : query.chunks()) {
         const auto stops = chunk.get_read<spline::JageHardwareStation>();
@@ -312,13 +307,6 @@ Value Flight::result(const rhi::Capabilities& caps, std::uint32_t width, std::ui
                   {"budget_ms", budget_ms_}, {"tiers", std::move(reports_)}, {"recommended", tiers_[recommend(costs_, budget_ms_)]}};
 }
 
-double budget_ms(const core::json::Value& settings) noexcept {
-    const core::json::Value* player = settings.find("player");
-    const core::json::Value* fps = player != nullptr ? player->find("hardware_test_target_fps") : nullptr;
-    const double wanted = fps != nullptr && fps->is_number() ? fps->as_double() : 0;
-    return 1000.0 / (wanted >= 1 && wanted <= 1000 ? wanted : 60);
-}
-
 FirstStart::FirstStart(std::vector<Choice> tiers, const Choice& current, double budget_ms)
     : tiers_(std::move(tiers)), scale_(current.scale), budget_ms_(budget_ms) {
     index_ = static_cast<std::size_t>(std::find_if(tiers_.begin(), tiers_.end(), [&](const Choice& c) { return c.tier == current.tier; }) - tiers_.begin());
@@ -369,7 +357,7 @@ double FirstStart::fits() const { return std::floor(scale_ * std::sqrt(0.92 * bu
 
 double FirstStart::fitting() const {
     if (tiers_[index_].fixed || last_ms_ <= 0 || last_ms_ > budget_ms_) return scale_;
-    const double larger = std::min(tiers_[index_].scale, fits());
+    const double larger = tiers_[index_].at_most(fits());
     return larger > scale_ + kSame ? larger : scale_;
 }
 
@@ -380,14 +368,16 @@ FirstStart::Step FirstStart::lower() {
     double least = kSmall;
     for (std::size_t i = 0; i < index_; ++i) if (tiers_[i].fixed) least = std::max(least, tiers_[i].scale);
     // fewer pixels keep the tier's look and need no new shader
-    if (scalable && !misses && smaller >= kSmall) scale_ = smaller;
+    if (scalable && tiers_[index_].upscaler != renderer::UpscalerBackend::None && scale_ > kLowestScale) {
+        scale_ = tiers_[index_].at_most(scale_ - kSame);
+    } else if (scalable && !misses && smaller >= kSmall) scale_ = smaller;
     else if (scalable && !misses && index_ > 0 && scale_ > least + kSame) {
         // the size is quicker there than a tier, also where a frame that is all pixels would still be too slow at it
         misses_ = last_ms_ * (least * least) / (scale_ * scale_) > budget_ms_;
         scale_ = least;
     } else if (index_ > 0) {
         const Choice& below = tiers_[--index_];
-        scale_ = below.fixed ? below.scale : std::min(scale_, below.scale);
+        scale_ = below.at_most(scale_);
     } else if (scalable && scale_ > kLowestScale) scale_ = std::max(kLowestScale, smaller);
     else return Step::Done;
     ++lowered_;

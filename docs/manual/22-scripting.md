@@ -1945,6 +1945,13 @@ The generated ABI appends `JAGE_ABI_INPUT_CONTROLS` (rows 930 to 935: `input_joy
 
 ## Graphics settings API
 
+Read `Quality.FirstStart` in your options screen. It is null if this run has had no automatic check.
+A `FirstStartResult` with `Ended` false means the check is still running. Once it ends, a positive
+`GpuMs` is the median time the graphics chip took for the measured `Tier`. `Width` and `Height` are
+the display size in pixels and `RenderScale` the fraction drawn on each axis, including an upscaler's
+mode. A check that ends without a reading gives zero for `GpuMs` and an empty tier. Chapter 26
+describes the check and the size saved for the next start.
+
 `Quality.Set("gi.sky_visibility", true)` and `Quality.Set("shadows.local_visibility", true)`
 request the shared visibility pass independently. Both start off. At one sample the pass can
 reuse the sky and up to four local shadows per pixel. Other lamps keep their usual shadows.

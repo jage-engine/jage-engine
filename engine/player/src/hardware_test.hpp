@@ -41,8 +41,6 @@ struct Samples {
 [[nodiscard]] double percentile(std::span<const double> sorted, unsigned rank);
 [[nodiscard]] std::string fact(std::string_view text);
 [[nodiscard]] std::size_t recommend(std::span<const double> costs, double budget_ms);
-// 1000 divided by settings.player.hardware_test_target_fps, 60 without one or with one out of range.
-[[nodiscard]] double budget_ms(const core::json::Value& settings) noexcept;
 [[nodiscard]] std::string endpoint(const core::json::Value& settings);
 [[nodiscard]] bool send(const core::json::Value& settings, const core::json::Value& report);
 
@@ -85,13 +83,17 @@ class FirstStart {
 public:
     enum class Step { Measure, Lower, Done, Unknown };
     // A quality tier with the render scale it draws at; `fixed`: somebody chose that scale.
-    struct Choice { std::string tier; double scale = 1; bool fixed = false; };
+    using Choice = renderer::QualitySettings::TierPicture;
     // `tiers` it may use in increasing order of quality with each one's own scale, `current` what the game draws with now
     FirstStart(std::vector<Choice> tiers, const Choice& current, double budget_ms);
     // Once a frame; Lower and Done answer once each and choice() is what to draw with from there on. Unknown: nothing could be measured.
     // `calm`: nothing was made or loaded for the last frame and its window stood; a frame far over the budget is judged by a few of those.
     [[nodiscard]] Step next(const rendergraph::FrameData& frame, bool active, bool loaded, bool calm = false);
     [[nodiscard]] Choice choice() const { return {tiers_[index_].tier, scale_}; }
+    [[nodiscard]] bool matches(const Choice& own, double drawn) const {
+        const Choice& c = tiers_[index_];
+        return c.tier == own.tier && c.upscaler == own.upscaler && c.fixed == own.fixed && std::abs(drawn - scale_) < kSame;
+    }
     [[nodiscard]] bool possible() const { return index_ < tiers_.size() && (index_ > 0 || (!tiers_[index_].fixed && scale_ > kLowestScale)); }
     // the tier a next lowering can come to; empty where choice() has the lowest
     [[nodiscard]] std::string_view below() const { return index_ > 0 && index_ < tiers_.size() ? std::string_view(tiers_[index_ - 1].tier) : std::string_view(); }

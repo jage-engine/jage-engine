@@ -62,7 +62,13 @@ struct AppSettings {
 // Apple CFBundleShortVersionString: one to three non-negative integers separated by periods (for example "1.0" or "1.2.3").
 [[nodiscard]] bool valid_apple_version(std::string_view version) noexcept;
 [[nodiscard]] bool check_apple_version(std::string_view version, std::string& error);
-// The one field of them the player reads at its start, on its own: an error in another field leaves it readable. 2 s when unset.
+struct HardwareTestSettings {
+    bool auto_tier = true;
+    double target_fps = 60;
+    [[nodiscard]] double budget_ms() const noexcept { return 1000.0 / target_fps; }
+};
+[[nodiscard]] bool read_hardware_test_settings(const core::json::Value& settings, HardwareTestSettings& out, std::string& error);
+// An error in another field leaves the time readable. 2 s when unset.
 [[nodiscard]] bool read_suspend_save_seconds(const core::json::Value& project_settings, float& seconds, bool& set, std::string& error);
 [[nodiscard]] core::json::Value app_settings_json(const AppSettings& settings);
 // The fields `set_app_setting` takes: product_name, company_name, version, bundle_identifier, category, copyright, icon, usage.<what>, android_package, orientation, android_kiosk, android_bundle, android_asset_packs, windows_10, android_test_only, android_former_activity, android_admin_receiver, android_data_folder, android_ar, android_icon_foreground, android_icon_background, android_icon_monochrome, android_abis, ios_ar, keep_screen_on, android_fullscreen, android_edge_touches, speech, share, haptics, ios.bundle_id, orientations, drawable_scale, suspend_save_seconds.

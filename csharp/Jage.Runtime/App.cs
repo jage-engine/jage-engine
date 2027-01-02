@@ -613,6 +613,9 @@ namespace Jage
     /// <summary>Increasing inner sun shadow radii in metres, or fractions of the shadow distance when Shares is true.</summary>
     public readonly record struct ShadowLevelEnds(double First, double? Second = null, double? Third = null, bool Shares = false);
 
+    /// <summary>The first start check in this run. Width and height are display pixels. GpuMs is zero without a measurement.</summary>
+    public readonly record struct FirstStartResult(bool Ended, string Tier, int Width, int Height, double RenderScale, double GpuMs);
+
     /// <summary>Graphics settings resolved by the player (chapters 15, 22 and 26).</summary>
     public static unsafe class Quality
     {
@@ -654,6 +657,22 @@ namespace Jage
             return Engine.Api->quality_lock(k.Ptr, k.Length, locked ? 1 : 0) != 0;
         }
         public static bool Save() => Engine.Attached && Engine.Api->quality_save() != 0;
+        /// <summary>The latest first start check in this run, or null if none started. Read the measured choice once Ended and GpuMs is positive.</summary>
+        public static FirstStartResult? FirstStart
+        {
+            get
+            {
+                string text = Application.Text(Abi.JAGE_APP_FIRST_START);
+                if (text.Length == 0) return null;
+                using var result = System.Text.Json.JsonDocument.Parse(text);
+                var value = result.RootElement;
+                bool ended = value.GetProperty("ended").GetBoolean();
+                if (!value.TryGetProperty("tier", out var tier)) return new(ended, "", 0, 0, 0, 0);
+                return new(ended, tier.GetString() ?? "", value.GetProperty("width").GetInt32(), value.GetProperty("height").GetInt32(),
+                           value.GetProperty("render_scale").GetDouble(), value.GetProperty("gpu_ms").GetDouble());
+            }
+        }
+
         /// <summary>The running quality tier name.</summary>
         public static string Tier
         {

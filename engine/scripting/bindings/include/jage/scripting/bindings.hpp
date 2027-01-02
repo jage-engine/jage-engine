@@ -296,6 +296,7 @@ struct StartupMetrics {
     std::int64_t shader_ns = 0, pipeline_ns = 0, replay_ns = 0;
     std::uint64_t replayed_pipelines = 0, pipeline_hits = 0, pipeline_misses = 0;
 };
+void set_first_start(std::string_view result);
 void set_gpu_timing_forced(bool forced) noexcept;
 void set_frame_gpu_ns(std::int64_t ns) noexcept;
 void set_frame_cpu_busy_ns(std::int64_t ns) noexcept;

@@ -168,6 +168,7 @@ StartupMetrics g_startup_metrics{};
 renderer::QualitySettings* g_quality = nullptr;
 float g_quality_lod_base = 0;
 bool g_quality_missing_said = false;
+std::string g_first_start;
 
 namespace {
 
@@ -537,6 +538,7 @@ std::uint32_t text(scripting::TextOutput out, std::uint32_t which) {
         case JAGE_APP_ENGINE_VERSION: return copy_out(core::version_string(), out);
         case JAGE_APP_PLATFORM: return copy_out(platform::platform_name(platform::adapter().platform), out);
         case JAGE_APP_STOREFRONT: return copy_out(host().storefront, out);
+        case JAGE_APP_FIRST_START: return copy_out(g_first_start, out);
         case JAGE_APP_STORE_SETTINGS: return copy_out(host().store_settings, out);
         case JAGE_APP_PROCESSOR: return copy_out(platform::processor_name(), out);
         case JAGE_APP_DEVICE_MODEL: return copy_out(platform::device_model(), out);
@@ -1139,7 +1141,7 @@ bool loc_reload() {
     return true;
 }
 renderer::QualitySettings* game_quality() { return g_quality; }
-void quality_run_end() noexcept { g_quality_missing_said = false; }
+void quality_run_end() noexcept { g_quality_missing_said = false; g_first_start.clear(); }
 std::shared_ptr<ui::LocalizedAssetResolver> bindings_localized_asset_resolver() {
     return shared_bindings_localized_asset_resolver();
 }
@@ -1271,6 +1273,10 @@ bool quality_bound() noexcept { return detail::g_quality != nullptr; }
 namespace jage::scripting::bindings {
 
 void set_log_paths(std::string_view current, std::string_view previous) { detail::log_paths(current, previous); }
+void set_first_start(std::string_view result) {
+    const auto lock = lock_services();
+    detail::g_first_start = result;
+}
 void set_gpu_timing_forced(bool forced) noexcept { detail::g_gpu_timing_forced.store(forced, std::memory_order_relaxed); }
 void set_frame_gpu_ns(std::int64_t ns) noexcept {
     detail::g_last_gpu_frame_ns.store(ns, std::memory_order_relaxed);

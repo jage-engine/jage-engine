@@ -972,7 +972,9 @@ struct Host::Impl {
     std::unique_ptr<hardware::Flight> hardware_flight;
     ecs::Entity hardware_source{};
     std::string hardware_original;
+    build::HardwareTestSettings hardware_settings;
     std::unique_ptr<hardware::FirstStart> first_start;
+    std::uint64_t first_start_version = 0;
     std::uint64_t first_start_pixels = 0;  // the picture this run judged
     double first_start_before = 0;         // a machine lowered at an earlier start: its time then, until this run has compared
     renderer::QualitySettings::Advice first_start_began;  // what the last start left
@@ -2085,6 +2087,7 @@ struct Host::Impl {
         }
         if (!options.zones.empty()) zones_first = core::current_frame() + kZonesWarmup;
         load_project_settings();
+        if (!build::read_hardware_test_settings(project.settings(), hardware_settings, error)) return false;
         settings = read_settings(project, options.family);
         if (!settings.issue.empty()) {
             core::emit(core::Severity::Warning, "player", settings.issue);
@@ -7502,7 +7505,7 @@ struct Host::Impl {
     }
 
     bool scene_loaded() {
-        return (!client_stream || client_stream->settled()) && assets_pending() == 0 && impostor_work().left == 0 && prefabs_pending() == 0 && !scripting::bindings::loading_screen_wanted() &&
+        return (!client_stream || client_stream->settled()) && assets_pending() == 0 && impostor_work().left == 0 && prefabs_pending() == 0 && !scripting::bindings::loading_screen_wanted() && !scripting::bindings::cover_active() &&
                renderer->stats().store_waiting == 0 && renderer->levels_left() == 0;
     }
 
@@ -7512,7 +7515,7 @@ struct Host::Impl {
     // quarter since (manual 26, "The first start's tier").
     [[nodiscard]] bool first_start_due() const {
         const bool persons = detail::watched(options) && !platform::batch_mode();
-        if (first_start || !standalone || !(persons || options.auto_tier) || options.hardware_test || !options.change_tiers.empty() || !quality->tier_is_default() ||
+        if (!hardware_settings.auto_tier || first_start || !standalone || !(persons || options.auto_tier) || options.hardware_test || !options.change_tiers.empty() || !quality->tier_is_default() ||
             (!options.family.empty() && options.family != "desktop") || (first_start_pixels != 0 && picture_pixels() * 4 <= first_start_pixels * 5)) return false;
         const renderer::QualitySettings::Advice& known = quality->advice();
         return known.tier.empty() || known.lowered_ms > 0 || (known.pixels != 0 && picture_pixels() * 4 > known.pixels * 5);
@@ -7521,8 +7524,8 @@ struct Host::Impl {
     [[nodiscard]] std::unique_ptr<hardware::FirstStart> first_start_from(const std::string& from, double at) const {
         std::vector<hardware::FirstStart::Choice> tiers;
         for (const std::string& t : quality->tiers())
-            if (quality->tier_is_free() || t == from) tiers.push_back({t, quality->tier_scale(t), !quality->scale_is_free(t)});
-        return std::make_unique<hardware::FirstStart>(std::move(tiers), hardware::FirstStart::Choice{from, at}, hardware::budget_ms(project.settings()));
+            if (quality->tier_is_free() || t == from) tiers.push_back(quality->tier_picture(t));
+        return std::make_unique<hardware::FirstStart>(std::move(tiers), hardware::FirstStart::Choice{from, at}, hardware_settings.budget_ms());
     }
 
     void begin_first_start() {
@@ -7536,11 +7539,25 @@ struct Host::Impl {
         // a computed size was never drawn, so it is measured and not compared
         const bool drawn = known.size != Size::Computed && known.pixels != 0 && picture_pixels() * 4 <= known.pixels * 5;
         first_start_before = drawn ? known.lowered_ms : 0;
-        auto check = first_start_from(quality_tier, static_cast<double>(quality->active().settings.render_scale));
-        if (first_start_before > 0 || check->possible()) first_start = std::move(check);
+        auto check = first_start_from(quality_tier, renderer::QualitySettings::picture_scale(quality->active().settings));
+        if (first_start_before > 0 || check->possible()) {
+            first_start = std::move(check);
+            first_start_version = quality->generation();
+            report.first_start = Value();
+            scripting::bindings::set_first_start(R"({"ended":false})");
+        }
+    }
+
+    void report_first_start(const std::string& tier, double fraction, double next_scale, bool lowered) {
+        report.first_start = Value(core::json::Object{{"tier", Value(tier)}, {"render_scale", Value(fraction)}, {"width", Value(static_cast<std::int64_t>(width))}, {"height", Value(static_cast<std::int64_t>(height))},
+                                          {"started_gpu_ms", Value(first_start->first_ms())}, {"gpu_ms", Value(first_start->last_ms())}, {"lowered", Value(lowered)},
+                                          {"next_render_scale", Value(next_scale)}});
     }
 
     void end_first_start() {
+        Value result = report.first_start.is_null() ? Value(core::json::Object{}) : report.first_start;
+        result.set("ended", true);
+        scripting::bindings::set_first_start(core::json::write_line(result));
         first_start.reset();
         gpu_frame_requested = options.gpu_frame_times || !options.pass_times.empty() || !options.zones.empty();
         scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
@@ -7560,6 +7577,14 @@ struct Host::Impl {
     void first_start_frame() {
         using Step = hardware::FirstStart::Step;
         if (!quality->tier_is_default() || hardware_flight) return end_first_start();  // the person or the game chose meanwhile
+        if (!quality_change.pending() && first_start_version != quality->generation()) {
+            first_start_version = quality->generation();
+            const double fraction = renderer::QualitySettings::picture_scale(quality->active().settings);
+            if (!first_start->matches(quality->tier_picture(quality_tier), fraction)) {
+                first_start_before = 0;
+                first_start = first_start_from(quality_tier, fraction);
+            }
+        }
         const auto choice = [&] {
             const auto c = first_start->choice();
             return renderer::QualitySettings::Advice{c.tier, first_start->scaled() ? c.scale : 0.0, picture_pixels()};
@@ -7570,7 +7595,13 @@ struct Host::Impl {
         };
         const Step step = first_start->next(graph->frame_data(), !quality_change.pending(), scene_loaded(), calm_frame());
         if (first_start_before > 0 && step != Step::Measure) {
-            if (!first_start->recovered(std::exchange(first_start_before, 0))) return end_first_start();
+            if (!first_start->recovered(std::exchange(first_start_before, 0))) {
+                if (first_start->last_ms() > 0) {
+                    const double fraction = renderer::QualitySettings::picture_scale(quality->active().settings);
+                    report_first_start(quality_tier, fraction, fraction, false);
+                }
+                return end_first_start();
+            }
             // something else held this machine back then: it is measured again from the game's own quality
             quality->advise_meanwhile(meanwhile(quality->project_tier(), 0));
             request_change(quality->project_tier());
@@ -7596,9 +7627,7 @@ struct Host::Impl {
         const bool lowered = first_start->lowered();
         first_start_lowered = first_start_lowered || lowered;
         const double next_scale = advice.render_scale > 0 ? advice.render_scale : first_start->own_scale();
-        report.first_start = Value(core::json::Object{{"tier", Value(shown.tier)}, {"render_scale", Value(shown.scale)}, {"width", Value(static_cast<std::int64_t>(width))}, {"height", Value(static_cast<std::int64_t>(height))},
-                                          {"started_gpu_ms", Value(first_start->first_ms())}, {"gpu_ms", Value(first_start->last_ms())}, {"lowered", Value(lowered)},
-                                          {"next_render_scale", Value(next_scale)}});
+        report_first_start(shown.tier, shown.scale, next_scale, lowered);
         // the picture that runs keeps its size: a larger one that fits is the next start's
         quality->advise(std::move(advice), first_start->scaled() ? shown.scale : 0.0);
         if (!quality->save()) core::emit(core::Severity::Warning, "player", quality->refusal());

@@ -1461,6 +1461,20 @@ JAGE_TEST(app, loose_data_path_is_the_project_folder_in_development_and_the_layo
     (void)p::remove_directory(folder);
 }
 
+JAGE_TEST(app, the_game_can_read_the_first_start_while_it_runs_and_when_it_ends) {
+    jage::ecs::World world;
+    jage::sim::Simulation sim(world, 60);
+    const auto sees = [&](std::string_view text, const char* field) {
+        sc::bindings::set_first_start(text);
+        const Results result = call("FirstStartCheck", world, sim);
+        if (!result.empty()) JAGE_CHECK(result.at(field) == "True");
+    };
+    sees({}, "none");
+    sees(R"({"ended":false})", "checking");
+    sees(R"({"ended":true,"tier":"high","width":1920,"height":1080,"render_scale":0.5,"gpu_ms":15.25})", "measured");
+    sc::bindings::reset();
+}
+
 JAGE_TEST(app, quality_keys_locks_persistence_and_events_cross_the_managed_surface) {
     const jage::test::TempDir folder_dir("services-quality", false);
     const std::string& folder = folder_dir.path();

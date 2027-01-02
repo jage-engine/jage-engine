@@ -415,6 +415,7 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
 #define JAGE_APP_GRAPHICS_DRIVER_VERSION 13u  /* graphics driver/system version (D3D12 UMD, Vulkan driverInfo+driverVersion, Metal OS build, GLES GL_VERSION) */
 #define JAGE_APP_STOREFRONT 14u  /* the selected storefront name */
 #define JAGE_APP_STORE_SETTINGS 15u  /* public settings of the selected store as JSON */
+#define JAGE_APP_FIRST_START 16u  /* the first start check of this run as JSON, empty if none */
 /* scene_state */
 #define JAGE_SCENE_NONE 0u
 #define JAGE_SCENE_LOADING 1u

@@ -49,7 +49,7 @@ public:
         Size size = Size::Shown;
     };
     // How the GPU time behind a saved advice was measured: a file with another number holds no advice, so the machine is measured again.
-    static constexpr int kAdviceMeasure = 3;
+    static constexpr int kAdviceMeasure = 4;
     // No command line, player or game code chose the tier: the project's or the engine's default, or an advice.
     [[nodiscard]] bool tier_is_default() const noexcept { return forced_tier_.empty() && player_tier_.empty() && tier_request_version_ == 0; }
     [[nodiscard]] const Advice& advice() const noexcept { return ended_advice_; }  // of the last check that has ended
@@ -58,9 +58,17 @@ public:
     // The choice of a check still under way: this run draws with it, and advice() stays.
     void advise_meanwhile(Advice advice) { advice_ = std::move(advice); run_scale_.reset(); advised_ = true; ++advice_version_; }
     [[nodiscard]] bool save_recommendation(std::string_view tier);
-    [[nodiscard]] double tier_scale(std::string_view tier) const;  // what a tier draws at without an advice
-    // Nobody chose what `tier` draws at: no key or lock of the game, the player or the command line, and no render_scale of the project's.
-    [[nodiscard]] bool scale_is_free(std::string_view tier) const;
+    struct TierPicture {
+        std::string tier;
+        double scale = 1;
+        bool fixed = false;
+        UpscalerBackend upscaler = UpscalerBackend::None;
+        [[nodiscard]] double at_most(double wanted) const noexcept;
+    };
+    [[nodiscard]] static double picture_scale(const RenderSettings& settings) noexcept;
+    [[nodiscard]] TierPicture tier_picture(std::string_view tier) const;  // without a recommendation
+    [[nodiscard]] double tier_scale(std::string_view tier) const { return tier_picture(tier).scale; }
+    [[nodiscard]] bool scale_is_free(std::string_view tier) const { return !tier_picture(tier).fixed; }
     [[nodiscard]] bool tier_is_free() const noexcept { return tier_free_; }  // the project names no default tier
     [[nodiscard]] bool save();
     [[nodiscard]] bool frame_boundary(Renderer* renderer = nullptr, std::string_view project_folder = {});
@@ -86,6 +94,7 @@ public:
     [[nodiscard]] const std::string& refusal() const noexcept { return refusal_; }  // why the last set, lock, set_tier or save answered false
 
 private:
+    [[nodiscard]] QualityRequest base_request(std::string_view tier) const;
     [[nodiscard]] QualityRequest request(std::string_view tier) const;
     void resolve();
     void start_active();

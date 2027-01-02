@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "jage/build/app.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/renderer/quality_settings.hpp"
 #include "jage/rhi/gpu_runs.hpp"
@@ -277,13 +278,81 @@ JAGE_TEST(hardware_stats, the_first_start_rejects_readings_from_the_previous_qua
     JAGE_CHECK(start.choice().tier == "low" && start.last_ms() == 10);
 }
 
+JAGE_TEST(hardware_stats, the_first_start_pays_for_the_pixels_the_upscaler_really_draws) {
+    namespace r = jage::renderer;
+    const jage::test::TempDir dir("start-upscaler");
+    const auto play = [&](std::string_view backend) {
+        const json::Value settings(json::Object{{"renderer", json::Object{{"upscaler", json::Value(backend)}}}});
+        r::QualityRequest q;
+        q.project_settings = &settings;
+        q.profile = "desktop";
+        r::QualitySettings quality;
+        const std::string file = dir.child(std::string(backend) + ".json");
+        quality.configure(q, file, "gpu", true);
+        std::vector<hw::FirstStart::Choice> tiers;
+        for (const auto& t : quality.tiers()) tiers.push_back(quality.tier_picture(t));
+        hw::FirstStart check(std::move(tiers), quality.tier_picture("high"), 1000.0 / 60);
+        auto drawn = quality.active().settings;
+        for (std::uint64_t frame = 0; frame < 500; ++frame) {
+            const double scale = static_cast<double>(drawn.upscaler == r::UpscalerBackend::None ? drawn.render_scale : r::upscaler_scale(drawn.upscaler, drawn.upscaler_mode));
+            const auto cost = static_cast<std::uint64_t>(42'000'000 * scale * scale);
+            const auto step = check.next(reading(frame, cost), true, true);
+            if (step == hw::FirstStart::Step::Measure) continue;
+            const auto choice = check.choice();
+            std::printf("    %s %s %.4f, %.3f ms\n", r::upscaler_name(drawn.upscaler).data(), choice.tier.c_str(), scale, check.last_ms());
+            if (step == hw::FirstStart::Step::Done) {
+                JAGE_CHECK(std::abs(choice.scale - scale) < 1e-5);
+                JAGE_CHECK(check.last_ms() == static_cast<double>(cost) / 1e6);
+                if (backend == "fsr") JAGE_CHECK(drawn.upscaler_mode == r::UpscalerMode::Balanced);
+                quality.advise(hw::advice_after(check, {}, "high", 1920 * 1080));
+                JAGE_CHECK(quality.save());
+                quality.configure(q, file, "gpu", true);
+                JAGE_CHECK(quality.active().settings.upscaler_mode == drawn.upscaler_mode);
+                return choice.tier;
+            }
+            quality.advise_meanwhile({choice.tier, check.scaled() ? choice.scale : 0.0, 1920 * 1080});
+            drawn = quality.resolve_change(choice.tier, json::Value(json::Object{})).settings;
+        }
+        return std::string();
+    };
+    const std::string tier = play("none");
+    JAGE_CHECK(tier == "high");
+    JAGE_CHECK(play("fsr") == tier);
+    JAGE_CHECK(play("xess") == tier);
+}
+
+JAGE_TEST(hardware_stats, the_first_start_keeps_an_upscaler_mode_somebody_chose) {
+    namespace r = jage::renderer;
+    const jage::test::TempDir dir("start-mode");
+    const json::Value settings(json::Object{{"renderer", json::Object{{"upscaler", "fsr"}}}});
+    r::QualityRequest q;
+    q.project_settings = &settings;
+    for (const auto source : {r::QualitySource::Game, r::QualitySource::Player}) {
+        r::QualitySettings quality;
+        quality.configure(q, dir.child("quality.json"), "gpu", true);
+        JAGE_CHECK(quality.set("render.upscaler_mode", "native_aa", source));
+        quality.advise_meanwhile({"high", 0.5, 1920 * 1080});
+        JAGE_CHECK(!quality.scale_is_free("high") && quality.tier_scale("high") == 1);
+        JAGE_CHECK(quality.resolve_change("high", json::Object{}).settings.upscaler_mode == r::UpscalerMode::NativeAa);
+    }
+    const json::Value fixed(json::Object{{"renderer", json::Object{{"upscaler", "fsr"}, {"upscaler_mode", "performance"}}}});
+    q.project_settings = &fixed;
+    r::QualitySettings quality;
+    quality.configure(q, {}, "gpu", true);
+    JAGE_CHECK(!quality.scale_is_free("high") && quality.tier_scale("high") == 0.5);
+}
+
 // the first start draws fewer pixels, then takes the next lower tier, until the loaded frames fit; it never goes below half the size of the lowest tier
 JAGE_TEST(hardware_stats, the_first_start_lowers_the_scale_then_the_tier_until_the_loaded_frames_fit) {
     using Start = hw::FirstStart;
     using Step = Start::Step;
-    const double budget = hw::budget_ms(json::Value(json::Object{}));
-    JAGE_CHECK(budget == 1000.0 / 60);
-    JAGE_CHECK(hw::budget_ms(json::Value(json::Object{{"player", json::Value(json::Object{{"hardware_test_target_fps", json::Value(30)}})}})) == 1000.0 / 30);
+    jage::build::HardwareTestSettings hardware;
+    std::string error;
+    JAGE_CHECK(jage::build::read_hardware_test_settings(json::Object{}, hardware, error));
+    const double budget = hardware.budget_ms();
+    JAGE_CHECK(budget == 1000.0 / 60 && hardware.auto_tier);
+    JAGE_CHECK(jage::build::read_hardware_test_settings(json::Object{{"player", json::Object{{"hardware_test_target_fps", 30}, {"auto_tier", false}}}}, hardware, error));
+    JAGE_CHECK(hardware.budget_ms() == 1000.0 / 30 && !hardware.auto_tier);
     const std::vector<Start::Choice> tiers{{"low", 0.75}, {"medium", 1}, {"high", 1}};
     // the GPU's answer with the current choice; a run ends at the first answer that is not Measure
     std::uint64_t frame = 0;
@@ -474,9 +543,9 @@ GameStart start_game(jage::renderer::QualitySettings& quality, const jage::rende
     const jage::renderer::QualitySettings::Advice began = quality.advice();
     GameStart s;
     s.tier = s.began = quality.active().tier;
-    s.scale = s.began_scale = static_cast<double>(quality.active().settings.render_scale);
+    s.scale = s.began_scale = jage::renderer::QualitySettings::picture_scale(quality.active().settings);
     std::vector<hw::FirstStart::Choice> tiers;
-    for (const std::string& t : quality.tiers()) tiers.push_back({t, quality.tier_scale(t), !quality.scale_is_free(t)});
+    for (const std::string& t : quality.tiers()) tiers.push_back(quality.tier_picture(t));
     if (!began.tier.empty() && began.lowered_ms <= 0) return s;  // the game as it is: nothing to measure
     if (began.lowered_ms > 0 && began.size != Size::Computed && cost(s.tier, s.scale) >= 0.6 * began.lowered_ms) return s;
     hw::FirstStart check(std::move(tiers), {s.tier, s.scale}, 1000.0 / 60);
@@ -549,6 +618,10 @@ JAGE_TEST(hardware_stats, a_saved_choice_of_an_earlier_measure_is_measured_again
     json::ParseError error;
     JAGE_CHECK(jage::platform::read_text(path, text) && json::parse(text, doc, error));
     JAGE_CHECK(doc.find("recommended_measure") != nullptr);
+    doc.set("recommended_measure", 3);
+    JAGE_CHECK(jage::platform::write_text(path, json::write(doc)));
+    quality.configure(q, path, "a", true);
+    JAGE_CHECK(quality.advice().tier.empty() && quality.active().settings.shadow_levels == 2);
     json::Object earlier;
     for (const auto& [key, value] : doc.as_object()) if (key != "recommended_measure") earlier.emplace_back(key, value);
     JAGE_CHECK(jage::platform::write_text(path, json::write(json::Value(std::move(earlier)))));
@@ -556,6 +629,10 @@ JAGE_TEST(hardware_stats, a_saved_choice_of_an_earlier_measure_is_measured_again
     // no advice, so the start measures from the game's own quality; the player's keys stay
     JAGE_CHECK(quality.advice().tier.empty() && quality.advice().lowered_ms == 0 && quality.active().tier == quality.project_tier() && quality.active().settings.shadow_levels == 2);
     JAGE_CHECK(quality.save_recommendation("low"));
+    quality.configure(q, path, "a", true);
+    JAGE_CHECK(jage::platform::read_text(path, text) && json::parse(text, doc, error));
+    doc.set("recommended_measure", 3);
+    JAGE_CHECK(jage::platform::write_text(path, json::write(doc)));
     quality.configure(q, path, "a", true);
     JAGE_CHECK(quality.active().tier == "low");
 }

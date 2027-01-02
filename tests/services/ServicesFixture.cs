@@ -1676,6 +1676,15 @@ namespace ServicesFixture
             return !weak.IsAlive;
         }
 
+        [UnmanagedCallersOnly]
+        public static int FirstStartCheck(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            var sample = Quality.FirstStart;
+            r.Put("none", sample is null);
+            r.Put("checking", sample is { Ended: false });
+            r.Put("measured", sample is { Ended: true, Tier: "high", Width: 1920, Height: 1080, RenderScale: 0.5, GpuMs: 15.25 });
+        });
+
         private static int _qualityChanges;
         private static void QualityChanged() => ++_qualityChanges;
 

@@ -15,37 +15,59 @@ using core::json::Value;
 using core::json::Object;
 using core::json::Type;
 Value copy(const Value* value) { return value != nullptr ? *value : Value(Object{}); }
-constexpr std::string_view kScaleKey = "render.scale";
+constexpr std::string_view kScaleKey = "render.scale", kModeKey = "render.upscaler_mode";
+
+UpscalerMode mode_at_most(UpscalerBackend backend, double wanted) noexcept {
+    auto best = UpscalerMode::NativeAa;
+    for (const auto mode : {UpscalerMode::NativeAa, UpscalerMode::Quality, UpscalerMode::Balanced, UpscalerMode::Performance}) {
+        const double scale = static_cast<double>(upscaler_scale(backend, mode));
+        if (scale < 0.5) break;
+        best = mode;
+        if (scale <= wanted + 1e-6) break;
+    }
+    return best;
+}
+
 bool applies_live_change(ApplyClass apply) noexcept { return apply == ApplyClass::Variant || apply == ApplyClass::Resource; }
 }  // namespace
 
-bool QualitySettings::scale_is_free(std::string_view tier) const {
-    for (const Value* keys : {&game_, &player_, &command_start_}) if (keys->find(kScaleKey) != nullptr) return false;
-    if (std::find(locks_.begin(), locks_.end(), kScaleKey) != locks_.end()) return false;
-    QualityRequest q;
-    q.project_settings = &project_; q.profile_settings = &profile_settings_; q.command_renderer = &command_renderer_;
-    q.profile = profile_; q.family = family_; q.tier = tier; q.platform = platform_;
-    for (const auto quality_result = resolve_quality(q); const auto& [setting, source] : quality_result.sources)
-        if (setting == "render_scale") return source == QualitySource::Tier || source == QualitySource::Default;
-    return true;
+double QualitySettings::picture_scale(const RenderSettings& settings) noexcept {
+    return static_cast<double>(settings.upscaler == UpscalerBackend::None ? settings.render_scale : upscaler_scale(settings.upscaler, settings.upscaler_mode));
 }
 
-double QualitySettings::tier_scale(std::string_view tier) const {
-    QualityRequest q = request({});
-    q.tier = tier;
-    return static_cast<double>(resolve_quality(q).settings.render_scale);
+double QualitySettings::TierPicture::at_most(double wanted) const noexcept {
+    if (fixed || wanted >= scale) return scale;
+    if (upscaler == UpscalerBackend::None) return std::max(0.5, wanted);
+    return static_cast<double>(upscaler_scale(upscaler, mode_at_most(upscaler, wanted)));
 }
 
-QualityRequest QualitySettings::request(std::string_view tier) const {
+QualitySettings::TierPicture QualitySettings::tier_picture(std::string_view tier) const {
+    const auto resolved = resolve_quality(base_request(tier));
+    const auto backend = resolved.settings.upscaler;
+    const bool native = backend == UpscalerBackend::None;
+    const auto source = renderer_key_source(resolved, native ? "render_scale" : "upscaler_mode");
+    const bool fixed = is_locked(native ? kScaleKey : kModeKey) || (source != QualitySource::Tier && source != QualitySource::Default);
+    return {std::string(tier), picture_scale(resolved.settings), fixed, backend};
+}
+
+QualityRequest QualitySettings::base_request(std::string_view tier) const {
     QualityRequest q;
     q.project_settings = &project_; q.profile_settings = &profile_settings_;
     q.profile = profile_; q.family = family_; q.tier = tier; q.platform = platform_;
     q.game_keys = &game_; q.player_keys = &player_; q.command_keys = &command_; q.command_renderer = &command_renderer_;
     q.locked_keys = locks_;
     q.capabilities = has_capabilities_ ? &capabilities_ : nullptr;
-    if (const double scale = run_scale_.value_or(advice_.render_scale); advised_ && scale > 0 && tier == advice_.tier && scale_is_free(tier)) {
+    return q;
+}
+
+QualityRequest QualitySettings::request(std::string_view tier) const {
+    auto q = base_request(tier);
+    if (const double scale = run_scale_.value_or(advice_.render_scale); advised_ && scale > 0 && tier == advice_.tier) {
+        const auto picture = tier_picture(tier);
+        if (picture.fixed) return q;
         advised_keys_ = game_;
-        advised_keys_.set(kScaleKey, Value(scale));
+        if (picture.upscaler == UpscalerBackend::None) advised_keys_.set(kScaleKey, Value(scale));
+        else advised_keys_.set(kModeKey, Value(upscaler_mode_name(mode_at_most(picture.upscaler, scale))));
         q.game_keys = &advised_keys_;
     }
     return q;
@@ -241,7 +263,8 @@ void QualitySettings::read() {
     adapter_changed_ = !adapter_.empty() && adapter->as_string() != adapter_;
     // a choice made with an earlier measure of the GPU time is no choice: the start measures again
     const Value* measure = doc.find("recommended_measure");
-    const bool measured = measure != nullptr && measure->type() == Type::Int && measure->as_int() == kAdviceMeasure;
+    const bool measured = measure != nullptr && measure->type() == Type::Int && (measure->as_int() == kAdviceMeasure ||
+        (measure->as_int() == 3 && !doc.find("recommended_pixels")));  // the manual hardware test
     if (const Value* tier = doc.find("recommended_tier"); tier != nullptr && measured && !adapter_changed_ && profile->as_string() == profile_ && tier->type() == Type::String) {
         const auto offered = tiers();
         if (std::find(offered.begin(), offered.end(), tier->as_string()) != offered.end()) advice_.tier = tier->as_string();
