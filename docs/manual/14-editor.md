@@ -753,7 +753,12 @@ For a screenshot `frame.wait` asks for the finished model.
 
 Each view uses the full renderer on the editor's graphics device. The canvas samples the finished texture
 directly. The profiler measures the work under `editor.view.studio:front`. An invisible Image needs no
-draw. Removing the last Image or closing the project releases the view. See `editor.view_sources`.
+draw. Removing the last Image or closing the project releases the view.
+
+The test `editor.view_sources` renders a model twice, once as a scene and once in a panel. It compares
+the pixels of the Lit skin with a diffusion profile and thickness map, strands of a runtime mesh,
+a shadow on the ground and a Trilight environment. It changes the length and colour of the strands
+while another view stands beside it, then checks the device allocations after each close.
 
 ## Docking and layouts
 
