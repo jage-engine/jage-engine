@@ -69,7 +69,7 @@ foreach(t docking panels shell)
     add_test(NAME editor.${t} COMMAND jage_editor_tests ${t})
 endforeach()
 set_tests_properties(editor.docking PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_EDITOR_LAYOUTS=${CMAKE_CURRENT_BINARY_DIR}/docking-test/editor-layouts.json" TIMEOUT 300)
-set_tests_properties(editor.shell PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_EDITOR_LAYOUTS=${CMAKE_CURRENT_BINARY_DIR}/shell-test/editor-layouts.json;${_jage_drawing_metal_validation_env}" TIMEOUT 600)  # 259 to 285 s under asan in the Mac night, 3.8 s in release
+set_tests_properties(editor.shell PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_EDITOR_PREFS=${CMAKE_CURRENT_BINARY_DIR}/shell-test/editor-preferences.json;JAGE_EDITOR_LAYOUTS=${CMAKE_CURRENT_BINARY_DIR}/shell-test/editor-layouts.json;${_jage_drawing_metal_validation_env}" TIMEOUT 600)  # 259 to 285 s under asan in the Mac night, 3.8 s in release
 set_tests_properties(editor.panels PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")  # shadergraph.generate compiles
 set_tests_properties(editor.new_project PROPERTIES TIMEOUT 900 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_BATCH=1")  # default-look test runs jage play --offscreen
 # the scene view through the engine's renderer: picks, the reference frame, the camera commands, the CLI twin

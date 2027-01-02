@@ -2904,7 +2904,7 @@ JAGE_TEST(shell, the_frame_time_display_stands_in_the_scene_view_while_it_is_swi
     ShellFixture f("times");
     JAGE_CHECK(f.ok);
     if (!f.ok) return;
-    JAGE_CHECK(f.app->frame(0.016f) && f.doc().root().find("viewport-frame-time") == nullptr);
+    JAGE_CHECK(f.s.run("view.frame_time", obj({{"show", j::Value(false)}})).ok && f.app->frame(0.016f) && f.app->frame(0.016f) && f.doc().root().find("viewport-frame-time") == nullptr);
     const ed::CommandResult shown = f.s.run("view.frame_time", obj({{"toggle", j::Value(true)}}));
     JAGE_CHECK(shown.ok && shown.value.find("show")->as_bool() && shown.value.find("gpu_ms") != nullptr && f.app->frame(0.016f) && f.app->frame(0.016f));
     const jage::ui::Element* times = f.doc().root().find("viewport-frame-time");
@@ -2912,6 +2912,7 @@ JAGE_TEST(shell, the_frame_time_display_stands_in_the_scene_view_while_it_is_swi
     std::string error;
     JAGE_CHECK(f.s.save_preferences(error) && f.s.load_preferences() && f.s.view_frame_time);
     JAGE_CHECK(f.s.run("view.frame_time", obj({{"show", j::Value(false)}})).ok && f.app->frame(0.016f) && f.app->frame(0.016f) && f.doc().root().find("viewport-frame-time") == nullptr);
+    JAGE_CHECK(f.s.save_preferences(error));  // as the other tests find them
 }
 
 std::string crash_report_of(std::string_view role, std::string_view command, std::uint64_t time) {
