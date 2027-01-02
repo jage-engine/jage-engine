@@ -757,6 +757,34 @@ The Sky owns the frame's sun. The light it aims is `Sky.sun`, else the Environme
 
 Tests, all cases in `weather.render.sun_disc` (`jage_weather_render_tests`): `the_shadow_follows_the_clouds_before_the_suns_disc` (on the CPU, no device, with the shape noise as the renderer holds it; a cumulus sky of seed 11, cover 0.5, density 0.6, drifting at 10 m/s, the sun 20 degrees up, an hour of drift in seconds): Mean gives the cover's 0.85675 for 0.3 and 0.35 whatever the disc; with Disc a clear disc gives 1 and a covered one the cover's `lighting` within 5 percent of 1 - `lighting`; a cloud's arrival is monotone in tenths of a second; the smoothness is on the strength (1 - `lighting` times the transmittance's change): under 0.005 a frame at 60 Hz, and under 0.01 for a metre of the reference point moved over 2 km, in both tiers; the same input gives the same bits. `the_shadow_strength_agrees_with_the_disc_the_sky_draws` (a camera 2 m up looking at the sun through a 4 degree field of view, both tiers, 64 pixels high and the volumetric one at 256 as well, where the edges are steepened at the clouds' distance, a clear, a partly covered and a covered moment of the CPU's drift): the light's shadow strength is the CPU's to 1e-6, and the disc's light over its pixels against the cloudless sky's is the CPU's transmittance within 0.1 (the march's texels and its upsampling spread a cloud edge over the disc's pixels), through a heap to the power of 0.243, the share of the extinction the view takes (`kHeapSee`); a thin closed deck (cover 1, density 0.025) lets the disc through by its cells, the CPU's least and most transmittance of ten minutes as drawn.
 
+### Measure a moving sun
+
+Run `JAGE_SUN_SERIES=series.json jage_water_tier_tests cloud_deck.measure_the_sun_over_the_sea`
+with `JAGE_SHADER_LIBRARY` set to the engine's shader library. The JSON object has an `hours` array
+of at least 300 numbers from 0 to 24 and a `runs` array. The same hours play once per run, one per
+frame, offscreen. Each run needs an `out` file stem in an existing directory. For example, one entry
+is `{"out":"sea","tier":"high","set":{"environment.amortised":false,"weather.clouds_full_resolution":true}}`.
+The tier defaults to high. The keys in `set` take the quality registry's values. All runs keep an HDR
+target and leave post-processing off for the two readings of one frame (chapter 15, "Where pre-exposure applies").
+
+The empty scene's sun and camera have a Sky, Weather and Ocean. The camera meters automatically at
+(0, 2, 10), yaw 95 degrees, pitch 4, field of view 60, far plane 20000 m. The defaults for `width`,
+`height`, `hz` and `warm` are 270, 480, 60 and 90. The warm frames hold the first hour. `dry` removes
+the ocean and `freeze` holds the waves and wind at the warm-up time. `stills` takes frame numbers
+starting at zero and writes `sea-0.png` and so on.
+
+Each row of `sea.csv` gives the frame, hour, draw and read-back time in ms, camera and cloud EV100,
+sun height as a sine, green light above, below and directly on the clouds at EV100 15, shadow blend,
+history length, deck count, bake start, environment switch, green probe coefficient, table counts,
+the shadow map's sun height as a sine (zero without a map) and the mean sunlight used for shafts.
+The last 288 columns are mean Rec. 709 luminance and display luma over 16 by 9 blocks, left to right
+from the top. A step into a frame is an absolute change above four times the median of the four
+changes on either side available within the run, excluding the change itself. Ignore changes up to
+0.0001 scene units or one display level. For each reading the row gives the largest such change, its
+zero-based block and the number of blocks that stepped. The command counts frames with a display step.
+A passing sun disc and moving waves can also cross this threshold. Compare the same blocks with the
+part switched off and watch their inputs before attributing a step.
+
 ### Image-based light and the bake cadence
 
 The Environment's ambient and reflections come from the frame's sky: the presented skybox replaces the Environment's, ambient mode Skybox, reflection mode Skybox. The scene's `Environment.ambient_intensity` stays (chapter 15, "Ambient under a presented sky", test `weather.render.ambient`): it scales the ambient probe the bake projects from this sky, and nothing else of the sky. The existing environment bake (sky raster, reflection chain, ambient probe) runs when its hash changes, and for a presented sky the hash is the presenter's `sky_key`: the table's key above plus the staircase's cloud coverage, density, cirrus, altitude, thickness and seed, the cloud tier, whether the clouds are Off, the star brightness, the sun's angular diameter and the hash of the weather map shown. The bake sees the sky without the sun, the moon and the stars (the lights carry them) and with the base cloud layer in every tier but Off. So the bake reruns only when the quantized sun, the camera's altitude step or the weather's staircase changes, never for the drift of the clouds, the gusts or the exact sun.

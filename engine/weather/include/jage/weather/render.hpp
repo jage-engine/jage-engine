@@ -101,6 +101,8 @@ struct RenderStats {
     std::uint64_t cloud_history_bytes = 0;    // the clouds' history targets allocated after the last frame
     std::uint64_t cloud_noise_bytes = 0;      // the clouds' noises and column means' table on the device after the last frame
     float cloud_ambient_low[3] = {0, 0, 0};   // the clouds' ambient light at their base the last frame: the sky's haze and the bounce
+    float table_ev100 = 15;  // the units of the cloud lights before the march rescales them
+    float cloud_ambient_top[3] = {}, cloud_direct[3] = {};  // the sky above and the direct light at the base, in the same units
     double cloud_drift[2] = {0, 0};           // the drift the last frame sampled the clouds at: the wind integrated over its time steps (m)
     float cloud_cirrus_axis[2] = {1, 0};      // the cirrus fibres' axis (the drift's direction)
     double cloud_cirrus_offset[2] = {0, 0};   // the cirrus fibres' frame's offset along (in fibre lengths) and across it (m)

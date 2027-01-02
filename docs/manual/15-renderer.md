@@ -14992,6 +14992,12 @@ loses green, with a peak CIEDE2000 difference of 1.39 from 1500 to 10000 K and 3
 
 ### Where pre-exposure applies
 
+To measure the sun over the sea, use the fixed-clock series in chapter 38, "Measure a moving sun".
+It reads the HDR frame once with post-processing off. For each pixel it divides linear luminance by
+`frame_pre_exposure()` to recover scene light. For the display measurement it instead clamps each exposed
+channel, converts to sRGB and rounds to eight bits as `render_to_image` does. Both readings use the same
+camera history, cloud samples and metering. An eight-bit picture alone loses the light above white.
+
 Every path that writes the HDR scene applies the camera block's pre-exposure exactly once, so the frame
 scales by it and auto exposure, which takes it back out of the histogram, meters the scene and not its own
 setting. `renderer.exposuregpu` `every_forward_path_of_the_engines_scenes_doubles_from_ev100_15_to_14` renders the

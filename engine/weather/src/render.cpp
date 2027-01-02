@@ -2873,6 +2873,7 @@ public:
         s.rain_impacts_ms = hits.cpu_ms;
         s.cloud_history_frames = stats_.volumetric_clouds ? shared_->cloud_history_frames : 0;
         s.cloud_ev100 = shared_->cloud_ev100;
+        s.table_ev100 = shared_->table_ev100;
         s.cloud_span = stats_.volumetric_clouds ? shared_->cloud_span : 0;
         s.cloud_history_span = stats_.volumetric_clouds ? std::min(std::max(1u, shared_->cloud_history_span), std::max(1u, shared_->cloud_span)) : 0;
         s.cloud_steps = stats_.volumetric_clouds ? shared_->cloud_steps : 0;
@@ -2895,7 +2896,11 @@ public:
         s.cloud_noise_ms = shared_->cloud_noise_ms;
         s.cloud_noise_cached = shared_->cloud_noise_cached;
         s.cloud_history_bytes = shared_->cloud_history_bytes;
-        for (int i = 0; i < 3; ++i) s.cloud_ambient_low[i] = shared_->ambient_low[i];
+        for (int i = 0; i < 3; ++i) {
+            s.cloud_ambient_low[i] = shared_->ambient_low[i];
+            s.cloud_ambient_top[i] = shared_->ambient_top[i];
+            s.cloud_direct[i] = shared_->sun_irradiance[i];
+        }
         s.cloud_drift[0] = shared_->drift[0] - shared_->flat_origin[0];
         s.cloud_drift[1] = shared_->drift[1] - shared_->flat_origin[1];
         s.cloud_cirrus_axis[0] = shared_->drift_dir[0];

@@ -1,6 +1,7 @@
 #include "jage/renderer/scene_clipmap_scene.hpp"
 // The water and weather tiers on a coastal sea (manual 37, "Reflection per tier" and "Cost per tier"): the setting, the reflection, the fallback, the cost
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1189,6 +1190,219 @@ std::vector<std::string> kept_passes(Rig& rig, e::World& w, const rn::RenderSett
     return names;
 }
 }  // namespace
+
+namespace {
+namespace json = jage::core::json;
+namespace platform = jage::platform;
+constexpr std::size_t kColumns = 16, kRows = 9;
+using Blocks = std::array<double, kColumns * kRows>;
+
+struct SunFrame {
+    Blocks linear{}, display{};
+    std::string values;
+};
+
+double luma(double r, double g, double b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+
+bool measure_picture(SunFrame& frame, const std::vector<float>& pixels, double exposure, std::uint32_t width, std::uint32_t height, const std::string& file) {
+    if (pixels.size() != std::size_t{width} * height * 4 || !(exposure > 0)) return false;
+    jage::assets::Image image;
+    image.width = width;
+    image.height = height;
+    if (!file.empty()) image.pixels.resize(pixels.size(), 255);
+    const auto code = [](float v) {
+        v = std::clamp(v, 0.0f, 1.0f);
+        v = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+        return static_cast<std::uint8_t>(v * 255.0f + 0.5f);
+    };
+    for (std::size_t b = 0; b < frame.linear.size(); ++b) {
+        const std::size_t x = b % kColumns, y = b / kColumns;
+        const std::size_t left = x * width / kColumns, right = (x + 1) * width / kColumns;
+        const std::size_t top = y * height / kRows, bottom = (y + 1) * height / kRows;
+        for (std::size_t row = top; row < bottom; ++row) {
+            for (std::size_t col = left; col < right; ++col) {
+                const std::size_t i = 4 * (row * width + col);
+                const float* p = pixels.data() + i;
+                if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+                frame.linear[b] += luma(static_cast<double>(p[0]), static_cast<double>(p[1]), static_cast<double>(p[2]));
+                const std::uint8_t r = code(p[0]), g = code(p[1]), blue = code(p[2]);
+                frame.display[b] += luma(r, g, blue);
+                if (!file.empty()) {
+                    image.pixels[i] = r;
+                    image.pixels[i + 1] = g;
+                    image.pixels[i + 2] = blue;
+                }
+            }
+        }
+        const double count = static_cast<double>((right - left) * (bottom - top));
+        frame.linear[b] /= count * exposure;
+        frame.display[b] /= count;
+    }
+    return file.empty() || platform::write_file(file, jage::assets::encode_png(image));
+}
+
+struct Step {
+    double largest = 0;
+    std::size_t block = 0, count = 0;
+};
+
+Step sun_step(const std::vector<SunFrame>& frames, std::size_t i, Blocks SunFrame::*channel, double floor) {
+    Step result;
+    if (i == 0) return result;
+    for (std::size_t b = 0; b < kColumns * kRows; ++b) {
+        const auto delta = [&](std::size_t j) { return std::abs((frames[j].*channel)[b] - (frames[j - 1].*channel)[b]); };
+        std::array<double, 8> neighbours{};
+        std::size_t n = 0;
+        for (std::size_t j = i > 4 ? i - 4 : 1; j <= i + 4 && j < frames.size(); ++j)
+            if (j != i) neighbours[n++] = delta(j);
+        std::sort(neighbours.begin(), neighbours.begin() + static_cast<std::ptrdiff_t>(n));
+        const double median = (neighbours[n / 2] + neighbours[(n - 1) / 2]) * 0.5;
+        const double change = delta(i);
+        if (change > 4 * median && change > floor) {
+            ++result.count;
+            if (change > result.largest) { result.largest = change; result.block = b; }
+        }
+    }
+    return result;
+}
+
+bool report_sun(const std::vector<SunFrame>& frames, const std::string& out) {
+    std::string csv = "frame,hour,ms,ev,cloud_ev,sun_y,above,below,direct,shadow,history,decks,bake,switched,probe,gpu,cpu,map_y,shaft";
+    csv += ",linear_step,linear_block,linear_count,display_step,display_block,display_count";
+    for (const char* name : {"linear", "display"})
+        for (std::size_t b = 0; b < kColumns * kRows; ++b) csv += "," + std::string(name) + std::to_string(b);
+    csv += "\n";
+    double worst = 0;
+    std::size_t steps = 0, where = 0;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const SunFrame& f = frames[i];
+        csv += f.values;
+        const Step display = sun_step(frames, i, &SunFrame::display, 1);
+        for (const Step step : {sun_step(frames, i, &SunFrame::linear, 0.0001), display})
+            csv += "," + json::shortest_number(step.largest) + "," + std::to_string(step.block) + "," + std::to_string(step.count);
+        for (const Blocks* values : {&f.linear, &f.display})
+            for (const double v : *values) { csv += ','; json::append_number(csv, v); }
+        csv += "\n";
+        if (display.count != 0) ++steps;
+        if (display.largest > worst) { worst = display.largest; where = i; }
+    }
+    std::printf("%s: %zu frames, %zu with a display step, largest %.4f at %zu\n", out.c_str(), frames.size(), steps, worst, where);
+    return platform::write_text(out + ".csv", csv);
+}
+
+e::Entity sunset(e::World& world, bool water) {
+    jage::scene::link_builtin_components();
+    rn::link_renderer_components();
+    wk::link_weather_components();
+    wa::link_water_components();
+    jage::spline::link_spline_components();
+    const auto camera = world.create<Transform, rn::Camera>();
+    const auto light = world.create<Transform, rn::Light>();
+    world.get<rn::Light>(light)->kind = rn::LightKind::Directional;
+    const auto sky = world.create<wk::Sky>();
+    (void)world.create<wk::Weather>();
+    if (water) (void)world.create<Transform, wa::Ocean>();
+    auto& cam = *world.get<rn::Camera>(camera);
+    cam.fov = 60;
+    cam.main = true;
+    cam.far_plane = 20000;
+    cam.post_processing = false;
+    cam.exposure_mode = rn::ExposureMode::Auto;
+    auto& pose = *world.get<Transform>(camera);
+    pose.position = {0, 2, 10};
+    const float yaw = static_cast<float>(95 * kPi / 360), pitch = static_cast<float>(4 * kPi / 360);
+    pose.rotation = {std::cos(yaw) * std::sin(pitch), std::sin(yaw) * std::cos(pitch), -std::sin(yaw) * std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+    return sky;
+}
+
+bool sun_series(const json::Value& run, const json::Array& hours) {
+    const auto number = [&](const char* key, std::uint32_t fallback, int low, int high) {
+        const auto* v = run.find(key);
+        if (!v) return fallback;
+        return v->is_number() && v->as_int() >= low && v->as_int() <= high ? static_cast<std::uint32_t>(v->as_int()) : 0u;
+    };
+    const auto* out = run.find("out");
+    if (!out || out->as_string().empty()) return false;
+    const auto width = number("width", 270, 16, 8192), height = number("height", 480, 9, 8192);
+    const auto hz = number("hz", 60, 1, 1000), warm = number("warm", 90, 1, 3600);
+    if (!width || !height || !hz || !warm) return false;
+    rn::QualityRequest q;
+    q.tier = run.find("tier") ? std::string_view(run.find("tier")->as_string()) : "high";
+    q.command_keys = run.find("set");
+    if (q.command_keys) {
+        if (q.command_keys->type() != json::Type::Object) return false;
+        for (const auto& [key, value] : q.command_keys->as_object()) {
+            std::string error;
+            if (!rn::validate_quality_value(key, value, error)) { std::printf("%s\n", error.c_str()); return false; }
+        }
+    }
+    const auto quality = rn::resolve_quality(q);
+    for (const auto& issue : quality.issues) std::printf("%s\n", issue.c_str());
+    if (!quality.issues.empty()) return false;
+    Rig rig;
+    if (!rig.open("sun-series")) return false;
+    e::World world;
+    const auto sky = sunset(world, !run.find("dry") || !run.find("dry")->as_bool());
+    rn::RenderSettings s = quality.settings;
+    s.width = width;
+    s.height = height;
+    s.post = false;
+    s.scene_hdr = true;
+    s.fixed_frames = true;
+    s.sim_base_hz = hz;
+    const bool freeze = run.find("freeze") && run.find("freeze")->as_bool();
+    std::vector<float> pixels;
+    std::vector<SunFrame> frames(hours.size());
+    const auto* stills = run.find("stills");
+    if (stills && stills->type() != json::Type::Array) return false;
+    for (std::size_t tick = 0; tick < hours.size() + warm; ++tick) {
+        const std::size_t i = tick < warm ? 0 : tick - warm;
+        const float hour = static_cast<float>(hours[i].as_double());
+        world.get<wk::Sky>(sky)->time_of_day = hour;
+        s.sim_step = freeze ? warm : tick + 1;
+        s.time_seconds = static_cast<double>(s.sim_step) / hz;
+        if (freeze) s.exposure_seconds = static_cast<double>(tick + 1) / hz;
+        const auto start = platform::monotonic_ns();
+        if (!draw(rig, world, s, pixels)) return false;
+        const double ms = static_cast<double>(platform::monotonic_ns() - start) * 1e-6;
+        if (tick < warm) continue;
+        SunFrame& f = frames[i];
+        std::string file;
+        if (stills) for (const auto& n : stills->as_array())
+            if (n.as_int() == static_cast<std::int64_t>(i)) file = out->as_string() + "-" + std::to_string(i) + ".png";
+        if (!measure_picture(f, pixels, static_cast<double>(rig.rnd->frame_pre_exposure()), width, height, file)) return false;
+        const auto w = wk::render_stats(*rig.rnd);
+        const auto& r = rig.rnd->stats();
+        const auto green = [&](const float* rgb) { return static_cast<double>(rgb[1]) * std::exp2(static_cast<double>(w.table_ev100) - 15); };
+        f.values = std::to_string(i);
+        const auto* map = rig.rnd->cloud_shadow();
+        const double values[] = {static_cast<double>(hour), ms, static_cast<double>(r.exposure_ev100), static_cast<double>(w.cloud_ev100), static_cast<double>(w.sun_direction[1]), green(w.cloud_ambient_top), green(w.cloud_ambient_low),
+                                 green(w.cloud_direct), static_cast<double>(w.cloud_shadow_share), static_cast<double>(w.cloud_history_frames), static_cast<double>(w.sky_decks),
+                                 r.environment_bake_started ? 1.0 : 0.0, r.environment_switched ? 1.0 : 0.0, static_cast<double>(rig.rnd->ambient_probe()[7]),
+                                 static_cast<double>(w.gpu_table_builds), static_cast<double>(w.table_builds),
+                                 map ? static_cast<double>(map->sun[1]) : 0.0, static_cast<double>(w.shaft_sunlight)};
+        for (const double v : values) { f.values += ','; json::append_number(f.values, v); }
+    }
+    return report_sun(frames, out->as_string());
+}
+}  // namespace
+
+JAGE_TEST(cloud_deck, measure_the_sun_over_the_sea) {
+    std::string path;
+    if (!platform::get_env("JAGE_SUN_SERIES", path)) return;
+    std::string text;
+    json::Value data;
+    json::ParseError error;
+    if (!platform::read_text(path, text) || !json::parse(text, data, error)) { JAGE_CHECK(false); return; }
+    const auto* hours = data.find("hours");
+    const auto* runs = data.find("runs");
+    if (!hours || hours->type() != json::Type::Array || hours->as_array().size() < 300 ||
+        !runs || runs->type() != json::Type::Array || runs->as_array().empty()) { JAGE_CHECK(false); return; }
+    for (const auto& hour : hours->as_array()) {
+        if (!hour.is_number() || !(hour.as_double() >= 0 && hour.as_double() <= 24)) { JAGE_CHECK(false); return; }
+    }
+    for (const auto& run : runs->as_array()) JAGE_CHECK(sun_series(run, hours->as_array()));
+}
 
 JAGE_TEST(cloud_deck, the_deck_over_the_sea_follows_the_frame_exposure) {
     Rig rig;
