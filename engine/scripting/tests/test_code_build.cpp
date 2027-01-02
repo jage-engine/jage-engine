@@ -952,6 +952,13 @@ jage::test::TempDir closure_project(const char* tag) {
     CB_CHECK(p::write_text(p::join(dir, "tests/Check.cs"), "namespace ClosureGame.Tests { public static class Check { public static int Get() => ClosureGame.Thing.Get(); } }\n"));
     return dir_dir;
 }
+
+// The compiler prints a path in the system's own form.
+bool names_file(std::string text, std::string_view file) {
+    std::replace(text.begin(), text.end(), '\\', '/');
+    return text.contains(file);
+}
+
 bool compiled(const CodeBuild& b, CodeResult& r) {
     std::string error;
     const bool ok = timed_build(b, r, error);
@@ -999,7 +1006,7 @@ CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_gam
     const std::string tools = p::join(dir.path(), "editor/LampTools.cs");
     std::string text;
     CB_CHECK(p::read_text(tools, text) && p::write_text(tools, text + "class Broken { int Get() => Missing; }\n"));
-    CB_CHECK(timed_build(b, broken, error) && broken.editor_assembly.empty() && broken.editor_error.contains("editor/LampTools.cs") && broken.editor_error.contains("Missing"));
+    CB_CHECK(timed_build(b, broken, error) && broken.editor_assembly.empty() && names_file(broken.editor_error, "editor/LampTools.cs") && broken.editor_error.contains("Missing"));
     CB_CHECK(written(game.assembly) == game_written && p::write_text(tools, text + "class Mended { }\n") && compiled(b, edited) && written(game.assembly) == game_written);
     // the editor code of an older game is not offered: its types are not the game's any more
     b.editor = false;
@@ -1111,7 +1118,7 @@ CODE_BUILD_CASE(game_code_that_takes_editor_code_in_is_refused_with_its_file, Ki
     std::string error;
     const std::string inside = p::join(dir.path(), "source/Wrong.cs");
     CB_CHECK(p::write_text(inside, "using Jage.Editor;\nnamespace Lamps { public sealed class Wrong : EditorExtension { } }\n"));
-    CB_CHECK(!timed_build(b, r, error) && error.contains("JAGE0024") && error.contains("source/Wrong.cs") && error.contains("editor folder"));
+    CB_CHECK(!timed_build(b, r, error) && error.contains("JAGE0024") && names_file(error, "source/Wrong.cs") && error.contains("editor folder"));
     CB_CHECK(p::write_text(inside, "namespace Lamps { public static class Right { public static object? Make() => null; } }\n"));
     b.editor = true;
     CB_CHECK(compiled(b, r) && r.editor_error.empty());
@@ -1129,7 +1136,7 @@ CODE_BUILD_CASE(game_code_that_takes_editor_code_in_is_refused_with_its_file, Ki
     // a component only the editor would know
     b.editor = true;
     CB_CHECK(p::write_text(project, before) && p::write_text(p::join(dir.path(), "editor/Glow.cs"), "namespace Lamps.Editor { [Jage.Component(\"Glow\")] public partial struct Glow { public float watts; } }\n"));
-    CB_CHECK(timed_build(b, r, error) && r.editor_error.contains("JAGE0025") && r.editor_error.contains("editor/Glow.cs"));
+    CB_CHECK(timed_build(b, r, error) && r.editor_error.contains("JAGE0025") && names_file(r.editor_error, "editor/Glow.cs"));
 }
 
 // The sources hash is one value for one game's code: a client and a server build, another checkout folder and CRLF line ends give the
