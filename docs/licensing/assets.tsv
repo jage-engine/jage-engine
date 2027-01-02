@@ -507,6 +507,7 @@ engine/renderer/tests/ref/texture-draw-max.rgba	c846278497d3ccdbe8ee897a0842459d
 engine/renderer/tests/ref/texture-draw-min.rgba	f11a06d59e7cd6f803a5a9a88f77faf6fbc5a430	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/texture-draw-stamp.rgba	34efad845490a175589957958c2090528f31b7b3	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/ticket-office.rgba	5b757a426a9b9bf7698192db1496e1f835d8be49	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/ticket-office.vulkan.rgba	ba046799f22eee77935eb5329fbb58a867631978	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/upscaler-fsr.d3d12.rgba	ab81491070c3786df6ebd5a15fb194ae185f7dbf	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/upscaler-fsr.rgba	0e49dd215e881fca774d3779d2a8962c9e6b1079	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/upscaler-fsr.vulkan.rgba	c717a38466cfa4d6ea84c3a497a39f3ca3c250c2	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
