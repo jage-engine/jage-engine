@@ -131,9 +131,10 @@ bool paths(const Value* field, std::vector<std::string>& names, std::string& err
     return true;
 }
 
-bool inputs(const scene::Project& project, const std::string& assembly_key, Step& step, std::string& error) {
+bool inputs(const scene::Project& project, const std::string& engine, Step& step, std::string& error) {
     core::Sha256Stream hash;
-    hash.update(assembly_key);
+    hash.update(engine);
+    hash.update(step.key);
     hash.update(core::sha256(step.name).hex());
     for (std::size_t i = 0; i < step.inputs.size(); ++i) {
         const auto& name = step.inputs[i];
@@ -147,7 +148,7 @@ bool inputs(const scene::Project& project, const std::string& assembly_key, Step
         hash.update(core::sha256(bytes).hex());
     }
     for (const auto& name : step.outputs) hash.update(core::sha256(name).hex());
-    step.cache = "build/bake/" + hash.finish().hex() + ".bake";
+    step.cache = "build/bake/" + engine.substr(0, 16) + "-" + hash.finish().hex() + ".bake";
     return true;
 }
 
@@ -213,6 +214,9 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
         }
     }
     core::Work work("Prepare bake steps");
+    scripting::Toolchain tools;
+    if (!scripting::find_csharp(tools, error)) return false;
+    const auto engine = core::sha256(core::engine_key() + "\n" + tools.runtime_version).hex();
     std::string folder;
     if (!project.cache_file("build", folder, error)) return false;
     const auto stage = platform::ScopedTempDir::private_in(folder, "bake-run");
@@ -275,7 +279,7 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
             for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
             if (!written.insert(name).second) { error = step.name + ": two bake outputs name '" + name + "'"; return false; }
         }
-        if (!inputs(project, step.key, step, error)) { error = step.name + ": " + error; return false; }
+        if (!inputs(project, engine, step, error)) { error = step.name + ": " + error; return false; }
     }
     for (const auto& path : written)
         for (auto at = path.find('/'); at != path.npos; at = path.find('/', at + 1))

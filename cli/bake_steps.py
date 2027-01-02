@@ -1,4 +1,5 @@
 """Bake the same files on every host and test failure before publication (manual 28)."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ source = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(source / "tools" / "ci"))
 from test_temp import temp_dir  # noqa: E402
 
-jage, host = sys.argv[1:]
+jage, host, runtime = sys.argv[1:]
 env = dict(os.environ, JAGE_BATCH="1")
 
 
@@ -62,7 +63,9 @@ with temp_dir("bake-steps") as work:
     manifest = layout / "manifest.json"
     first = manifest.read_bytes()
     cache = game / "cache/build/bake"
-    assert len(list(cache.glob("*.bake"))) == 2
+    commit = json.loads(invoke("contract", "--json"))["engine"]["commit"]
+    prefix = hashlib.sha256((commit + "\n" + runtime).encode()).hexdigest()[:16] + "-"
+    assert len(list(cache.glob(prefix + "*.bake"))) == 2
     choose("seed", "count")
     shutil.rmtree(cache)
     invoke(*build, *verify)

@@ -64,7 +64,7 @@ Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix
 
 The build stages code and data in fresh private folders under `cache/build`. The bake worker receives system and build settings only. The shader census plays the game with the variables `jage play` gives it, without signing keys or tokens.
 
-Each invocation runs in a fresh child of the editor profile. It starts no extension and needs no scene. The build hashes the command, assemblies, file names and input bytes and saves all outputs together in `cache/build/bake`. A damaged entry is rebuilt. `--clean` skips cache reads.
+Each invocation runs in a fresh child of the editor profile. It starts no extension and needs no scene. For project and pinned steps the build hashes the engine key (commit and modules), .NET runtime version, command, assemblies, file names and input bytes and saves all outputs together in `cache/build/bake`. A damaged entry is rebuilt. `--clean` skips cache reads.
 
 `--verify-bake` always runs twice, the second time in reverse order, and reports the step and file on a byte difference. Only after every step succeeds does the build publish cache entries and include the files in the layout. Cancellation ends the worker with its parent. Test `cli.bake_steps` checks the same bytes on every host and keeps the previous layout through failures and cancellation.
 

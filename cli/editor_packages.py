@@ -1,4 +1,5 @@
 """One editor package, two projects and one pinned bake command (manual 28)."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "ci"))
 from test_temp import temp_dir  # noqa: E402
 from editor_terminal import answer  # noqa: E402
 
-jage, host = sys.argv[1:3]
+jage, host, runtime = sys.argv[1:4]
 tools = """
 using Jage.Editor;
 using Jage.UI;
@@ -88,7 +89,7 @@ with temp_dir("editor-packages") as work:
     fingerprint = json.loads(invoke("edit", "extension.keygen", "author=Garden Tools"))["fingerprint"]
     assert len(fingerprint) == 64
     native = root / "native.jageexport"
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 4:
         invoke(*pack[:-1], "out=" + str(native))
         development = invoke("edit", "extension.install", *package, "archive=" + str(native))
         assert "development key" in development, development
@@ -174,6 +175,9 @@ with temp_dir("editor-packages") as work:
     before = starts.read_bytes()
     invoke(*build)
     assert next((root / "out").rglob("plants.bin")).read_bytes() == struct.pack("<I", 4)
+    commit = json.loads(invoke("contract", "--json"))["engine"]["commit"]
+    prefix = hashlib.sha256((commit + "\n" + runtime).encode()).hexdigest()[:16] + "-"
+    assert list((game / "cache/build/bake").glob(prefix + "*.bake"))
     assert starts.read_bytes() == before and not list((root / "out").rglob("tools.dll"))
     (game / "editor").mkdir(exist_ok=True)
     local = game / "editor" / "Local.cs"
