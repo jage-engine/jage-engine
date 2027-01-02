@@ -277,6 +277,12 @@ JAGE_TEST(file, a_process_temp_directory_that_was_removed_is_made_again_and_neve
 }
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define JAGE_PLATFORM_TESTS_TSAN 1
+#endif
+#endif
+
 // Bug: a signal that came while a file was being opened made it an unreadable file. Each open here waits for the pipe's writer, who comes after the signals.
 JAGE_TEST(file, an_open_a_signal_interrupts_goes_on_until_the_file_is_open) {
     const jage::test::TempDir dir("file-open-signal");
@@ -294,13 +300,18 @@ JAGE_TEST(file, an_open_a_signal_interrupts_goes_on_until_the_file_is_open) {
     // `opens` gives the reason of a failed open, empty when it went through
     const auto goes_on = [&](const std::function<std::string()>& opens) {
         caught.store(0);
+        int sent = 0;
         std::atomic<bool> begun{false}, ended{false};
         std::thread other([&] {
             const jage::test::HangDeadline most(20.0);
             while (!begun.load() && most.open()) p::sleep_ns(100'000);
-            for (int sent = 1; sent <= kSignals && !ended.load() && most.open(); ++sent) {
-                (void)::pthread_kill(opener, SIGURG);
+            while (sent < kSignals && !ended.load() && most.open()) {
+                if (::pthread_kill(opener, SIGURG) != 0) break;
+                ++sent;
+#if !defined(JAGE_PLATFORM_TESTS_TSAN)
+                // ThreadSanitizer can defer the handler until the blocking call returns.
                 while (caught.load() < sent && !ended.load() && most.open()) p::sleep_ns(100'000);
+#endif
                 p::sleep_ns(1'000'000);
             }
             // with a reader of its own the writer's open waits for nobody, also when the opener gave up
@@ -314,17 +325,231 @@ JAGE_TEST(file, an_open_a_signal_interrupts_goes_on_until_the_file_is_open) {
         const std::string why = opens();
         ended.store(true);
         other.join();
-        std::printf("    %d signals, then %s\n", caught.load(), why.empty() ? "the file was open" : why.c_str());
-        return why.empty() && caught.load() == kSignals;
+        std::printf("    %d signals sent, %d handled, then %s\n", sent, caught.load(), why.empty() ? "the file was open" : why.c_str());
+#if defined(JAGE_PLATFORM_TESTS_TSAN)
+        return why.empty() && sent == kSignals;
+#else
+        return why.empty() && sent == kSignals && caught.load() == kSignals;
+#endif
     };
     std::vector<std::uint8_t> bytes;
     std::string text, error;
     JAGE_CHECK(goes_on([&] { return p::read_file(pipe, bytes) ? std::string() : p::read_failure(pipe); }));
+    JAGE_CHECK(std::string(bytes.begin(), bytes.end()) == "bytes");
+    JAGE_CHECK(goes_on([&] {
+        return !p::read_file_bounded(pipe, 4, bytes) && errno == EFBIG && bytes.empty() ? std::string() : "pipe exceeded its limit";
+    }));
     JAGE_CHECK(goes_on([&] { return jage::core::read_file_text(pipe, text) ? std::string() : p::read_failure(pipe); }) && text == "bytes");
     // and an open through a folder's handle
     p::HeldFolder held;
     JAGE_CHECK(held.open(dir.path(), error) && goes_on([&] { return held.mark_executable_below("pipe", error) ? std::string() : error; }));
     JAGE_CHECK(::sigaction(SIGURG, &before, nullptr) == 0);
+}
+
+namespace {
+// Ends the first `times` attempts of `call` as a signal does and counts all of them.
+struct Interrupted {
+    static inline const char* call = nullptr;
+    static inline std::atomic<int> left{0}, asked{0};
+    Interrupted(const char* what, int times) {
+        call = what;
+        left.store(times);
+        asked.store(0);
+        p::detail::set_interrupt_fault([](const char* c) {
+            if (std::string_view(c) != call) return false;
+            asked.fetch_add(1);
+            return left.fetch_sub(1) > 0;
+        });
+    }
+    ~Interrupted() { p::detail::set_interrupt_fault(nullptr); }
+    Interrupted(const Interrupted&) = delete;
+    Interrupted& operator=(const Interrupted&) = delete;
+};
+// `work` succeeds while two attempts of `call` in it end with EINTR, and it asked a third time.
+bool goes_on_past_a_signal(const char* call, const char* what, const std::function<bool()>& work) {
+    const Interrupted signals(call, 2);
+    const bool done = work();
+    std::printf("    %s, %s: %d attempts, %s\n", what, call, Interrupted::asked.load(), done ? "done" : "failed");
+    return done && Interrupted::asked.load() >= 3;
+}
+std::string words_of(int err) { return std::string(std::strerror(err)) + " (errno " + std::to_string(err) + ")"; }
+}  // namespace
+
+// Bug: a signal that came while a folder was opened or read made it a folder that cannot be listed, and a removal gave up.
+JAGE_TEST(file, a_listing_a_signal_interrupts_goes_on_to_the_end_of_the_folder) {
+    const jage::test::TempDir dir("file-listing-signal");
+    const auto tree = [&](const char* name) {
+        const std::string folder = dir.child(name);
+        JAGE_CHECK(p::create_directories(p::join(folder, "sub")) && p::write_text(p::join(folder, "a.txt"), "x") && p::write_text(p::join(folder, "sub/b.txt"), "x"));
+        return folder;
+    };
+    const std::string kept = tree("kept");
+    p::HeldFolder held;
+    std::string error;
+    JAGE_CHECK(held.open(dir.path(), error));
+    std::vector<p::FileInfo> out;
+    for (const char* call : {"opendir", "readdir"}) {
+        JAGE_CHECK(goes_on_past_a_signal(call, "list_directory", [&] { return p::list_directory(kept, out) && out.size() == 2; }));
+        JAGE_CHECK(goes_on_past_a_signal(call, "list_directory_all", [&] { return p::list_directory_all(kept, out) && out.size() == 2; }));
+        JAGE_CHECK(goes_on_past_a_signal(call, "list_names", [&] { return p::detail::list_names(kept, out) && out.size() == 2; }));
+        const std::string gone = tree("gone");
+        JAGE_CHECK(goes_on_past_a_signal(call, "remove_directory", [&] { return p::remove_directory(gone) && !p::exists(gone); }));
+    }
+    for (const char* call : {"fdopendir", "readdir"}) {
+        const std::string gone = tree("held");
+        JAGE_CHECK(goes_on_past_a_signal(call, "remove_tree_below", [&] { return held.remove_tree_below("held", error) && !p::exists(gone); }));
+    }
+#if defined(__linux__) && !defined(__ANDROID__)
+    // the system's own folders: the processes, the power supplies and the volumes
+    std::string id;
+    JAGE_CHECK(goes_on_past_a_signal("opendir", "processes_for_executable", [] { return p::processes_for_executable("/bin/none-of-this-name").empty(); }));
+    JAGE_CHECK(goes_on_past_a_signal("opendir", "power_source", [] { (void)p::power_source(); return true; }));
+    JAGE_CHECK(goes_on_past_a_signal("opendir", "volume_of", [&] { return p::volume_of(dir.path(), id) && !id.empty(); }));
+#endif
+}
+
+// Bug: a removal took the names it had read before a listing broke off for the whole folder and removed them.
+JAGE_TEST(file, a_folder_whose_listing_breaks_off_is_not_removed) {
+    const jage::test::TempDir dir("file-remove-breaks");
+    const std::string cut = dir.child("cut");
+    JAGE_CHECK(p::create_directories(cut) && p::set_file_mode(cut, 0755));
+    for (const char* f : {"a.txt", "b.txt", "c.txt"}) JAGE_CHECK(p::write_text(p::join(cut, f), "x"));
+    p::HeldFolder held;
+    std::string error;
+    JAGE_CHECK(held.open(dir.path(), error));
+    std::vector<p::FileInfo> left;
+    p::detail::set_listing_fault([](std::string_view folder) { return folder.ends_with("/cut"); });
+    const bool removed = p::remove_directory(cut);
+    p::detail::set_listing_fault(nullptr);
+    JAGE_CHECK(!removed && p::list_directory(cut, left) && left.size() == 3 && p::file_mode(cut) == 0755);
+    p::detail::set_listing_fault([](std::string_view folder) { return folder.ends_with("/cut"); });
+    const bool below = held.remove_tree_below("cut", error);
+    p::detail::set_listing_fault(nullptr);
+    std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(!below && p::list_directory(cut, left) && left.size() == 3 && error.starts_with("cannot list ") && error.ends_with(": " + words_of(EIO)));
+    JAGE_CHECK(p::remove_directory(cut) && !p::exists(cut));
+}
+
+namespace {
+struct Writer {
+    const char* name;
+    std::function<bool()> write;
+    bool closes = true;  // the file's close is part of the answer
+};
+// Every function that writes a whole file and flushes it, each to a name of its own below `dir`.
+std::vector<Writer> whole_file_writers(const std::string& dir, const p::HeldFolder& held, std::string& error) {
+    const auto to = [dir](const char* name) { return p::join(dir, name); };
+    const auto text = [](const std::string& path) { std::string out; return p::read_text(path, out) && out == "text"; };
+    static const std::vector<std::uint8_t> bytes{'t', 'e', 'x', 't'};
+    static bool there = false;
+#if defined(__APPLE__)
+    constexpr bool kCopyCloses = false;  // a clone is flushed through a descriptor that wrote nothing
+#else
+    constexpr bool kCopyCloses = true;
+#endif
+    JAGE_CHECK(p::write_text(to("source"), "text"));
+    return {
+        {"write_file", [=] { return p::write_file(to("write"), bytes) && text(to("write")); }},
+        {"write_file_below", [=, &error] { return p::write_file_below(dir, "write-below", bytes, error) && text(to("write-below")); }},
+        {"write_below", [=, &held, &error] { return held.write_below("held-write", bytes, error) && text(to("held-write")); }},
+        {"create_below", [=, &held, &error] { return held.create_below("held-create", bytes, there, error) && text(to("held-create")) && p::remove_file(to("held-create")); }},
+        {"copy_below", [=, &held, &error] { return held.copy_below(to("source"), "held-copy", there, nullptr, error) && text(to("held-copy")) && p::remove_file(to("held-copy")); }, kCopyCloses},
+        {"copy_file", [=] { return p::copy_file(to("source"), to("copy")) && text(to("copy")) && p::remove_file(to("copy")); }, kCopyCloses},
+        {"create_exclusive", [=] { return p::create_exclusive(to("exclusive"), bytes, nullptr, true) && text(to("exclusive")) && p::remove_file(to("exclusive")); }},
+        {"create_private", [=] { return p::create_private(to("private"), bytes) && text(to("private")) && p::remove_file(to("private")); }},
+    };
+}
+}  // namespace
+
+// Bug: a signal that came during the flush made a write a failed one, and the whole file was thrown away.
+JAGE_TEST(file, a_flush_a_signal_interrupts_goes_on_and_the_file_is_written) {
+    const jage::test::TempDir dir("file-flush-signal");
+    p::HeldFolder held;
+    std::string error, text;
+    JAGE_CHECK(held.open(dir.path(), error));
+    for (const Writer& w : whole_file_writers(dir.path(), held, error)) JAGE_CHECK(goes_on_past_a_signal("fsync", w.name, w.write));
+    JAGE_CHECK(goes_on_past_a_signal("mkstemp", "write_file", [&] { return p::write_text(dir.child("temp"), "x"); }));
+    JAGE_CHECK(p::write_text(dir.child("new"), "text"));
+    JAGE_CHECK(goes_on_past_a_signal("fsync", "replace_file", [&] { return p::replace_file(dir.child("new"), dir.child("old")) && p::read_text(dir.child("old"), text) && text == "text"; }));
+    JAGE_CHECK(goes_on_past_a_signal("fsync", "sync_directory", [&] { return p::sync_directory(dir.path()); }));
+    p::AppendFile log;
+    JAGE_CHECK(log.open(dir.child("log")) && log.write("line\n"));
+    JAGE_CHECK(goes_on_past_a_signal("fsync", "AppendFile::sync", [&] { return log.sync(); }));
+#if defined(__APPLE__)
+    constexpr const char* kFull = "F_FULLFSYNC";  // begun again too, instead of the plain flush in its place
+#else
+    constexpr const char* kFull = "fsync";
+#endif
+    JAGE_CHECK(goes_on_past_a_signal(kFull, "sync_file", [&] { return p::sync_file(dir.child("old")); }));
+}
+
+// Bug: a signal at the close of a flushed file made it a failed write. A second close could end another file, whose number it is by then.
+JAGE_TEST(file, a_close_a_signal_interrupts_after_the_flush_is_no_failed_write_and_is_not_repeated) {
+    const jage::test::TempDir dir("file-close-signal");
+    p::HeldFolder held;
+    std::string error;
+    JAGE_CHECK(held.open(dir.path(), error));
+    static int closes, next;
+    for (const Writer& w : whole_file_writers(dir.path(), held, error)) {
+        closes = 0;
+        next = -1;
+        p::detail::set_interrupt_fault([](const char* call) {
+            if (std::string_view(call) != "close") return false;
+            if (++closes == 1) next = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+            return true;
+        });
+        const bool done = w.write();
+        p::detail::set_interrupt_fault(nullptr);
+        std::printf("    %s: %d closes, %s\n", w.name, closes, done ? "done" : "failed");
+        JAGE_CHECK(done && closes == (w.closes ? 1 : 0) && (!w.closes || (next >= 0 && ::fcntl(next, F_GETFD) >= 0)));
+        if (next >= 0) (void)::close(next);
+    }
+    // without a flush nobody knows where the bytes are: no file is left that counts as written
+    const std::string plain = dir.child("plain");
+    p::detail::set_interrupt_fault([](const char* call) { return std::string_view(call) == "close"; });
+    const bool made = p::create_exclusive(plain, std::vector<std::uint8_t>{'t', 'e', 'x', 't'}, nullptr, false);
+    p::detail::set_interrupt_fault(nullptr);
+    JAGE_CHECK(!made && !p::exists(plain));
+}
+
+// Bug: a write that failed could not say why. What is told of it on the way, the full disk and a held folder's refusal, leaves the system's error as it was.
+JAGE_TEST(file, a_failed_write_tells_the_systems_reason_past_its_clean_up_and_its_messages) {
+    const jage::test::TempDir dir("file-write-reason");
+    const auto why = [](const std::string& path) { return p::write_text(path, "x") ? std::string("written") : p::write_failure(path); };
+    const std::string taken = dir.child("taken"), file = dir.child("file"), below = p::join(file, "sub");  // a folder with a file in it at the first name
+    JAGE_CHECK(p::create_directories(taken) && p::write_text(p::join(taken, "a.txt"), "x") && p::write_text(file, "x"));
+    const std::string missing = why(dir.child("none/a.txt")), folder = p::create_directories(below) ? std::string("made") : p::write_failure(below);
+    // a sink's output sets an error of its own, as the first line to a stream that is no terminal does
+    static int told;
+    told = 0;
+    jage::core::set_diagnostic_sink([](const jage::core::Diagnostic&, void*) { ++told; errno = ENOTTY; }, nullptr);
+    p::detail::set_free_disk_bytes(300'000);
+    const std::string over = why(taken);
+    p::detail::set_free_disk_bytes(-1);
+    p::HeldFolder held;
+    std::string error, routed;
+    JAGE_CHECK(held.open(dir.path(), error));
+    {
+        const p::WritesThrough through(held, dir.path());
+        routed = why(taken);
+    }
+    jage::test::install_sink();
+    JAGE_CHECK(told >= 2);
+    // the system has no file left to give, as when its table is full
+    struct rlimit before{};
+    JAGE_CHECK(::getrlimit(RLIMIT_NOFILE, &before) == 0);
+    struct rlimit none = before;
+    none.rlim_cur = 0;
+    const std::string last = dir.child("last");
+    JAGE_CHECK(::setrlimit(RLIMIT_NOFILE, &none) == 0);
+    const bool written = p::write_text(last, "x");
+    const int err = errno;
+    (void)::setrlimit(RLIMIT_NOFILE, &before);
+    errno = err;
+    const std::string full = p::write_failure(last);
+    for (const std::string& s : {missing, over, folder, routed, full}) std::printf("    %s\n", s.c_str());
+    JAGE_CHECK(missing == words_of(ENOENT) && over == words_of(EISDIR) && folder == words_of(ENOTDIR) && routed == words_of(EISDIR));
+    JAGE_CHECK(!written && full == words_of(EMFILE));
 }
 #endif
 
@@ -1226,7 +1451,7 @@ JAGE_TEST(file, a_write_below_a_mount_fails_naming_the_read_only_mount) {
     const std::string save = p::join(root, "saves/slot1.json");
     p::AppendFile log;
     p::FileLock lock;
-    JAGE_CHECK(!p::write_text(save, "{}") && !p::create_directories(p::join(root, "saves")) && !log.open(p::join(root, "player.log")) && !lock.acquire(p::join(root, "lock")));
+    JAGE_CHECK(!p::write_text(save, "{}") && p::write_failure(save) == "it lies below " + root + ", a read-only mount" && !p::create_directories(p::join(root, "saves")) && !log.open(p::join(root, "player.log")) && !lock.acquire(p::join(root, "lock")));
     JAGE_CHECK(!p::remove_file(p::join(root, "b.txt")) && !p::rename(p::join(root, "b.txt"), p::join(root, "c.txt")));
     jage::core::set_diagnostic_sink(nullptr, nullptr);
     p::unmount(root);
@@ -6205,11 +6430,6 @@ JAGE_TEST(termination, only_a_shutdown_a_restart_and_a_logout_end_the_session) {
 #if !defined(_WIN32)
 namespace {
 void count_usr1(int) {}
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define JAGE_PLATFORM_TESTS_TSAN 1
-#endif
-#endif
 // The thread sanitizer installs every action with all signals blocked, so the mask it reads back is full
 #if defined(JAGE_PLATFORM_TESTS_TSAN)
 constexpr bool kMaskReadsBack = false;

@@ -13,6 +13,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/timing.hpp"
 #include "jage/platform/backend.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/platform/inject.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/test/test.hpp"
@@ -1163,6 +1164,18 @@ JAGE_TEST(linux_gamepad, a_refused_effect_upload_says_rumble_false_and_logs_once
     (void)::close(ends[1]);
     p::reset_injected_input();
     (void)p::poll_events(events);
+}
+
+// The folder of the devices is opened past a signal as every other folder is.
+JAGE_TEST(linux_gamepad, the_device_folder_is_opened_past_a_signal) {
+    static int asked;
+    asked = 0;
+    p::linux_shutdown_gamepads();
+    p::detail::set_interrupt_fault([](const char* call) { return std::string_view(call) == "opendir" && ++asked <= 2; });
+    p::linux_init_gamepads();
+    p::detail::set_interrupt_fault(nullptr);
+    std::printf("    %d attempts\n", asked);
+    JAGE_CHECK(asked == 3);
 }
 
 // A pad's buttons reach the game while its window has the focus, rest without it and are read again on its return; one unplugged is gone.

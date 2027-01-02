@@ -483,7 +483,7 @@ struct DownloadSink {
     bool discard = false;  // the bytes are wrong, not short: the partial file goes
     bool flush() {
         if (piece.empty()) return true;
-        if (!file.write(std::string_view(reinterpret_cast<const char*>(piece.data()), piece.size()))) { result.error = "cannot write " + path; return false; }
+        if (!file.write(std::string_view(reinterpret_cast<const char*>(piece.data()), piece.size()))) { result.error = "cannot write " + path + ": " + platform::write_failure(path); return false; }
         hash.update(piece);
         done += piece.size();
         piece.clear();
@@ -598,7 +598,7 @@ bool finish_download(DownloadSink& sink, const std::string& target) {
     DownloadResult& result = sink.result;
     const DownloadOptions& options = sink.options;
     if (!sink.flush()) return false;
-    if (sink.file.is_open() && !sink.file.sync()) { result.error = "cannot write " + sink.path + " to the disk"; return false; }
+    if (sink.file.is_open() && !sink.file.sync()) { result.error = "cannot write " + sink.path + " to the disk: " + platform::write_failure(sink.path); return false; }
     sink.file.close();
     result.bytes = sink.done;
     result.sha256 = sink.hash.finish().hex();
@@ -650,7 +650,7 @@ bool download(std::string_view url, std::string_view file, const DownloadOptions
     // the token goes to the URL's own origin only, and never again once a redirect left it
     const Url origin = u;
     bool send_bearer = !options.bearer.empty();
-    if (const std::string_view parent = platform::parent_path(target); !parent.empty() && !platform::create_directories(parent)) { result.error = "cannot create " + std::string(parent); return false; }
+    if (const std::string_view parent = platform::parent_path(target); !parent.empty() && !platform::create_directories(parent)) { result.error = "cannot create " + std::string(parent) + ": " + platform::write_failure(parent); return false; }
     DownloadSink sink(options, result, target + ".partial");
     platform::FileInfo info;
     if (platform::stat(sink.path, info) && !info.directory) {
@@ -755,8 +755,8 @@ bool download(std::string_view url, std::string_view file, const DownloadOptions
         const std::string tag(find_header(response.headers, "etag"));
         const bool strong = tag.size() >= 2 && tag.front() == '"' && tag.back() == '"' && tag.size() <= 512;
         if (!strong || (response.status == 206 && etag.empty())) (void)platform::remove_file(sink.path + ".etag");
-        else if (tag != etag && !platform::write_text(sink.path + ".etag", tag)) { result.error = "cannot write " + sink.path + ".etag"; return false; }
-        if (!sink.file.open(sink.path)) { result.error = "cannot write " + sink.path; return false; }
+        else if (tag != etag && !platform::write_text(sink.path + ".etag", tag)) { result.error = "cannot write " + sink.path + ".etag: " + platform::write_failure(sink.path + ".etag"); return false; }
+        if (!sink.file.open(sink.path)) { result.error = "cannot write " + sink.path + ": " + platform::write_failure(sink.path); return false; }
         const bool body = chunked ? pump_chunked(reader, sink, result.url) : pump_body(reader, sink, result.url, response.content_length, !has_length);
         if (!body) {
             if (!sink.discard) (void)sink.flush();

@@ -446,7 +446,7 @@ void import_audio(const ImportInput& in, ImportOutput& out) {
         std::vector<std::uint8_t> blob;
         ImpulseResponseInfo info;
         if (!derive_impulse_response(clip.samples, clip.channels, clip.sample_rate, settings, blob, info, error)) { out.error = error; return; }
-        if (!platform::write_file(platform::join(in.intermediate_dir, "impulse_response.bin"), blob)) { out.error = "cannot write the intermediate"; return; }
+        if (const std::string file = platform::join(in.intermediate_dir, "impulse_response.bin"); !platform::write_file(file, blob)) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
         out.kind = Kind::Audio;
         out.files = {"impulse_response.bin"};
         core::json::Object meta;
@@ -462,7 +462,7 @@ void import_audio(const ImportInput& in, ImportOutput& out) {
         out.metadata = core::json::Value(std::move(meta));
         return;
     }
-    if (!platform::write_file(platform::join(in.intermediate_dir, "audio.bin"), serialize_audio(clip))) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string file = platform::join(in.intermediate_dir, "audio.bin"); !platform::write_file(file, serialize_audio(clip))) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Audio;
     out.files = {"audio.bin"};
     core::json::Object meta;

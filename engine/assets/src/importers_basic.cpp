@@ -100,7 +100,7 @@ void import_document(const ImportInput& in, ImportOutput& out) {
         out.subassets = {"layers"};
     }
     const std::string file = platform::join(in.intermediate_dir, "document.json");
-    if (!platform::write_file(file, in.bytes)) { out.error = "cannot write the intermediate"; return; }
+    if (!platform::write_file(file, in.bytes)) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Document;
     out.files = {"document.json"};
     core::json::Object meta;

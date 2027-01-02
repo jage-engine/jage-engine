@@ -389,7 +389,7 @@ void import_font(const ImportInput& in, ImportOutput& out) {
     Font f;
     std::string error;
     if (!f.load(in.bytes, error)) { out.error = error; return; }
-    if (!platform::write_file(platform::join(in.intermediate_dir, "font.bin"), in.bytes)) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string file = platform::join(in.intermediate_dir, "font.bin"); !platform::write_file(file, in.bytes)) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Font;
     out.files = {"font.bin"};
     core::json::Object meta;
@@ -428,7 +428,7 @@ int cmd_font_atlas(std::span<const std::string_view> args) {
         img.width = a.width; img.height = a.height; img.format = PixelFormat::RGBA8; img.srgb = false;
         img.pixels.resize(static_cast<std::size_t>(a.width) * a.height * 4);
         for (std::size_t i = 0; i < a.pixels.size(); ++i) { img.pixels[i * 4] = img.pixels[i * 4 + 1] = img.pixels[i * 4 + 2] = a.pixels[i]; img.pixels[i * 4 + 3] = 255; }
-        if (!platform::write_file(outp, encode_png(img))) { std::printf("cannot write %s\n", outp.c_str()); return 1; }
+        if (!platform::write_file(outp, encode_png(img))) { std::printf("cannot write %s: %s\n", outp.c_str(), platform::write_failure(outp).c_str()); return 1; }
     }
     return 0;
 }

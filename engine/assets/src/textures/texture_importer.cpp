@@ -116,7 +116,7 @@ void import_texture(const ImportInput& in_raw, ImportOutput& out) {
     if (sprites.mode != SpriteMode::None && (dilate == nullptr || dilate->as_bool()))
         for (const SpriteDef& d : sprites.sprites) dilate_alpha(img, d.rect.x, img.height - d.rect.y - d.rect.height, d.rect.width, d.rect.height);
     const std::vector<std::uint8_t> bytes = serialize_image(img, role);
-    if (!platform::write_file(platform::join(in.intermediate_dir, "image.bin"), bytes)) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string file = platform::join(in.intermediate_dir, "image.bin"); !platform::write_file(file, bytes)) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Texture;
     out.files = {"image.bin"};
     core::json::Object meta;

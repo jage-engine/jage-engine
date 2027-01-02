@@ -16,6 +16,8 @@
 
 #include <cstdio>
 #include <cstring>
+
+#include "../posix/interrupted.hpp"
 #endif
 
 namespace jage::platform {
@@ -43,8 +45,8 @@ std::string volume_name(const std::string& folder) {
     if (::stat(folder.c_str(), &at) != 0) return {};
     constexpr const char* kByUuid = "/dev/disk/by-uuid";
     std::string out;
-    if (DIR* const all = ::opendir(kByUuid); all != nullptr) {
-        while (const ::dirent* const e = ::readdir(all)) {
+    if (DIR* const all = detail::open_directory(kByUuid); all != nullptr) {
+        while (const ::dirent* const e = detail::next_entry(all)) {
             struct ::stat device{};
             if (::stat((std::string(kByUuid) + "/" + e->d_name).c_str(), &device) == 0 && S_ISBLK(device.st_mode) && device.st_rdev == at.st_dev) { out = e->d_name; break; }
         }

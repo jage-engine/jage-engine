@@ -802,7 +802,7 @@ int cmd_texture_derive(std::span<const std::string_view> args) {
         if (role == TextureRole::Normal && back.format == PixelFormat::RGBA8) { const NormalError ne = normal_angular_error(ref8, back); char t[64]; std::snprintf(t, sizeof t, ", angle %.3f deg mean %.2f max", ne.mean_degrees, ne.max_degrees); angle = t; }
     }
     std::printf("%s: %ux%u %s %zu mips %zu bytes, role %s, psnr %.2f dB%s, cache %s, %.1f ms\n", in.c_str(), blob.width, blob.height, std::string(rhi::format_name(blob.format)).c_str(), blob.mips.size(), total, std::string(role_name(role)).c_str(), q, angle.c_str(), cache.hits() > 0 ? "hit" : "miss", derive_ms);
-    if (!outp.empty() && !platform::write_file(outp, serialize_texture(blob))) { std::printf("cannot write %s\n", outp.c_str()); return 1; }
+    if (!outp.empty() && !platform::write_file(outp, serialize_texture(blob))) { std::printf("cannot write %s: %s\n", outp.c_str(), platform::write_failure(outp).c_str()); return 1; }
     return 0;
 }
 }  // namespace

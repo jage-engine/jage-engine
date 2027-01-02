@@ -2022,6 +2022,41 @@ JAGE_TEST(database, raw_camera_depth_comparisons_have_a_named_import_warning) {
     check("data.json", R"({"body":"Out = rawDepth < z;"})", false, false);
 }
 
+// Bug: an import whose result could not be written said "cannot write the intermediate" and never why.
+JAGE_TEST(importers, a_result_that_cannot_be_written_is_named_with_the_systems_reason) {
+    std::string fixtures;
+    JAGE_CHECK(p::get_env("JAGE_ASSETS_FIXTURES", fixtures) && !fixtures.empty());
+    const jage::test::TempDir dir("assets-import-reason");
+    a::register_basic_importers();
+    struct Case { const char* file; const char* settings; };
+    for (const Case& c : {Case{"model/face.gltf", "{}"}, Case{"rgba8.png", "{}"}, Case{"audio/tone16.wav", "{}"}, Case{"audio/tone16.wav", R"({"role": "impulse_response"})"},
+                          Case{"font/Roboto-Regular.ttf", "{}"}, Case{"vector/icon.svg", "{}"}, Case{"vox/single.vox", "{}"}, Case{"model/crate.json", "{}"}}) {
+        const bool document = std::string_view(c.file).ends_with(".json");
+        std::vector<std::uint8_t> bytes{'{', '}'};
+        jage::core::json::Value settings;
+        jage::core::json::ParseError parse_error;
+        JAGE_CHECK((document || p::read_file(p::join(fixtures, c.file), bytes)) && jage::core::json::parse(c.settings, settings, parse_error));
+        a::ImportInput in;
+        in.path = p::join(fixtures, c.file);
+        in.relative = c.file;
+        in.content_hash = jage::core::sha256(bytes);
+        in.bytes = bytes;
+        in.settings = &settings;
+        in.intermediate_dir = dir.child("none");
+        a::ImportOutput out;
+        const a::Importer* imp = a::importer_for(c.file);
+        JAGE_CHECK(imp != nullptr && imp->fn);
+        if (imp == nullptr || !imp->fn) continue;
+        imp->fn(in, out);
+        std::printf("    %s: %s\n", c.file, out.error.c_str());
+#if defined(_WIN32)
+        JAGE_CHECK(out.error.starts_with("cannot write the intermediate: ") && out.error.ends_with(" (error 3)"));
+#else
+        JAGE_CHECK(out.error == "cannot write the intermediate: No such file or directory (errno 2)");
+#endif
+    }
+}
+
 JAGE_TEST(database, concurrent_first_lookups_index_once_without_racing) {
     TempProject tp("db-lookup-threads");
     std::string entries;

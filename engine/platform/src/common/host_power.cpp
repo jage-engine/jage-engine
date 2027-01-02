@@ -22,8 +22,9 @@
 #include <windows.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <cstdio>
-#include <dirent.h>
 #include <string>
+
+#include "../posix/interrupted.hpp"
 #endif
 
 namespace jage::platform {
@@ -77,10 +78,10 @@ PowerSource power_source() noexcept {
     if (::GetSystemPowerStatus(&status) == 0) return PowerSource::Unknown;
     return status.ACLineStatus == 1 ? PowerSource::Mains : status.ACLineStatus == 0 ? PowerSource::Battery : PowerSource::Unknown;
 #elif defined(__linux__) && !defined(__ANDROID__)
-    DIR* dir = ::opendir("/sys/class/power_supply");
+    DIR* dir = detail::open_directory("/sys/class/power_supply");
     if (dir == nullptr) return PowerSource::Unknown;
     PowerSource out = PowerSource::Unknown;
-    while (const dirent* e = ::readdir(dir)) {
+    while (const dirent* e = detail::next_entry(dir)) {
         if (e->d_name[0] == '.') continue;
         const std::string base = std::string("/sys/class/power_supply/") + e->d_name;
         char type[32] = {}, online[8] = {};

@@ -11,6 +11,7 @@
 #include "jage/core/platform_descriptor.hpp"
 #include "jage/platform/confine.hpp"
 #include "jage/platform/file.hpp"
+#include "file_internal.hpp"
 
 namespace jage::platform {
 namespace {
@@ -308,6 +309,7 @@ namespace {
 constinit thread_local std::string* t_told_full = nullptr;  // where the running write tells a full disk in place of an Error
 }  // namespace
 bool detail::refuse_full_disk(std::string_view path, std::uint64_t bytes) {
+    const KeepSystemError keep;
     std::string why = full_disk(path, bytes);
     if (why.empty()) return false;
     if (t_told_full != nullptr) *t_told_full = std::move(why);

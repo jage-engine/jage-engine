@@ -1071,7 +1071,7 @@ void import_model(const ImportInput& in, ImportOutput& out) {
     resolve_images(m, in, settings, out, textures);
     std::vector<std::uint8_t> bytes;
     if (!serialize_model_checked(m, bytes, error)) { out.error = error; return; }
-    if (!platform::write_file(platform::join(in.intermediate_dir, "model.bin"), bytes)) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string file = platform::join(in.intermediate_dir, "model.bin"); !platform::write_file(file, bytes)) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Model;
     out.files = {"model.bin"};
     for (const MeshData& md : m.meshes) out.subassets.push_back("mesh:" + md.name);
@@ -1157,7 +1157,7 @@ int cmd_model_export(std::span<const std::string_view> args) {
     if (!ok) { std::printf("%s\n", error.empty() ? "corrupt model intermediate" : error.c_str()); return 1; }
     const std::vector<std::uint8_t> file = glb ? save_glb(m, options) : save_fbx(m, options);
     if (file.empty()) { std::printf("cannot export %s: the model is inconsistent\n", std::string(in).c_str()); return 1; }
-    if (!platform::write_file(out, file)) { std::printf("cannot write %s\n", std::string(out).c_str()); return 1; }
+    if (!platform::write_file(out, file)) { std::printf("cannot write %s: %s\n", std::string(out).c_str(), platform::write_failure(out).c_str()); return 1; }
     std::printf("wrote %s: %zu bytes\n%s", std::string(out).c_str(), file.size(), core::json::write(model_summary(m)).c_str());
     return 0;
 }

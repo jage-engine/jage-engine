@@ -137,7 +137,7 @@ bool unpack_into(std::span<const std::uint8_t> pack, const platform::ResolvedRoo
             if (!project->write_file(joined, data[i], file, error, true)) { error = "pack: " + error; return false; }
             continue;
         }
-        if (!platform::create_directories(std::string(platform::parent_path(joined))) || !platform::write_file(joined, data[i])) { error = "pack: cannot write " + header.entries[i].path; return false; }
+        if (!platform::create_directories(std::string(platform::parent_path(joined))) || !platform::write_file(joined, data[i])) { error = "pack: cannot write " + header.entries[i].path + ": " + platform::write_failure(joined); return false; }
     }
     return true;
 }
@@ -188,9 +188,9 @@ bool library_publish(std::string_view library_dir, std::span<const std::uint8_t>
     if (h.licence.empty()) { error = "publish: the pack has no licence"; return false; }
     if (!file_name_ok(h.name) || !file_name_ok(h.revision)) { error = "publish: the pack's name '" + h.name + "' or revision '" + h.revision + "' is not a file name"; return false; }
     const std::string staging = platform::join(std::string(library_dir), "staging");
-    if (!platform::create_directories(staging)) { error = "publish: cannot create staging"; return false; }
+    if (!platform::create_directories(staging)) { error = "publish: cannot create staging: " + platform::write_failure(staging); return false; }
     staged_file = platform::join(staging, h.name + "-" + h.revision + ".jagepack");
-    if (!platform::write_file(staged_file, pack)) { error = "publish: cannot write the staged pack"; return false; }
+    if (!platform::write_file(staged_file, pack)) { error = "publish: cannot write the staged pack: " + platform::write_failure(staged_file); return false; }
     return true;
 }
 
@@ -204,7 +204,7 @@ bool library_approve(std::string_view library_dir, std::string_view name, std::s
     if (!read_pack_header(pack, h, error)) return false;
     if (h.name != name || h.revision != revision) { error = "approve: the staged pack calls itself " + h.name + " " + h.revision; return false; }
     const std::string final_path = platform::join(std::string(library_dir), file);
-    if (!platform::rename(staged, final_path)) { error = "approve: cannot move the pack"; return false; }
+    if (std::string why; !platform::rename(staged, final_path, &why)) { error = "approve: cannot move the pack: " + why; return false; }
     std::vector<IndexEntry> entries;
     std::string text;
     if (platform::read_text(platform::join(std::string(library_dir), "index.json"), text)) (void)read_index(text, entries);
@@ -213,7 +213,7 @@ bool library_approve(std::string_view library_dir, std::string_view name, std::s
     e.name = h.name; e.revision = h.revision; e.licence = h.licence; e.description = h.description; e.file = file; e.size = pack.size(); e.sha256 = core::sha256(pack).hex();
     entries.push_back(std::move(e));
     std::sort(entries.begin(), entries.end(), [](const IndexEntry& a, const IndexEntry& b) { return a.name != b.name ? a.name < b.name : a.revision < b.revision; });
-    if (!platform::write_text(platform::join(std::string(library_dir), "index.json"), write_index(entries))) { error = "approve: cannot write the index"; return false; }
+    if (const std::string index = platform::join(std::string(library_dir), "index.json"); !platform::write_text(index, write_index(entries))) { error = "approve: cannot write the index: " + platform::write_failure(index); return false; }
     return true;
 }
 
@@ -307,7 +307,7 @@ int cmd_library(std::span<const std::string_view> args) {
         std::vector<std::uint8_t> out;
         if (!pack_folder(args[1], opt("--name").empty() ? std::string(platform::file_name(args[1])) : opt("--name"), opt("--licence"), opt("--description"), out, error)) { std::printf("%s\n", error.c_str()); return 1; }
         const std::string file = opt("--out").empty() ? std::string(platform::file_name(args[1])) + ".jagepack" : opt("--out");
-        if (!platform::write_file(file, out)) { std::printf("cannot write %s\n", file.c_str()); return 1; }
+        if (!platform::write_file(file, out)) { std::printf("cannot write %s: %s\n", file.c_str(), platform::write_failure(file).c_str()); return 1; }
         PackHeader h;
         (void)read_pack_header(out, h, error);
         std::printf("packed %s revision %s (%zu files, %zu bytes) to %s\n", h.name.c_str(), h.revision.c_str(), h.entries.size(), out.size(), file.c_str());

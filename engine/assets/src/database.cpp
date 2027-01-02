@@ -444,7 +444,7 @@ struct Database::RebaseRun {
                     if (core::file_hash(text) != f.before) {
                         for (const std::uint32_t m : f.models) models[m].stale = true;  // looked at again
                     } else if (!platform::write_text(full, f.text)) {
-                        core::emit(core::Severity::Error, "assets", first.path + ": cannot write " + f.rel + " with its placed copy rebased");
+                        core::emit(core::Severity::Error, "assets", first.path + ": cannot write " + f.rel + " with its placed copy rebased: " + platform::write_failure(full));
                     } else {
                         first.rewrites.push_back({f.rel, f.before, core::file_hash(f.text)});
                         core::emit(core::Severity::Info, "assets", first.path + ": " + std::to_string(f.nodes) + " placed nodes in " + f.rel + " rebased onto the import that bakes the file's axes (model importer version " + std::to_string(kModelImporterVersion) + ")");
@@ -529,7 +529,7 @@ std::string intermediate_dir_of(const std::string& cache_dir, const std::string&
     return platform::join(platform::join(platform::join(cache_dir, "intermediate"), hex.substr(0, 2)), hex);
 }
 bool install_staged_files(const std::string& stage_dir, const std::string& actual_dir, std::span<const std::string> files, std::string& error) {
-    if (!platform::create_directories(actual_dir)) { error = "cannot create intermediate directory"; return false; }
+    if (!platform::create_directories(actual_dir)) { error = "cannot create intermediate directory: " + platform::write_failure(actual_dir); return false; }
     for (const std::string& name : files) {
         std::string folded;
         if (!safe_relative(name, folded)) { error = "invalid intermediate file name: " + name; return false; }
@@ -2829,8 +2829,9 @@ void Database::queue_import(std::size_t at, const ImportCall& call) {
         } else if (raw->moved) {
             raw->output = ImportOutput{};  // the pass keys it again by the bytes read here
         } else if (!platform::create_directories(stage.path)) {
+            const std::string reason = platform::write_failure(stage.path);
             raw->output = ImportOutput{};
-            raw->output.error = "cannot create staging directory";
+            raw->output.error = "cannot create staging directory: " + reason;
         } else {
             core::Sha256 restored_key;
             // a warm server hands over a first machine's import; a changed dependency is a miss

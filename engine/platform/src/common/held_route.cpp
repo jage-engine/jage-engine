@@ -7,6 +7,7 @@
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/platform/file.hpp"
+#include "file_internal.hpp"
 
 namespace jage::platform {
 namespace {
@@ -66,6 +67,7 @@ std::optional<bool> through(std::string_view path, Work&& work) {
             break;
         }
     }
+    const detail::KeepSystemError keep;
     // a sink whose own write is refused here is not told of it again
     static constinit thread_local bool telling = false;
     if (!refusal.empty() && !telling) {

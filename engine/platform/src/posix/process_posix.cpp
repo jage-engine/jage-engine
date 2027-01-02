@@ -71,6 +71,7 @@
 #include "../common/process_stacks.hpp"
 #include "../common/progress_steps.hpp"
 #include "../common/start_kinds.hpp"
+#include "interrupted.hpp"
 #include "open_file.hpp"
 
 extern char** environ;
@@ -405,8 +406,8 @@ int start_guard(pid_t& guard, bool tool = false) {
     rc = ::posix_spawn_file_actions_addclosefrom_np(&fa, 3);
 #else
     // a descriptor a child inherits on purpose, a build's lock, is not the guard's
-    if (DIR* open_files = ::opendir("/proc/self/fd")) {
-        while (const dirent* e = ::readdir(open_files)) {
+    if (DIR* open_files = detail::open_directory("/proc/self/fd")) {
+        while (const dirent* e = detail::next_entry(open_files)) {
             if (const int fd = static_cast<int>(std::strtol(e->d_name, nullptr, 10)); fd > 2 && (::fcntl(fd, F_GETFD) & FD_CLOEXEC) == 0) rc = ::posix_spawn_file_actions_addclose(&fa, fd);
             if (rc != 0) break;
         }
@@ -909,10 +910,10 @@ std::vector<std::uint32_t> processes_for_executable(std::string_view program) {
         return std::string(raw);
     };
     const std::string target = canonical(std::string(program).c_str());
-    DIR* dir = ::opendir("/proc");
+    DIR* dir = detail::open_directory("/proc");
     if (dir == nullptr) return out;
     const std::uint32_t self = current_process_id();
-    while (struct dirent* ent = ::readdir(dir)) {
+    while (const dirent* ent = detail::next_entry(dir)) {
         const char* name = ent->d_name;
         if (name[0] < '0' || name[0] > '9') continue;
         char* end = nullptr;

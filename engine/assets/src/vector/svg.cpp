@@ -4085,7 +4085,7 @@ void import_vector(const ImportInput& in, ImportOutput& out) {
     VectorDocument doc;
     std::string error;
     if (!parse_svg(std::string_view(reinterpret_cast<const char*>(in.bytes.data()), in.bytes.size()), doc, error)) { out.error = error; return; }
-    if (!platform::write_file(platform::join(in.intermediate_dir, "vector.bin"), serialize_vector(doc))) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string file = platform::join(in.intermediate_dir, "vector.bin"); !platform::write_file(file, serialize_vector(doc))) { out.error = "cannot write the intermediate: " + platform::write_failure(file); return; }
     out.kind = Kind::Vector;
     out.files = {"vector.bin"};
     core::json::Object meta;
@@ -4105,7 +4105,7 @@ int cmd_svg_render(std::span<const std::string_view> args) {
     for (std::size_t i = 2; i + 1 < args.size(); ++i) if (args[i] == "--width") w = static_cast<std::uint32_t>(std::atoi(std::string(args[i + 1]).c_str()));
     const std::uint32_t h = std::max(1u, static_cast<std::uint32_t>(jage::core::saturate_cast<long>(std::round(static_cast<double>(w) * static_cast<double>(doc.height) / static_cast<double>(doc.width > 0 ? doc.width : 1)))));
     const Image img = rasterize_vector(doc, w, h);
-    if (!platform::write_file(args[1], encode_png(img))) { std::printf("cannot write\n"); return 1; }
+    if (!platform::write_file(args[1], encode_png(img))) { std::printf("cannot write %s: %s\n", std::string(args[1]).c_str(), platform::write_failure(args[1]).c_str()); return 1; }
     std::printf("%s: %.0fx%.0f units, %zu paths, rendered %ux%u\n", std::string(args[0]).c_str(), static_cast<double>(doc.width), static_cast<double>(doc.height), doc.paths.size(), w, h);
     return 0;
 }

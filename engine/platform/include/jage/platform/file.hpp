@@ -28,11 +28,13 @@ struct FileInfo {
 [[nodiscard]] bool newer_engine_file(std::string_view path, std::string& why);
 
 [[nodiscard]] bool read_file(std::string_view path, std::vector<std::uint8_t>& out);
-// False for a file over `max_bytes`, checked on the opened file before anything is allocated.
+// Check the size before allocating for a file, or before appending each block of a POSIX pipe.
 [[nodiscard]] bool read_file_bounded(std::string_view path, std::uint64_t max_bytes, std::vector<std::uint8_t>& out);
 [[nodiscard]] bool read_text(std::string_view path, std::string& out);
 // Why the read_file or read_text of `path` that just failed on this thread did: the system's words, asked before any other call.
 [[nodiscard]] std::string read_failure(std::string_view path);
+// The same for the write_file, write_text or create_directories of `path` that just failed, and for a write through a file open at it.
+[[nodiscard]] std::string write_failure(std::string_view path);
 // Head: the first `max_bytes` of a regular file of any size and any number of names
 enum class BelowRead : std::uint8_t { Whole, Head };
 // `relative` ("a/b/c") below `root` read through handles that follow no link below `root`: each folder no link, the file a regular one of one name
@@ -428,6 +430,9 @@ void set_volume(std::string_view folder, std::string_view id);
 #if !defined(_WIN32)
 // Tests only, null otherwise: asked before each attempt of resolved_path, true makes that attempt answer EINVAL as macOS 26 does while a rename replaces a link on the path.
 void set_resolve_fault(bool (*fault)()) noexcept;
+// Tests only, null otherwise: asked before each attempt of a call that a signal may end, by the call's name ("opendir", "fdopendir", "readdir",
+// "fsync", "F_FULLFSYNC", "mkstemp"; "close" once the file is closed); true makes that attempt answer EINTR.
+void set_interrupt_fault(bool (*fault)(const char* call)) noexcept;
 #else
 // Since the process started: read_file_below's opens retried on a sharing violation or a denied access, replaces that needed a non-POSIX rename.
 struct ReplaceCounts { std::uint64_t read_retries = 0, rename_fallbacks = 0; };

@@ -143,11 +143,13 @@ bool place_over(HANDLE h, const std::wstring& tmp, const std::wstring& target, H
     info->name_bytes = static_cast<DWORD>(target.size() * sizeof(wchar_t));
     std::memcpy(info->name, target.c_str(), info->name_bytes);
     bool fallback = false;
+    DWORD failed = ERROR_SUCCESS;
     for (int attempt = 0; attempt < 100; ++attempt) {
         DWORD e = ERROR_SUCCESS;
         if (folder != nullptr) e = rename_relative(h, info, static_cast<DWORD>(bytes));
         else if (!::SetFileInformationByHandle(h, kFileRenameInfoEx, info, static_cast<DWORD>(bytes))) e = ::GetLastError();
         if (e == ERROR_SUCCESS) { ::CloseHandle(h); return true; }
+        failed = e;
         if (!fallback && (e == ERROR_INVALID_PARAMETER || e == ERROR_NOT_SUPPORTED)) {
             fallback = true;
             g_rename_fallbacks.fetch_add(1, std::memory_order_relaxed);
@@ -164,16 +166,23 @@ bool place_over(HANDLE h, const std::wstring& tmp, const std::wstring& target, H
     if (fallback && folder == nullptr) {
         for (int attempt = 0; attempt < 100; ++attempt) {
             if (::MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
-            if (!transient(::GetLastError())) break;
+            failed = ::GetLastError();
+            if (!transient(failed)) break;
             ::Sleep(10);
         }
     }
     ::DeleteFileW(tmp.c_str());
+    ::SetLastError(failed);
     return false;
 }
 
 bool commit_over(HANDLE h, const std::wstring& tmp, const std::wstring& target, HANDLE folder = nullptr) {
-    if (!::FlushFileBuffers(h)) { ::CloseHandle(h); ::DeleteFileW(tmp.c_str()); return false; }
+    if (!::FlushFileBuffers(h)) {
+        const detail::KeepSystemError keep;
+        ::CloseHandle(h);
+        ::DeleteFileW(tmp.c_str());
+        return false;
+    }
     return place_over(h, tmp, target, folder);
 }
 
@@ -390,15 +399,32 @@ bool read_file_bounded(std::string_view path, std::uint64_t max_bytes, std::vect
     return ok;
 }
 
-std::string read_failure(std::string_view path) {
-    const DWORD err = ::GetLastError();
-    if (refused_by_confinement()) return "it lies outside the folders this MCP server may use";
-    if (detail::mounted(path)) return "the mounted package does not hold it, or its entry does not read";
+detail::KeepSystemError::KeepSystemError() noexcept : error_(::GetLastError()) {}
+detail::KeepSystemError::~KeepSystemError() { ::SetLastError(error_); }
+
+namespace {
+std::string system_words(DWORD err) {
     wchar_t text[512];
     DWORD n = ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, err, 0, text, 512, nullptr);
     while (n > 0 && (text[n - 1] == L'\r' || text[n - 1] == L'\n' || text[n - 1] == L' ' || text[n - 1] == L'.')) --n;
     text[n] = L'\0';
     return (n > 0 ? narrow(text) : std::string("no text for it")) + " (error " + std::to_string(err) + ")";
+}
+}  // namespace
+
+std::string read_failure(std::string_view path) {
+    const DWORD err = ::GetLastError();
+    if (refused_by_confinement()) return "it lies outside the folders this MCP server may use";
+    if (detail::mounted(path)) return "the mounted package does not hold it, or its entry does not read";
+    return system_words(err);
+}
+
+std::string write_failure(std::string_view path) {
+    const DWORD err = ::GetLastError();
+    if (refused_by_confinement()) return "it lies outside the folders this MCP server may use";
+    if (const detail::MountHit m = detail::mounted(path)) return "it lies below " + m.root + ", a read-only mount";
+    if (std::string why; newer_engine_file(path, why)) return why;
+    return system_words(err);
 }
 
 bool read_disk_file(std::string_view path, std::vector<std::uint8_t>& out) {
@@ -523,7 +549,12 @@ bool write_whole(std::string_view path, std::span<const std::uint8_t> data) {
     while (done < data.size()) {
         DWORD n = 0;
         const DWORD want = static_cast<DWORD>(std::min<std::size_t>(data.size() - done, 1u << 30));
-        if (!::WriteFile(h, data.data() + done, want, &n, nullptr)) { ::CloseHandle(h); ::DeleteFileW(tmp.c_str()); return false; }
+        if (!::WriteFile(h, data.data() + done, want, &n, nullptr)) {
+            const detail::KeepSystemError keep;
+            ::CloseHandle(h);
+            ::DeleteFileW(tmp.c_str());
+            return false;
+        }
         done += n;
     }
     detail::flush_pause(path);
@@ -537,8 +568,15 @@ bool write_file(std::string_view path, std::span<const std::uint8_t> data) {
     if (detail::newer_engine_wrote(path)) return false;
     if (const std::optional<bool> r = detail::route_write(path, data)) return *r;
     detail::write_pause(path);
-    JAGE_PROFILE_ZONE("file.write", "platform");
-    return write_whole(path, data) || detail::refuse_full_disk(path, data.size());
+    DWORD failed = ERROR_SUCCESS;
+    {
+        JAGE_PROFILE_ZONE("file.write", "platform");
+        if (write_whole(path, data)) return true;
+        failed = ::GetLastError();
+    }
+    // the failing call's error, past the zone's end
+    ::SetLastError(failed);
+    return detail::refuse_full_disk(path, data.size());
 }
 
 std::string temp_sibling(std::string_view path) {

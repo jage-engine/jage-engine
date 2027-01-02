@@ -46,6 +46,7 @@
 #include "jage/platform/secret.hpp"
 #include "../common/file_internal.hpp"
 #include "../common/role_folder_internal.hpp"
+#include "interrupted.hpp"
 #include "open_file.hpp"
 #include "jage/platform/web.hpp"
 #if defined(__ANDROID__)
@@ -68,6 +69,70 @@ namespace { constexpr std::uint32_t kLockFlags = UF_IMMUTABLE | UF_APPEND; }
 #endif
 
 namespace {
+std::atomic<bool (*)(const char*)> interrupt_fault{nullptr};
+// True when a test ends this attempt of `call` as a signal does.
+bool interrupted(const char* call) noexcept {
+    bool (*fault)(const char*) = interrupt_fault.load(std::memory_order_acquire);
+    if (fault == nullptr || !fault(call)) return false;
+    errno = EINTR;
+    return true;
+}
+}  // namespace
+void detail::set_interrupt_fault(bool (*fault)(const char* call)) noexcept { interrupt_fault.store(fault, std::memory_order_release); }
+
+DIR* detail::open_directory(const char* path) noexcept {
+    DIR* d = nullptr;
+    do d = interrupted("opendir") ? nullptr : ::opendir(path); while (d == nullptr && errno == EINTR);
+    return d;
+}
+DIR* detail::open_directory(int folder) noexcept {
+    DIR* d = nullptr;
+    do d = interrupted("fdopendir") ? nullptr : ::fdopendir(folder); while (d == nullptr && errno == EINTR);
+    return d;
+}
+const dirent* detail::next_entry(DIR* stream) noexcept {
+    for (;;) {
+        if (!interrupted("readdir")) {
+            errno = 0;
+            if (const dirent* e = ::readdir(stream)) return e;
+        }
+        if (errno != EINTR) return nullptr;
+    }
+}
+bool detail::flush_file(int fd) noexcept {
+    int rc = -1;
+    do rc = interrupted("fsync") ? -1 : ::fsync(fd); while (rc != 0 && errno == EINTR);
+    return rc == 0;
+}
+bool detail::close_written(int fd, bool ok, bool flushed) noexcept {
+    const int err = errno;
+    const bool closed = ::close(fd) == 0 && !interrupted("close");
+    if (!ok) { errno = err; return false; }
+    return closed || (flushed && errno == EINTR);
+}
+detail::KeepSystemError::KeepSystemError() noexcept : error_(static_cast<unsigned long>(errno)) {}
+detail::KeepSystemError::~KeepSystemError() { errno = static_cast<int>(error_); }
+
+namespace {
+// A pipe has no file size. Read the descriptor that met the writer through to EOF.
+bool read_stream_and_close(int fd, std::uint64_t max_bytes, std::vector<std::uint8_t>& out) {
+    out.clear();
+    std::uint8_t part[65536];
+    for (;;) {
+        const ssize_t n = ::read(fd, part, sizeof part);
+        if (n < 0 && errno == EINTR) continue;
+        if (n == 0) { ::close(fd); return true; }
+        if (n < 0 || static_cast<std::uint64_t>(n) > max_bytes - out.size()) {
+            const int err = n < 0 ? errno : EFBIG;
+            ::close(fd);
+            out.clear();
+            errno = err;
+            return false;
+        }
+        out.insert(out.end(), part, part + n);
+    }
+}
+
 bool read_system_file(std::string_view path, std::uint64_t max_bytes, std::vector<std::uint8_t>& out) {
     if (detail::refused_path(path, detail::FileUse::Read)) return false;
     JAGE_PROFILE_ZONE("file.read", "platform");
@@ -79,6 +144,7 @@ bool read_system_file(std::string_view path, std::uint64_t max_bytes, std::vecto
     const auto fail = [fd](int err) { ::close(fd); errno = err; return false; };
     if (::fstat(fd, &st) != 0) return fail(errno);
     if (S_ISDIR(st.st_mode)) return fail(EISDIR);
+    if (S_ISFIFO(st.st_mode)) return read_stream_and_close(fd, max_bytes, out);
     if (static_cast<std::uint64_t>(st.st_size) > max_bytes) return fail(EFBIG);
     out.resize(static_cast<std::size_t>(st.st_size));
     std::size_t done = 0;
@@ -96,11 +162,23 @@ bool read_system_file(std::string_view path, std::uint64_t max_bytes, std::vecto
 }
 }  // namespace
 
+namespace {
+std::string system_words(int err) { return std::string(std::strerror(err)) + " (errno " + std::to_string(err) + ")"; }
+}  // namespace
+
 std::string read_failure(std::string_view path) {
     const int err = errno;
     if (refused_by_confinement()) return "it lies outside the folders this MCP server may use";
     if (detail::mounted(path)) return "the mounted package does not hold it, or its entry does not read";
-    return std::string(std::strerror(err)) + " (errno " + std::to_string(err) + ")";
+    return system_words(err);
+}
+
+std::string write_failure(std::string_view path) {
+    const int err = errno;
+    if (refused_by_confinement()) return "it lies outside the folders this MCP server may use";
+    if (const detail::MountHit m = detail::mounted(path)) return "it lies below " + m.root + ", a read-only mount";
+    if (std::string why; newer_engine_file(path, why)) return why;
+    return system_words(err);
 }
 
 bool read_file_bounded(std::string_view path, std::uint64_t max_bytes, std::vector<std::uint8_t>& out) {
@@ -122,13 +200,7 @@ std::optional<bool> detail::read_stream(std::string_view path, std::vector<std::
     if (fd < 0) return {};
     struct ::stat st{};
     if (::fstat(fd, &st) != 0 || S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)) { ::close(fd); return {}; }
-    out.clear();
-    std::uint8_t part[65536];
-    ssize_t n = 0;
-    while ((n = ::read(fd, part, sizeof part)) > 0 || (n < 0 && errno == EINTR))
-        if (n > 0) out.insert(out.end(), part, part + n);
-    ::close(fd);
-    return n == 0;
+    return read_stream_and_close(fd, ~std::uint64_t{0}, out);
 }
 
 bool read_file(std::string_view path, std::vector<std::uint8_t>& out) {
@@ -184,22 +256,32 @@ bool read_file_below(std::string_view root, std::string_view relative, std::uint
 }
 
 namespace {
+// A new file beside `path`, its name in `tmp`; mkstemp opens it, so a signal may end that too.
+int open_temp_beside(const std::string& path, std::string& tmp) {
+    int fd = -1;
+    do {
+        tmp = path + ".tmp-XXXXXX";
+        fd = interrupted("mkstemp") ? -1 : ::mkstemp(tmp.data());
+    } while (fd < 0 && errno == EINTR);
+    return fd;
+}
+// False with the failing call's errno.
 bool write_whole(std::string_view path, std::span<const std::uint8_t> data) {
     const std::string p(path);
-    std::string tmp = p + ".tmp-XXXXXX";
-    const int fd = ::mkstemp(tmp.data());
+    std::string tmp;
+    const int fd = open_temp_beside(p, tmp);
     if (fd < 0) return false;
-    std::size_t done = 0;
-    while (done < data.size()) {
-        const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-        if (n < 0) { if (errno == EINTR) continue; ::close(fd); ::unlink(tmp.c_str()); return false; }
-        done += static_cast<std::size_t>(n);
+    bool ok = write_all(fd, data.data(), data.size());
+    if (ok) detail::flush_pause(path);
+    ok = detail::close_written(fd, ok && detail::flush_file(fd));
+    if (ok) {
+        ::chmod(tmp.c_str(), 0644);
+        ok = ::rename(tmp.c_str(), p.c_str()) == 0;
     }
-    detail::flush_pause(path);
-    if (::fsync(fd) != 0 || ::close(fd) != 0) { ::unlink(tmp.c_str()); return false; }
-    ::chmod(tmp.c_str(), 0644);
-    if (::rename(tmp.c_str(), p.c_str()) != 0) { ::unlink(tmp.c_str()); return false; }
-    return true;
+    if (ok) return true;
+    const detail::KeepSystemError keep;
+    ::unlink(tmp.c_str());
+    return false;
 }
 }  // namespace
 
@@ -280,15 +362,8 @@ bool write_file_below(std::string_view root, std::string_view relative, std::spa
     const std::string tmp = leaf + ".tmp-" + std::to_string(::getpid()) + "-" + std::to_string(counter.fetch_add(1, std::memory_order_relaxed));
     const int fd = detail::open_file_at(dir, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0) return fail("cannot write " + full + detail::full_disk(full, data.size()));
-    std::size_t done = 0;
-    bool ok = true;
-    while (ok && done < data.size()) {
-        const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-        if (n < 0) { ok = errno == EINTR; continue; }
-        done += static_cast<std::size_t>(n);
-    }
-    ok = ok && ::fchmod(fd, 0644) == 0 && ::fsync(fd) == 0;
-    ok = ::close(fd) == 0 && ok;
+    bool ok = write_all(fd, data.data(), data.size()) && ::fchmod(fd, 0644) == 0 && detail::flush_file(fd);
+    ok = detail::close_written(fd, ok);
     ok = ok && ::renameat(dir, tmp.c_str(), dir, leaf.c_str()) == 0;
     if (!ok) {
         (void)::unlinkat(dir, tmp.c_str(), 0);
@@ -313,7 +388,7 @@ bool replace_file(std::string_view from, std::string_view to) {
     const int fd = detail::open_file(f.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
     detail::flush_pause(to);
-    const bool synced = ::fsync(fd) == 0;
+    const bool synced = detail::flush_file(fd);
     ::close(fd);
     if (!synced) { ::unlink(f.c_str()); return false; }
     ::chmod(f.c_str(), 0644);
@@ -664,6 +739,49 @@ bool make_folder_at(int parent, const char* name, ::mode_t mode) {
     return true;
 }
 
+// The entries of a folder one by one; whole() afterwards: the folder opened, the end came and no read error.
+class Entries {
+public:
+    explicit Entries(std::string_view path) : path_(path), dir_(detail::open_directory(path_.c_str())), error_(dir_ == nullptr ? errno : 0) {}
+    // The open folder `folder` through a descriptor of the listing's own; `path` is its name.
+    Entries(int folder, std::string_view path) : path_(path) {
+        const int own = ::fcntl(folder, F_DUPFD_CLOEXEC, 0);
+        if (own >= 0) dir_ = detail::open_directory(own);
+        if (dir_ == nullptr) error_ = errno;
+        if (dir_ == nullptr && own >= 0) ::close(own);
+    }
+    ~Entries() { if (dir_ != nullptr) (void)::closedir(dir_); }
+    Entries(const Entries&) = delete;
+    Entries& operator=(const Entries&) = delete;
+    [[nodiscard]] bool opened() const noexcept { return dir_ != nullptr; }
+    [[nodiscard]] bool whole() const noexcept { return error_ == 0; }
+    [[nodiscard]] int error() const noexcept { return error_; }
+    const dirent* next() {
+        if (dir_ == nullptr) return nullptr;
+        while (const dirent* e = detail::next_entry(dir_)) {
+            const std::string_view name(e->d_name);
+            if (name == "." || name == "..") continue;
+            if (given_ && detail::listing_breaks(path_)) { error_ = EIO; return nullptr; }
+            given_ = true;
+            return e;
+        }
+        error_ = errno;
+        return nullptr;
+    }
+
+private:
+    std::string path_;
+    DIR* dir_ = nullptr;
+    int error_ = 0;
+    bool given_ = false;
+};
+// Every name of the folder, and 0; the error of a listing that did not begin or broke off, whose names are not all of them.
+int all_names(Entries&& entries, std::vector<std::string>& names) {
+    names.clear();
+    while (const dirent* e = entries.next()) names.emplace_back(e->d_name);
+    return entries.error();
+}
+
 // The tree `name` in the open folder `parent` removed, each link as itself: every folder is opened from its parent without following a link.
 bool remove_tree_at(int parent, const std::string& name, const std::string& at, std::string& error) {
     int dir = detail::open_file_at(parent, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -676,19 +794,11 @@ bool remove_tree_at(int parent, const std::string& name, const std::string& at, 
         return false;
     }
     std::vector<std::string> names;
-    const int listing = ::fcntl(dir, F_DUPFD_CLOEXEC, 0);
-    DIR* d = listing < 0 ? nullptr : ::fdopendir(listing);
-    if (d == nullptr) {
-        if (listing >= 0) ::close(listing);
+    if (const int err = all_names(Entries(dir, at), names); err != 0) {
         ::close(dir);
-        error = "cannot list " + detail::quoted(at);
+        error = "cannot list " + detail::quoted(at) + ": " + system_words(err);
         return false;
     }
-    while (dirent* e = ::readdir(d)) {
-        const std::string_view n(e->d_name);
-        if (n != "." && n != "..") names.emplace_back(n);
-    }
-    ::closedir(d);
     bool ok = true;
     for (const std::string& n : names) ok = ok && remove_tree_at(dir, n, join(at, n), error);
     ::close(dir);
@@ -729,9 +839,10 @@ bool HeldFolder::write_below(std::string_view relative, std::span<const std::uin
     if (dir < 0) { error = name + ": " + why; return false; }
     const std::string tmp = temp_sibling(leaf);
     const int fd = detail::open_file_at(dir, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
-    bool ok = fd >= 0 && write_all(fd, data.data(), data.size()) && ::fchmod(fd, executable ? 0755 : 0644) == 0 && ::fsync(fd) == 0;
-    if (fd >= 0) ok = ::close(fd) == 0 && ok;
+    bool ok = fd >= 0 && write_all(fd, data.data(), data.size()) && ::fchmod(fd, executable ? 0755 : 0644) == 0 && detail::flush_file(fd);
+    if (fd >= 0) ok = detail::close_written(fd, ok);
     ok = ok && ::renameat(dir, tmp.c_str(), dir, leaf.c_str()) == 0;
+    const detail::KeepSystemError keep;
     if (!ok && fd >= 0) (void)::unlinkat(dir, tmp.c_str(), 0);
     ::close(dir);
     if (!ok) error = "cannot write " + full + detail::full_disk(full, data.size());
@@ -752,11 +863,9 @@ bool HeldFolder::create_below(std::string_view relative, std::span<const std::ui
     if (dir < 0) { error = name + ": " + why; return false; }
     const int fd = detail::open_file_at(dir, leaf.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
     there = fd < 0 && errno == EEXIST;
-    bool ok = fd >= 0 && write_all(fd, data.data(), data.size()) && ::fsync(fd) == 0;
-    if (fd >= 0 && (::close(fd) != 0 || !ok)) {
-        (void)::unlinkat(dir, leaf.c_str(), 0);
-        ok = false;
-    }
+    bool ok = fd >= 0 && write_all(fd, data.data(), data.size()) && detail::flush_file(fd);
+    if (fd >= 0) ok = detail::close_written(fd, ok);
+    if (fd >= 0 && !ok) (void)::unlinkat(dir, leaf.c_str(), 0);
     ::close(dir);
     if (!ok) error = "cannot create " + full + (there ? ": something is at its name" : detail::full_disk(full, data.size()));
     return ok;
@@ -795,7 +904,7 @@ bool HeldFolder::copy_below(std::string_view from, std::string_view relative, bo
         if (cloned != nullptr) *cloned = true;
         const int fd = detail::open_file_at(dir, leaf.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
         struct ::stat cst{};
-        ok = fd >= 0 && ::fstat(fd, &cst) == 0 && ((cst.st_flags & kLockFlags) == 0 || ::fchflags(fd, cst.st_flags & ~kLockFlags) == 0) && ::fchmod(fd, st.st_mode & 0777) == 0 && ::fsync(fd) == 0;
+        ok = fd >= 0 && ::fstat(fd, &cst) == 0 && ((cst.st_flags & kLockFlags) == 0 || ::fchflags(fd, cst.st_flags & ~kLockFlags) == 0) && ::fchmod(fd, st.st_mode & 0777) == 0 && detail::flush_file(fd);
         if (fd >= 0) ::close(fd);
         done = true;
     } else if (errno == EEXIST) {
@@ -819,8 +928,8 @@ bool HeldFolder::copy_below(std::string_view from, std::string_view relative, bo
             if (n <= 0) { ok = n == 0; break; }
             ok = write_all(out, part.data(), static_cast<std::size_t>(n));
         }
-        ok = ok && ::fchmod(out, st.st_mode & 0777) == 0 && ::fsync(out) == 0;
-        if (out >= 0 && ::close(out) != 0) ok = false;
+        ok = ok && ::fchmod(out, st.st_mode & 0777) == 0 && detail::flush_file(out);
+        if (out >= 0) ok = detail::close_written(out, ok);
     }
     if (!ok && !there) (void)::unlinkat(dir, leaf.c_str(), 0);
     ::close(in);
@@ -886,19 +995,11 @@ bool remove_directory(std::string_view path) {
     JAGE_PROFILE_ZONE("file.remove-tree", "platform");
     if (is_link(path)) return remove_link(path);  // the link goes, never what it points to
     const std::string p(path);
-    DIR* d = ::opendir(p.c_str());
-    if (d == nullptr) {
-        if (::chmod(p.c_str(), 0700) != 0) return false;
-        d = ::opendir(p.c_str());
-        if (d == nullptr) return false;
-    }
     std::vector<std::string> names;
-    while (dirent* e = ::readdir(d)) {
-        const std::string_view name(e->d_name);
-        if (name == "." || name == "..") continue;
-        names.emplace_back(name);
-    }
-    ::closedir(d);
+    int err = all_names(Entries(path), names);
+    // a folder its owner may not read is opened to the owner first
+    if (err == EACCES && ::chmod(p.c_str(), 0700) == 0) err = all_names(Entries(path), names);
+    if (err != 0) return false;
     for (const std::string& name : names) {
         const std::string child = join(path, name);
         struct ::stat st{};
@@ -991,7 +1092,7 @@ bool copy_file(std::string_view from, std::string_view to, bool* cloned) {
         const bool masked = free && ((cst.st_mode & 07000) == 0 || ::fchmodat(AT_FDCWD, t.c_str(), cst.st_mode & 0777, AT_SYMLINK_NOFOLLOW) == 0);
         const int fd = detail::open_file(t.c_str(), O_RDONLY | O_CLOEXEC);
         detail::flush_pause(to);
-        const bool synced = masked && fd >= 0 && ::fsync(fd) == 0;
+        const bool synced = masked && fd >= 0 && detail::flush_file(fd);
         if (fd >= 0) ::close(fd);
         if (!synced) ::unlink(t.c_str());
         return synced;
@@ -1016,9 +1117,9 @@ bool copy_file(std::string_view from, std::string_view to, bool* cloned) {
         }
     }
     detail::flush_pause(to);
-    ok = ok && ::fchmod(out, st.st_mode & 0777) == 0 && ::fsync(out) == 0;
+    ok = ok && ::fchmod(out, st.st_mode & 0777) == 0 && detail::flush_file(out);
     ::close(in);
-    if (::close(out) != 0) ok = false;
+    ok = detail::close_written(out, ok);
     if (ok) return true;
     ::unlink(t.c_str());
     return detail::refuse_full_disk(t, static_cast<std::uint64_t>(st.st_size));
@@ -1057,9 +1158,11 @@ bool sync_file(std::string_view path) {
     if (fd < 0) return false;
     detail::flush_pause(path);
 #if defined(__APPLE__)
-    const bool ok = ::fcntl(fd, F_FULLFSYNC) == 0 || ::fsync(fd) == 0;  // a volume without the full flush has the plain one
+    int full = -1;
+    do full = interrupted("F_FULLFSYNC") ? -1 : ::fcntl(fd, F_FULLFSYNC); while (full == -1 && errno == EINTR);
+    const bool ok = full != -1 || detail::flush_file(fd);  // a volume without the full flush has the plain one
 #else
-    const bool ok = ::fsync(fd) == 0;
+    const bool ok = detail::flush_file(fd);
 #endif
     ::close(fd);
     return ok;
@@ -1078,36 +1181,6 @@ bool set_file_mode(std::string_view path, std::uint32_t mode) {
 }
 
 namespace {
-// The entries of a folder one by one; whole() afterwards: the end came and no read error.
-class Entries {
-public:
-    explicit Entries(std::string_view path) : path_(path), dir_(::opendir(path_.c_str())) {}
-    ~Entries() { if (dir_ != nullptr) (void)::closedir(dir_); }
-    Entries(const Entries&) = delete;
-    Entries& operator=(const Entries&) = delete;
-    [[nodiscard]] bool opened() const noexcept { return dir_ != nullptr; }
-    [[nodiscard]] bool whole() const noexcept { return error_ == 0; }
-    const dirent* next() {
-        for (;;) {
-            errno = 0;
-            const dirent* e = ::readdir(dir_);
-            error_ = e == nullptr ? errno : 0;
-            if (e == nullptr) return nullptr;
-            const std::string_view name(e->d_name);
-            if (name == "." || name == "..") continue;
-            if (given_ && detail::listing_breaks(path_)) { error_ = EIO; return nullptr; }
-            given_ = true;
-            return e;
-        }
-    }
-
-private:
-    std::string path_;
-    DIR* dir_;
-    int error_ = 0;
-    bool given_ = false;
-};
-
 // Once per path and run: what could not be looked at, and what a person does about it.
 void tell_unseen(const std::string& entry, bool link, int err) {
     static std::mutex mutex;
@@ -1408,8 +1481,8 @@ bool create_exclusive(std::string_view path, std::span<const std::uint8_t> data,
         return false;
     }
     if (sync) detail::flush_pause(path);
-    const bool ok = write_all(fd, data.data(), data.size()) && (!sync || ::fsync(fd) == 0);
-    if (::close(fd) != 0 || !ok) { ::unlink(p.c_str()); return false; }
+    const bool ok = write_all(fd, data.data(), data.size()) && (!sync || detail::flush_file(fd));
+    if (!detail::close_written(fd, ok, sync)) { ::unlink(p.c_str()); return false; }
     return true;
 }
 
@@ -1421,8 +1494,8 @@ bool create_private(std::string_view path, std::span<const std::uint8_t> data) {
     const int fd = detail::open_file(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return false;
     // an entry handed on by the folder is refused before the first byte, since a reader may already hold the file open
-    const bool ok = !has_access_entries(fd) && ::fchmod(fd, 0600) == 0 && write_all(fd, data.data(), data.size()) && ::fsync(fd) == 0;
-    if (::close(fd) != 0 || !ok) { ::unlink(p.c_str()); return false; }
+    const bool ok = !has_access_entries(fd) && ::fchmod(fd, 0600) == 0 && write_all(fd, data.data(), data.size()) && detail::flush_file(fd);
+    if (!detail::close_written(fd, ok)) { ::unlink(p.c_str()); return false; }
     return true;
 }
 
@@ -1430,7 +1503,7 @@ bool sync_directory(std::string_view path) {
     const int fd = detail::open_file(std::string(path).c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
     detail::flush_pause(path);
-    const bool ok = ::fsync(fd) == 0 || errno == EINVAL || errno == ENOTSUP || errno == ENOTTY;  // a volume that flushes no folders has done what it can
+    const bool ok = detail::flush_file(fd) || errno == EINVAL || errno == ENOTSUP || errno == ENOTTY;  // a volume that flushes no folders has done what it can
     ::close(fd);
     return ok;
 }
@@ -1669,7 +1742,7 @@ bool AppendFile::write(std::string_view bytes) {
 
 bool AppendFile::sync() {
     JAGE_PROFILE_ZONE("file.sync", "platform");
-    return handle_ != -1 && ::fsync(static_cast<int>(handle_)) == 0;
+    return handle_ != -1 && detail::flush_file(static_cast<int>(handle_));
 }
 
 void AppendFile::close() noexcept {

@@ -71,7 +71,7 @@ void import_vox(const ImportInput& in, ImportOutput& out) {
     if (!build_vox_model(file, settings, stem_of(in.relative), model, error)) { out.error = error; return; }
     std::vector<std::uint8_t> bytes;
     if (!serialize_model_checked(model, bytes, error)) { out.error = error; return; }
-    if (!platform::write_file(platform::join(in.intermediate_dir, "model.bin"), bytes)) { out.error = "cannot write the intermediate"; return; }
+    if (const std::string target = platform::join(in.intermediate_dir, "model.bin"); !platform::write_file(target, bytes)) { out.error = "cannot write the intermediate: " + platform::write_failure(target); return; }
     out.kind = Kind::Model;
     out.files = {"model.bin"};
     add_subassets(model, out);
@@ -158,7 +158,7 @@ int cmd_vox_export(std::span<const std::string_view> args) {
     if (!load_request(r, file, model)) return 1;
     const std::vector<std::uint8_t> bytes = glb ? save_glb(model) : save_fbx(model);
     if (bytes.empty()) { core::emit(core::Severity::Error, "assets", "cannot export " + std::string(r.file) + ": the model is inconsistent"); return 1; }
-    if (!platform::write_file(r.out, bytes)) { core::emit(core::Severity::Error, "assets", "cannot write " + std::string(r.out)); return 1; }
+    if (!platform::write_file(r.out, bytes)) { core::emit(core::Severity::Error, "assets", "cannot write " + std::string(r.out) + ": " + platform::write_failure(r.out)); return 1; }
     std::printf("wrote %s: %zu bytes\n%s\n", std::string(r.out).c_str(), bytes.size(), core::json::write(vox_summary(file, r.settings, model)).c_str());
     return 0;
 }

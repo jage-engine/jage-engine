@@ -22,6 +22,7 @@
 #include <string_view>
 #include <utility>
 
+#include "../posix/interrupted.hpp"
 #include "linux_gamepad_translate.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
@@ -453,7 +454,7 @@ void disconnect_node_locked(LinuxGamepadState& s, std::uint32_t node_id, Pending
 }
 
 void scan_dev_input_locked(LinuxGamepadState& s, PendingBatch& batch, bool emit_startup_diags) noexcept {
-    DIR* dir = ::opendir("/dev/input");
+    DIR* dir = detail::open_directory("/dev/input");
     if (dir == nullptr) {
         if (emit_startup_diags) {
             batch.push_diag(core::Severity::Info, "Linux evdev: /dev/input unavailable; hardware gamepads disabled");
@@ -462,7 +463,7 @@ void scan_dev_input_locked(LinuxGamepadState& s, PendingBatch& batch, bool emit_
     }
     std::uint32_t event_ids[256] = {};
     std::size_t event_count = 0;
-    while (const struct dirent* ent = ::readdir(dir)) {
+    while (const struct dirent* ent = detail::next_entry(dir)) {
         std::uint32_t id = 0;
         if (parse_event_node_id(ent->d_name, id) && event_count < std::size(event_ids)) {
             event_ids[event_count++] = id;

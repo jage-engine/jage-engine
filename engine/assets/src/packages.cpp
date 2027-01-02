@@ -324,7 +324,7 @@ bool write_package_links(std::string_view project, const std::vector<PackageLink
     core::json::Array rows;
     for (const PackageLink& l : sorted) rows.emplace_back(core::json::Object{{"name", Value(l.name)}, {"folder", Value(l.folder)}});
     const Value doc(core::json::Object{{"format", Value("jage-package-links")}, {"version", Value(std::int64_t{1})}, {"links", Value(std::move(rows))}});
-    if (!platform::create_directories(std::string(platform::parent_path(file))) || !platform::write_text(file, core::json::write(doc))) { error = "cannot write " + file; return false; }
+    if (!platform::create_directories(std::string(platform::parent_path(file))) || !platform::write_text(file, core::json::write(doc))) { error = "cannot write " + file + ": " + platform::write_failure(file); return false; }
     return true;
 }
 std::vector<std::string> package_link_lines(std::string_view project) {
@@ -554,7 +554,7 @@ bool remove_package_references(std::string_view csproj, bool& changed, std::stri
     const auto after = end + std::string_view("</ItemGroup>").size();
     text.erase(begin, after - begin + (after < text.size() && text[after] == '\n' ? 1 : 0));
     if (!platform::confinement_admits_write(csproj, error)) return false;
-    if (!platform::write_text(csproj, text)) { error = "cannot write package references: " + std::string(csproj); return false; }
+    if (!platform::write_text(csproj, text)) { error = "cannot write package references: " + std::string(csproj) + ": " + platform::write_failure(csproj); return false; }
     changed = true;
     return true;
 }
@@ -711,7 +711,7 @@ bool write_package_props(std::string_view project, std::string& error) {
     text += "</Project>\n";
     std::string before;
     if (platform::read_text(file, before) && before == text) return true;
-    if (!platform::create_directories(folder) || !platform::write_text(file, text)) { error = "cannot write " + file; return false; }
+    if (!platform::create_directories(folder) || !platform::write_text(file, text)) { error = "cannot write " + file + ": " + platform::write_failure(file); return false; }
     return true;
 }
 bool write_package_references(std::string_view project, std::string_view csproj, std::string& error) {
@@ -760,7 +760,7 @@ bool write_package_references(std::string_view project, std::string_view csproj,
     std::string before;
     if (platform::read_text(csproj, before) && before == text) return true;
     if (!platform::confinement_admits_write(csproj, error)) return false;
-    if (!platform::write_text(csproj, text)) { error = "cannot write package references: " + std::string(csproj); return false; }
+    if (!platform::write_text(csproj, text)) { error = "cannot write package references: " + std::string(csproj) + ": " + platform::write_failure(csproj); return false; }
     return true;
 }
 }

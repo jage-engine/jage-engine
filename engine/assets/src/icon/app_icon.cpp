@@ -427,7 +427,7 @@ int cmd_app_icon(std::span<const std::string_view> args) {
     std::vector<SplashLogoPng> logos;
     std::vector<Image> images, logo_images;
     if (!read_sources(src, mark, dark, light, error) || !render_app_icon(mark, pngs, images, error) || !render_splash_logos(dark, light, logos, logo_images, error)) { std::printf("app-icon: %s\n", error.c_str()); return 1; }
-    if (!sheet.empty() && !platform::write_file(sheet, encode_png(contact_sheet(images)))) { std::printf("app-icon: cannot write %s\n", sheet.c_str()); return 1; }
+    if (!sheet.empty() && !platform::write_file(sheet, encode_png(contact_sheet(images)))) { std::printf("app-icon: cannot write %s: %s\n", sheet.c_str(), platform::write_failure(sheet).c_str()); return 1; }
     if (check) {
         // The committed PNGs must match a fresh render within `tolerance` levels per channel; the containers must be exact.
         int stale = 0;
@@ -477,7 +477,7 @@ int cmd_app_icon(std::span<const std::string_view> args) {
     if (!build_app_icon_files(pngs, logos, files, error)) { std::printf("app-icon: %s\n", error.c_str()); return 1; }
     for (const auto& [rel, bytes] : files) {
         const std::string path = platform::join(out, rel);
-        if (!platform::create_directories(std::string(platform::parent_path(path))) || !platform::write_file(path, bytes)) { std::printf("app-icon: cannot write %s\n", path.c_str()); return 1; }
+        if (!platform::create_directories(std::string(platform::parent_path(path))) || !platform::write_file(path, bytes)) { std::printf("app-icon: cannot write %s: %s\n", path.c_str(), platform::write_failure(path).c_str()); return 1; }
         std::printf("wrote %s (%zu bytes)\n", rel.c_str(), bytes.size());
     }
     return 0;
