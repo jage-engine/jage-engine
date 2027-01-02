@@ -13,10 +13,12 @@
 #include <set>
 #include <span>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "block_upload.hpp"
 #include "common/block_allocator.hpp"
+#include "common/crash_markers.hpp"
 #include "common/device_base.hpp"
 #include "flat_shader.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -191,6 +193,46 @@ void short_texture_names_read_back(r::Device& dev) {
     for (const r::TextureHandle t : made) dev.destroy(t);
 }
 }  // namespace
+
+// What the crash report reads from a stopped list (src/common/crash_markers.hpp): 0 is work, 1 opens a marker, 2 closes one.
+JAGE_TEST(null, the_markers_around_a_stopped_operation_are_named_and_those_after_it) {
+    namespace rh = jage::rhi;
+    using Names = std::vector<std::pair<std::uint32_t, std::string>>;
+    // pass( wall(draw) door(draw draw) ) sky(draw)
+    const std::vector<std::uint32_t> ops{1, 1, 0, 2, 1, 0, 0, 2, 2, 1, 0, 2};
+    const Names names{{0, "forward"}, {1, "wall"}, {4, "door"}, {9, "sky"}};
+    const auto at = [&](std::uint32_t stopped, std::size_t most = 7) { return rh::open_markers(rh::RecordedList{ops, static_cast<std::uint32_t>(ops.size()), names}, stopped, most); };
+    JAGE_CHECK(at(2).at == "wall, in forward" && at(2).after == std::vector<std::string>({"door", "sky"}));
+    JAGE_CHECK(at(6).at == "door, in forward" && at(6).after == std::vector<std::string>{"sky"});  // wall closed before the stop
+    JAGE_CHECK(at(4).at == "door, in forward" && at(4).after == std::vector<std::string>{"sky"});  // the stop opens the marker itself
+    JAGE_CHECK(at(8).at == "forward" && at(10).at == "sky" && at(10).after.empty());
+    JAGE_CHECK(at(2, 1).after == std::vector<std::string>{"door"} && at(2, 0).after.empty() && at(2, 0).at == "wall, in forward");
+    JAGE_CHECK(at(12).at.empty() && at(12).after.empty());  // a list that completed
+    // no names at all, and one marker without one
+    const rh::StoppedIn bare = rh::open_markers(rh::RecordedList{ops, static_cast<std::uint32_t>(ops.size()), {}}, 2, 7);
+    JAGE_CHECK(bare.at.empty() && bare.after.empty());
+    const Names some{{0, "forward"}, {9, "sky"}};
+    const rh::StoppedIn partly = rh::open_markers(rh::RecordedList{ops, static_cast<std::uint32_t>(ops.size()), some}, 2, 7);
+    JAGE_CHECK(partly.at == "forward" && partly.after == std::vector<std::string>{"sky"});
+    // a list of 15 operations that keeps the last 12: operation n at n % 12
+    std::vector<std::uint32_t> ring(12);
+    for (std::uint32_t n = 3; n < 15; ++n) ring[n % 12] = ops[n - 3];
+    const Names later{{0, "lost"}, {3, "forward"}, {4, "wall"}, {7, "door"}, {12, "sky"}};
+    const rh::StoppedIn kept = rh::open_markers(rh::RecordedList{ring, 15, later}, 5, 7);
+    JAGE_CHECK(kept.at == "wall, in forward" && kept.after == std::vector<std::string>({"door", "sky"}));
+    const rh::StoppedIn lost = rh::open_markers(rh::RecordedList{ring, 15, later}, 1, 7);
+    JAGE_CHECK(lost.at.empty() && lost.after.empty());
+}
+
+JAGE_TEST(null, a_page_fault_without_an_address_is_said) {
+    namespace rh = jage::rhi;
+    using Lines = std::vector<std::string>;
+    JAGE_CHECK(rh::card_end_lines(rh::CardEnd::Hung, 0) == Lines{"the card hung"});
+    JAGE_CHECK(rh::card_end_lines(rh::CardEnd::Fault, 0) == Lines{"the card faulted, not on a page"});
+    JAGE_CHECK(rh::card_end_lines(rh::CardEnd::PageFault, 0) == Lines({"the card faulted on a page it may not read or write", "page fault without an address: the driver gave none"}));
+    JAGE_CHECK(rh::card_end_lines(rh::CardEnd::PageFault, 0x12340000).back() == "page fault at 0x0000000012340000");
+    JAGE_CHECK(rh::card_end_lines(rh::CardEnd::Untold, 0x10).front() == "page fault at 0x0000000000000010" && rh::card_end_lines(rh::CardEnd::Untold, 0).size() == 1);
+}
 
 JAGE_TEST(null, a_short_texture_name_reads_back_from_its_record) {
     auto dev = null_device();

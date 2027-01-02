@@ -8798,3 +8798,88 @@ JAGE_TEST(runtime, a_camera_without_fog_draws_the_picture_of_a_scene_without_fog
     const auto bare = picture(false, true), fogged = picture(true, true), chosen = picture(true, false);
     JAGE_CHECK(!bare.empty() && fogged != bare && chosen == bare);
 }
+
+namespace {
+// A device that plays another backend, with validation or without, and keeps the markers of its lists, each with the one around it.
+class MarkedDevice final : public jage::rhi::testing::ForwardingDevice {
+public:
+    MarkedDevice(std::unique_ptr<jage::rhi::Device> inner, jage::rhi::Capabilities caps) : ForwardingDevice(std::move(inner), "marked"), caps_(std::move(caps)) {}
+    void play(jage::rhi::Backend backend, bool validating) { caps_.backend = backend; validating_ = validating; markers.clear(); }
+    const jage::rhi::Capabilities& capabilities() const noexcept override { return caps_; }
+    bool validation() const noexcept override { return validating_; }
+    jage::rhi::CommandList* create_command_list(jage::rhi::QueueType q, std::string_view n) override {
+        jage::rhi::CommandList* l = ForwardingDevice::create_command_list(q, n);
+        return l != nullptr ? new List(*l, *this) : nullptr;
+    }
+    void destroy_command_list(jage::rhi::CommandList* l) override {
+        if (l == nullptr) return;
+        auto* own = static_cast<List*>(l);
+        ForwardingDevice::destroy_command_list(&own->inner());
+        delete own;
+    }
+    std::uint64_t submit(jage::rhi::QueueType q, std::span<jage::rhi::CommandList* const> lists) override {
+        std::vector<jage::rhi::CommandList*> inner;
+        for (jage::rhi::CommandList* l : lists) inner.push_back(&static_cast<List*>(l)->inner());
+        return ForwardingDevice::submit(q, inner);
+    }
+    std::vector<std::pair<std::string, std::string>> markers;  // the marker around, the marker
+
+private:
+    struct List final : jage::rhi::testing::ForwardingList {
+        List(jage::rhi::CommandList& inner, MarkedDevice& device) : ForwardingList(inner), device_(device) {}
+        void begin() override { open_.clear(); ForwardingList::begin(); }
+        void push_marker(std::string_view n) override {
+            {
+                std::lock_guard lock(device_.mutex_);  // the graph records on several threads
+                device_.markers.emplace_back(open_.empty() ? std::string() : open_.back(), n);
+            }
+            open_.emplace_back(n);
+            ForwardingList::push_marker(n);
+        }
+        void pop_marker() override { JAGE_CHECK(!open_.empty()); if (!open_.empty()) open_.pop_back(); ForwardingList::pop_marker(); }
+        MarkedDevice& device_;
+        std::vector<std::string> open_;
+    };
+    jage::rhi::Capabilities caps_;
+    bool validating_ = false;
+    std::mutex mutex_;
+};
+}  // namespace
+
+// The crash report of Direct3D 12 names a draw by the markers around it: material, shader, mesh and level in the prepass, the forward pass and the shadow views.
+JAGE_TEST(runtime, each_draw_of_a_pass_is_named_under_direct3d_with_validation_alone) {
+    auto native = jage::test::try_create_native_device("jage-draw-names");
+    if (!jage::test::require_graphics_device(native, "draw names")) return;
+    const jage::rhi::Capabilities caps = native->capabilities();
+    MarkedDevice dev(std::move(native), caps);
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::Renderer renderer(dev);
+    std::string error;
+    if (!renderer.init(error)) { JAGE_CHECK(false); return; }
+    jage::ecs::World world;
+    rn::CameraTargetScene scene;
+    if (!rn::build_camera_target_scene(renderer, world, scene, error)) { JAGE_CHECK(false); return; }
+    world.get<rn::MeshRenderer>(scene.cube)->layers = 1;
+    world.get<rn::Light>(scene.sun)->shadows = true;
+    rn::RenderSettings settings = rn::test_scene_settings();
+    settings.depth_normals_prepass = true;
+    settings.sun_shadow_cache = false;  // every frame draws its casters
+    const auto passes = [&](jage::rhi::Backend backend, bool validating) {
+        dev.play(backend, validating);
+        world.advance_tick();
+        std::vector<std::uint8_t> pixels;
+        JAGE_CHECK(renderer.render_to_image(world, settings, pixels, error));
+        std::set<std::string> out;
+        for (const auto& [pass, marker] : dev.markers)
+            if (marker.starts_with("material ") && marker.find(", shader Lit, mesh runtime/cube level 0, queue 2000") != std::string::npos && out.insert(pass).second) std::printf("    %s: %s\n", pass.c_str(), marker.c_str());
+        const bool named = std::any_of(dev.markers.begin(), dev.markers.end(), [](const auto& m) { return m.second.starts_with("material "); });
+        JAGE_CHECK(!dev.markers.empty() && named == (validating && backend == jage::rhi::Backend::D3D12));
+        return out;
+    };
+    (void)passes(caps.backend, false);  // the programs are made here, before the device plays another one
+    const std::set<std::string> named = passes(jage::rhi::Backend::D3D12, true);
+    for (const char* pass : {"depth-normals", "shadows"}) JAGE_CHECK(named.contains(pass));
+    JAGE_CHECK(std::any_of(named.begin(), named.end(), [](const std::string& pass) { return pass.starts_with("forward"); }));
+    (void)passes(caps.backend == jage::rhi::Backend::D3D12 ? jage::rhi::Backend::Vulkan : caps.backend, true);
+    (void)passes(jage::rhi::Backend::D3D12, false);
+}

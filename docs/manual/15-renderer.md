@@ -11402,7 +11402,7 @@ Record table. Each view's record (matrix, tile, bias, blend end, sphere, forward
 receivers (`shadow_record` in common.slang) and by the casters (`caster_view`) from `gShadows`, a
 storage buffer in every profile. A receiver's index is clamped to the last record, which the camera
 block carries (`CameraData::shadow_last`), on every target (manual 08, "Vulkan capabilities and
-faults"); a caster reads the view the renderer pushed with its draw. The low profile read it from a 64 KiB constant buffer of 512 records
+faults"); a caster reads the view the renderer pushed with its draw, under the same clamp. The low profile read it from a 64 KiB constant buffer of 512 records
 (`kMaxShadowRecords`, gone), so a view past 512 read record 511 and its light shaded with another
 view's matrix and tile. A second storage buffer for the records past 512 was tried first: the terrain
 and water shaders then declare 13 parameter-block buffers against the engine's 12.

@@ -1,9 +1,17 @@
 #pragma once
 // A fake external backend: forwards every call to the null device and reports Backend::External with GLSL shader code.
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
+#include "jage/core/fp_strict.hpp"
 #include "jage/rhi/rhi.hpp"
+
+JAGE_FP_STRICT_BEGIN
 
 namespace jage::rhi::testing {
 
@@ -106,6 +114,57 @@ private:
     Capabilities caps_;
 };
 
+// A command list that forwards every call; its device hands out one around the inner device's list and submits `inner()`.
+class ForwardingList : public CommandList {
+public:
+    explicit ForwardingList(CommandList& inner) : inner_(inner) {}
+    [[nodiscard]] CommandList& inner() const noexcept { return inner_; }
+    QueueType queue() const noexcept override { return inner_.queue(); }
+    std::string_view name() const noexcept override { return inner_.name(); }
+    void set_name(std::string_view n) override { inner_.set_name(n); }
+    void begin() override { inner_.begin(); }
+    void end() override { inner_.end(); }
+    void push_marker(std::string_view n) override { inner_.push_marker(n); }
+    void pop_marker() override { inner_.pop_marker(); }
+    void barrier(std::span<const TextureBarrier> t, std::span<const BufferBarrier> b) override { inner_.barrier(t, b); }
+    void use_resources(std::span<const TextureHandle> t, std::span<const BufferHandle> b) override { inner_.use_resources(t, b); }
+    void begin_render_pass(const RenderPassDesc& d) override { inner_.begin_render_pass(d); }
+    void end_render_pass() override { inner_.end_render_pass(); }
+    void set_pipeline(PipelineHandle h) override { inner_.set_pipeline(h); }
+    void set_viewport(const Viewport& v) override { inner_.set_viewport(v); }
+    void set_scissor(const Rect& r) override { inner_.set_scissor(r); }
+    void set_stencil_reference(std::uint8_t ref) override { inner_.set_stencil_reference(ref); }
+    void set_vertex_buffer(std::uint32_t slot, BufferHandle b, std::uint64_t offset) override { inner_.set_vertex_buffer(slot, b, offset); }
+    void set_index_buffer(BufferHandle b, IndexType t, std::uint64_t offset) override { inner_.set_index_buffer(b, t, offset); }
+    void push_constants(std::span<const std::uint8_t> d) override { inner_.push_constants(d); }
+    void set_parameter_buffer(BindingKind k, std::uint32_t slot, BufferHandle b, std::uint64_t offset) override { inner_.set_parameter_buffer(k, slot, b, offset); }
+    void set_parameter_texture(BindingKind k, std::uint32_t slot, TextureHandle t, const TextureRange& r) override { inner_.set_parameter_texture(k, slot, t, r); }
+    void set_bindless_window(std::uint32_t textures, std::uint32_t buffers) override { inner_.set_bindless_window(textures, buffers); }
+    void draw(std::uint32_t v, std::uint32_t i, std::uint32_t fv, std::uint32_t fi) override { inner_.draw(v, i, fv, fi); }
+    void draw_indexed(std::uint32_t n, std::uint32_t i, std::uint32_t first, std::int32_t offset, std::uint32_t fi) override { inner_.draw_indexed(n, i, first, offset, fi); }
+    void draw_indirect(BufferHandle a, std::uint64_t offset, std::uint32_t n, std::uint32_t stride) override { inner_.draw_indirect(a, offset, n, stride); }
+    void draw_indexed_indirect(BufferHandle a, std::uint64_t offset, std::uint32_t n, std::uint32_t stride) override { inner_.draw_indexed_indirect(a, offset, n, stride); }
+    void draw_indexed_indirect_count(BufferHandle a, std::uint32_t first, BufferHandle ranges, std::uint64_t offset, std::uint32_t most) override { inner_.draw_indexed_indirect_count(a, first, ranges, offset, most); }
+    void begin_compute_pass(const ComputePassDesc& d) override { inner_.begin_compute_pass(d); }
+    void end_compute_pass() override { inner_.end_compute_pass(); }
+    void dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z) override { inner_.dispatch(x, y, z); }
+    void dispatch_indirect(BufferHandle a, std::uint64_t offset) override { inner_.dispatch_indirect(a, offset); }
+    void copy_buffer(BufferHandle s, std::uint64_t so, BufferHandle d, std::uint64_t at, std::uint64_t size) override { inner_.copy_buffer(s, so, d, at, size); }
+    void copy_buffer_to_texture(BufferHandle s, std::uint64_t so, std::uint32_t pitch, TextureHandle d, const TextureRegion& r) override { inner_.copy_buffer_to_texture(s, so, pitch, d, r); }
+    void copy_texture_to_buffer(TextureHandle s, const TextureRegion& r, BufferHandle d, std::uint64_t at, std::uint32_t pitch) override { inner_.copy_texture_to_buffer(s, r, d, at, pitch); }
+    void copy_texture(TextureHandle s, const TextureRegion& sr, TextureHandle d, const TextureRegion& dr) override { inner_.copy_texture(s, sr, d, dr); }
+    void write_timestamp(QueryPoolHandle p, std::uint32_t i) override { inner_.write_timestamp(p, i); }
+    bool capture_vertices(PipelineHandle p, std::span<const BufferHandle> in, BufferHandle out, std::uint64_t at, std::uint32_t first, std::uint32_t n) override { return inner_.capture_vertices(p, in, out, at, first, n); }
+    bool convert_external_image(TextureHandle i, TextureHandle t) override { return inner_.convert_external_image(i, t); }
+    bool draw_external_image(TextureHandle i, std::span<const float, 8> uv) override { return inner_.draw_external_image(i, uv); }
+    bool acquire_external_image(TextureHandle i) override { return inner_.acquire_external_image(i); }
+    void release_external_image(TextureHandle i) override { inner_.release_external_image(i); }
+    bool run_native(std::span<const NativeTexture> t, NativeCommandFn fn, void* user) override { return inner_.run_native(t, fn, user); }
+
+private:
+    CommandList& inner_;
+};
+
 // A factory for ExternalBackendDesc::create: the null backend behind the forwarding device.
 inline std::unique_ptr<Device> create_forwarding_null_device(const DeviceDesc& desc) {
     DeviceDesc inner = desc;
@@ -117,3 +176,5 @@ inline std::unique_ptr<Device> create_forwarding_null_device(const DeviceDesc& d
 }
 
 }  // namespace jage::rhi::testing
+
+JAGE_FP_STRICT_END

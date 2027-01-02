@@ -428,10 +428,6 @@ public LightData light_record(uint i) { return gLights[i]; }
 #endif
 #if JAGE_RECORD_TEXTURES
 [vk::binding(kRecordShadows, 2)] public StructuredBuffer<ShadowData> gShadows;
-// source: own, manual 07 "Records"
-public ShadowData shadow_view(uint i) { return record_at<ShadowData, 8>(kRecordShadows, i); }
-// source: own, manual 07 "Records"
-public ShadowData caster_view(uint i) { return shadow_view(i); }
 [vk::binding(kRecordClusterLights, 2)] public StructuredBuffer<uint> gClusterLights;
 // source: own, manual 07 "Records"
 public uint cluster_light_word(uint i) { return record_load(kRecordClusterLights, i * 4u); }
@@ -439,9 +435,6 @@ public uint cluster_light_word(uint i) { return record_load(kRecordClusterLights
 public uint cluster_light_count(uint base) { return min(cluster_light_word(base) & 0xFFFFu, kMaxLightsPerCluster); }
 #else
 public StructuredBuffer<ShadowData> gShadows;
-// A caster's own view: the index the renderer pushed with the draw.
-// source: own, manual 07 "Records"
-public ShadowData caster_view(uint i) { return gShadows[i]; }
 public StructuredBuffer<uint> gClusterLights;   // per cluster: kClusterStride entries (count, indices, fold)
 // source: own, manual 07 "Records"
 public uint cluster_light_count(uint base) { return min(gClusterLights[base] & 0xFFFFu, kMaxLightsPerCluster); }
@@ -539,11 +532,14 @@ public static const uint kShadowLevels = 4u;  // the most levels a directional l
 // A receiver's shadow-view record, clamped to the camera block's last record on every target: a read the GPU's compiler moves above its caller's test stays inside (manual 08).
 #if JAGE_RECORD_TEXTURES
 // source: own, manual 07 "Records"
-public ShadowData shadow_record(uint i) { return shadow_view(min(i, gCamera.shadow_last.x)); }
+public ShadowData shadow_record(uint i) { return record_at<ShadowData, 8>(kRecordShadows, min(i, gCamera.shadow_last.x)); }
 #else
 // source: own, manual 07 "Records"
 public ShadowData shadow_record(uint i) { return gShadows[min(i, gCamera.shadow_last.x)]; }
 #endif
+// A caster's own view, the index the renderer pushed with the draw; clamped too, as a graph may call it in a pass that pushes 0xFFFFFFFF there.
+// source: own, manual 07 "Records"
+public ShadowData caster_view(uint i) { return shadow_record(i); }
 
 // The record of a level's moving tile (`kind`: the level's params.z) at a point; 0 without one, off its square or where no moving caster lies near.
 // source: own, manual 15 "The moving tile"

@@ -503,6 +503,35 @@ std::set<std::string>& feature_groups() {
     static std::set<std::string> groups;
     return groups;
 }
+// Under Direct3D 12's validation each draw of a pass stands between markers that name it: the crash report prints them (manual 08, "Device loss").
+class DrawNames {
+public:
+    DrawNames(r::CommandList& list, const r::Device& device, const MaterialStore& materials, const MeshStore& meshes)
+        : list_(device.validation() && device.capabilities().backend == r::Backend::D3D12 ? &list : nullptr), materials_(materials), meshes_(meshes) {}
+    ~DrawNames() { close(); }
+    DrawNames(const DrawNames&) = delete;
+    DrawNames& operator=(const DrawNames&) = delete;
+    // The marker of a bucket's draw, or of the `buckets` that one draw of a run takes.
+    void open(const Bucket& b, std::uint32_t buckets) {
+        if (list_ == nullptr) return;
+        close();
+        std::string name = "material " + std::string(materials_.key_of(b.material)) + ", shader " + b.shader + ", mesh " + std::string(meshes_.key_of(b.mesh)) + " level " + std::to_string(b.lod) +
+                           ", queue " + std::to_string(b.queue);
+        if (buckets > 1) name += ", and " + std::to_string(buckets - 1) + " more meshes of this material";
+        list_->push_marker(name);
+        open_ = true;
+    }
+    void close() {
+        if (open_) list_->pop_marker();
+        open_ = false;
+    }
+
+private:
+    r::CommandList* list_;
+    const MaterialStore& materials_;
+    const MeshStore& meshes_;
+    bool open_ = false;
+};
 }  // namespace
 std::vector<std::string> shader_census_set_groups() {
     std::set<std::string> out;
@@ -5895,6 +5924,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             std::uint64_t bound_store = ~0ull;
             std::uint32_t bound_material = 0xFFFFFFFFu;
             BindlessWindowTracker windows(ctx.list, &window_switches_);
+            DrawNames names(ctx.list, device_, *materials_, *meshes_);
             std::size_t run_end = 0;
             const std::size_t first = glass ? opaque_end : 0, last = glass ? buckets_.size() : opaque_end;
             for (std::size_t i = first; i < last; ++i) {
@@ -5910,6 +5940,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
                 const auto [variant, group] = depth_normals_stages(b, with_layers, with_plane);
                 // in the scene's depth a bucket without its forward pipeline would be a hole: both ready, or neither pass draws it
                 if (!glass && holes_show && !pipeline(pipeline_key(b, samples, b.form, !frame_scene_hdr_, blended_motion_)).valid()) continue;
+                names.open(b, as_run ? draw_runs_[run].count : 1u);
                 windows.use(b.window);
                 const std::int64_t key = (static_cast<std::int64_t>(b.layout) << 52) | (static_cast<std::int64_t>(b.program) << 40) | (static_cast<std::int64_t>(variant) << 4) | (static_cast<std::int64_t>(b.flipped ? 1 : 0) << 2) | cull;
                 if (key != bound) {
@@ -6276,6 +6307,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             bool stencil_ref_set = false;
             if (bg.on) draw_camera_background(ctx, bg);
             BindlessWindowTracker windows(ctx.list, &window_switches_);
+            DrawNames names(ctx.list, device_, *materials_, *meshes_);
             std::size_t run_end = 0;
             const auto draw_depth = [&](std::size_t i) {
                 const Bucket& b = buckets_[i];
@@ -6283,6 +6315,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
                 const std::uint32_t run = run_of(camera_runs_, i);
                 if (run == kRunMember && i < run_end) return;
                 const bool as_run = run < kRunMember && i + draw_runs_[run].count <= to;
+                names.open(b, as_run ? draw_runs_[run].count : 1u);
                 PipelineKey key = pipeline_key(b, samples, form, frame_ldr, temporal);
                 key.depth_pass(b.solid_depth);
                 const MaterialPass pass = b.solid_depth ? MaterialPass::ForwardVertices : MaterialPass::ForwardCoverage;
@@ -6324,6 +6357,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
                 const std::uint32_t run = run_of(camera_runs_, i);
                 if (run == kRunMember && i < run_end) return;
                 const bool as_run = draws_whole(i, run);
+                names.open(b, as_run ? draw_runs_[run].count : 1u);
                 PipelineKey key = pipeline_key(b, samples, form, frame_ldr, temporal);
                 if (b.depth_equal && (coverage || equal_from_prepass)) key.depth_equal = kEqualShade;
                 // a mask's push draws only with its pop and the pop only with its push: both pipelines ready, or neither event draws
@@ -6385,6 +6419,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             }
             run_end = 0;
             for (std::size_t i = from; i <= to; ++i) {
+                names.close();
                 if (i == sky_at) {
                     // The preceding material may have taken the only cube unit.
                     if (device_.capabilities().binding == r::BindingModel::TextureSlots) windows.use(0);
@@ -6962,6 +6997,7 @@ void Renderer::draw_shadow_view(rg::PassContext& ctx, std::size_t vi, std::uint3
     std::int64_t last_stages = -1;
     std::uint64_t bound_store = ~0ull;
     BindlessWindowTracker windows(ctx.list, &window_switches_);
+    DrawNames names(ctx.list, device_, *materials_, *meshes_);
     std::uint32_t run_end = 0;
     for (std::uint32_t bi = v.first_bucket; bi < v.first_bucket + v.bucket_count; ++bi) {
         const Bucket& b = shadow_buckets_[bi];
@@ -6970,6 +7006,7 @@ void Renderer::draw_shadow_view(rg::PassContext& ctx, std::size_t vi, std::uint3
         if (run == kRunMember && bi < run_end) continue;
         const bool as_run = run < kRunMember && bi + draw_runs_[run].count <= v.first_bucket + v.bucket_count;
         if (forward_skipped(b)) { if (as_run) run_end = bi + draw_runs_[run].count; continue; }  // a run holds one material
+        names.open(b, as_run ? draw_runs_[run].count : 1u);
         windows.use(b.window);
         if (program_has_shadow_stages(b.program)) {
             // a ShadowCaster pass with the shader's own stages: the impostors', the world terrain's, the shader graphs'

@@ -671,6 +671,46 @@ JAGE_TEST(shadergraph, the_functions_a_resting_cut_out_may_call_read_nothing_of_
     }
 }
 
+// A graph may ask for its caster's view in a pass that pushes no shadow view: the read stays inside the records.
+JAGE_TEST(shadergraph, a_casters_view_read_in_the_prepass_is_clamped_to_the_last_record) {
+    sg::Graph g = sg::new_graph("jage/caster-view", sg::TargetMaterial::Unlit);
+    std::string error, uv, code, alpha, path;
+    const json::Object settings{{"function", json::Value("CasterSide")}, {"source_type", json::Value("string")}, {"body", json::Value("Out = caster_view(gPush.ssao).sphere.w * 0.5 + In.x;")},
+                                {"inputs", json::Value(json::Array{code_port(0, "In", "vector2")})}, {"outputs", json::Value(json::Array{code_port(1, "Out", "float")})}};
+    JAGE_CHECK(sg::add_node(g, "UV", 0, 0, json::Value(json::Object{}), uv, error) && sg::add_node(g, "CustomFunction", 0, 0, json::Value(settings), code, error));
+    JAGE_CHECK(sg::add_block(g, "SurfaceDescription.Alpha", alpha, error) && sg::connect(g, uv, 0, code, 0, error) && sg::connect(g, code, 1, alpha, 0, error));
+    const auto gen = sg::generate(g, {});
+    JAGE_CHECK(gen.ok && sg::write_generated(gen, path, error));
+    for (const auto& [entry, stage] : {std::pair<const char*, jage::shaders::Stage>{"fsDepthNormals", jage::shaders::Stage::Fragment}, {"vsShadow", jage::shaders::Stage::Vertex}}) {
+        jage::shaders::CompileRequest req;
+        req.source_path = path;
+        req.entry = entry;
+        req.stage = stage;
+        req.target = jage::shaders::Target::Hlsl;
+        for (const char* folder : {"rhi", "renderer"}) req.search_paths.push_back(p::join(jage::shaders::engine_library_path(), folder));
+        req.disabled_warnings = sg::generated_disabled_warnings();
+        const jage::shaders::CompileResult r = jage::shaders::compile(req);
+        if (!r.ok) std::printf("    %s\n", r.diagnostics.c_str());
+        JAGE_CHECK(r.ok);
+        const std::string text(reinterpret_cast<const char*>(r.code.data()), r.code.size());
+        const std::string read = "gShadows_0.Load(";
+        std::size_t reads = 0;
+        for (std::size_t at = text.find(read); at != std::string::npos; at = text.find(read, at + 1)) {
+            const std::size_t from = at + read.size();
+            std::size_t to = from;
+            for (int open = 1; to < text.size() && (open += text[to] == '(' ? 1 : text[to] == ')' ? -1 : 0) > 0; ++to) {}
+            std::string index = text.substr(from, to - from);
+            // the index, or what the local it names was given
+            if (const std::size_t given = text.find("uint " + index + " = "); given != std::string::npos) index = text.substr(given, text.find(';', given) - given);
+            const bool clamped = index.find("min(") != std::string::npos && index.find("shadow_last") != std::string::npos;
+            if (!clamped) std::printf("    %s reads gShadows at %s\n", entry, index.c_str());
+            JAGE_CHECK(clamped);
+            ++reads;
+        }
+        JAGE_CHECK(reads > 0);
+    }
+}
+
 JAGE_TEST(shadergraph, shadow_motion_includes_implicit_and_explicit_view_inputs) {
     for (const char* kind : {"Camera", "ViewDirection", "Position", "Fresnel", "Transform", "ScreenPosition"}) {
         sg::Graph g = sg::new_graph("jage/view", sg::TargetMaterial::Lit);
