@@ -34,6 +34,8 @@ Open **Window > Tile Palette**. The palette loads `assets/tilesets/level.tileset
 4. Click **Mossy Ledge** under **Stamps** (or drag across **ledge_left**, **ledge** and **ledge_right** in the sheet) to stamp a seamless three-cell half-top ledge in one click. Every stroke is one undo step (**Edit > Undo**, **Cmd+Z** / **Ctrl+Z**).
 5. To add your own art, drop a PNG sprite sheet into `assets/sprites/`, slice it into grid cells (`sprite.slice`), then drop the sheet onto **Tile Palette** to create a new `.tileset.json` asset (`tile.set.new`).
 
+For a single picture, drag it from the Project panel onto the **Sprite** field of a **Sprite Renderer**. If the picture came in as an ordinary texture, the editor imports it as a sprite and tells you in the Console. One undo takes back both changes.
+
 From a terminal, the same paint stroke uses `tile.paint` or `tile.rect` (cell `(0, 0)` starts at the layer's **Origin**, `X -8`, `Y -4` in the starter room):
 
 ```sh

@@ -1378,6 +1378,33 @@ JAGE_TEST(spritesgpu, a_released_scene_frees_its_pages) {
     JAGE_CHECK(renderer.sprite_page_sprites(sp.atlas) == 4 && renderer.sprite_binding(sp.frames[0]) != nullptr && renderer.asset_bound_now(sp.atlas));
 }
 
+JAGE_TEST(streamedassets, a_texture_answer_arriving_across_an_index_change_asks_again_for_the_sprite) {
+    auto dev = jage::test::try_create_native_device("sprite-tests", true);
+    if (!jage::test::require_graphics_device(dev, "sprite on a changed index")) return;
+    rn::link_renderer_components();
+    rn::Renderer renderer(*dev);
+    std::string error;
+    JAGE_CHECK(renderer.init(error));
+    constexpr std::uint64_t id = 0x4abc;
+    std::size_t reads = 0;
+    renderer.set_asset_awaiter([&](std::span<const std::uint64_t> ids) { if (std::ranges::find(ids, id) != ids.end()) ++reads; });
+    renderer.set_await_assets(true);
+    jage::ecs::World world;
+    (void)sprite_camera(world);
+    (void)spawn_sprite(world, {0, 0, 0}, id);
+    world.advance_tick();
+    std::vector<std::uint8_t> img;
+    const auto frame = [&] { return renderer.render_to_image(world, rn::sprite_scene_settings(), img, error); };
+    JAGE_CHECK(frame() && reads == 1 && renderer.awaits_asset(id));
+    // The texture was read just before the index with its sprite arrived. The next frame takes both.
+    renderer.finish_awaited_asset(id, true);
+    renderer.take_new_index();
+    JAGE_CHECK(frame() && reads == 2 && renderer.awaits_asset(id));
+    JAGE_CHECK(frame() && reads == 2 && renderer.await_counts().pending == 1);
+    renderer.finish_awaited_asset(id, false);
+    JAGE_CHECK(frame() && renderer.await_counts().pending == 0 && reads == 2);
+}
+
 // A sprite code names that nothing bound waits through the gate, reaches the streamer, whose read of its page binds it with every
 // sprite of the page off the frame; the frame after draws it, and no binder bound anything on a frame.
 JAGE_TEST(streamedassets, a_coded_sprite_binds_through_the_streamer) {

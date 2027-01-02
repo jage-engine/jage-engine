@@ -36,6 +36,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/assets/mesh.hpp"
 #include "jage/assets/image.hpp"
+#include "jage/assets/sprite.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/exporter.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -1283,6 +1284,24 @@ void SceneView::route_awaits() {
     if (awaits_ != nullptr) awaits_->set_follows_scenes(a == awaits_.get(), false);
     if (a != nullptr) renderer_->set_asset_awaiter([a](std::span<const std::uint64_t> ids) { a->want_assets(ids); }, [a](renderer::AwaitedDocument&& d) { a->want_document(std::move(d)); });
     else renderer_->set_asset_awaiter({});
+    renderer_->set_slot_source([this](std::uint64_t id, renderer::Renderer::MissedAsset slot) -> std::optional<std::string> {
+        const auto* db = s_.assets();
+        if (!db) return std::string{};
+        const assets::AssetId asset{id};
+        auto record = db->find(asset);
+        if (!record) record = db->find_subasset_owner(asset);
+        if (!record) return std::string{};
+        if (slot == renderer::Renderer::MissedAsset::Sprite && record->id == asset && record->kind == assets::Kind::Texture && record->error.empty()) {
+            const auto manifest = db->manifest_snapshot();
+            const auto* entry = manifest ? manifest->find(asset) : nullptr;
+            if (entry && assets::sprite_mode_of(&entry->settings) == assets::SpriteMode::Single) {
+                const auto drawn = import_dirs_.find(id);
+                const bool changed = drawn == import_dirs_.end() || drawn->second.directory != core::fnv1a64(record->intermediate_dir);
+                if (changed || record->in_flight || record->subassets.empty() || assets_seen_ != s_.assets_revision() || index_due()) return std::nullopt;
+            }
+        }
+        return record->path;
+    });
     renderer_->set_await_assets(a != nullptr);
 }
 

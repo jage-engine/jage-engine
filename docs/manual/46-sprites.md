@@ -20,7 +20,9 @@ jage sprite info . 'characters/hero.png#idle' --json
 1. Put the picture, for example a PNG, into the project's `assets` folder.
 2. Select an object and drag the picture from the Project window onto the **Sprite** field of its `SpriteRenderer`, pick it in the field's list, drag the picture directly into the flat **2D** Scene view to create a sprite object at the pointer, or drop it onto the Hierarchy to create one under the target parent.
 
-JAGE makes the picture a sprite by itself, and one line in the Console says so. One undo takes back both. Dropping several images at once places all of them and switches their settings in one undo step. If a material shows the picture too, it looks there as before.
+JAGE imports the picture as a sprite. The Console reports the conversion once. You can keep editing while the picture loads. If a scene puts a file of the wrong kind in a sprite field, the error names the file.
+
+One undo takes back the assignment and the import settings together. Dropping several images at once places all of them and switches their settings in one undo step. If a material shows the picture too, it looks there as before.
 
 In a project made from the 2D template every new picture comes in as a sprite, with sharp pixels and 32 pixels to one unit. That is a setting of the project, in `project.json` under `settings`:
 

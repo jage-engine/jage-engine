@@ -1997,6 +1997,9 @@ public:
     [[nodiscard]] bool release_pending() const noexcept { return release_pending_; }
     // Asked at a frame start for each mesh, material, volume profile and sprite asset the frame before used unbound; true once bound. One call per id.
     enum class MissedAsset : std::uint8_t { Mesh, Material, VolumeProfile, Sprite, LightCookie, LightProfile };
+    // A slot error names the file. No answer means the read belonged to an earlier import.
+    using SlotSource = std::function<std::optional<std::string>(std::uint64_t, MissedAsset)>;
+    void set_slot_source(SlotSource source) { slot_source_ = std::move(source); }
     void set_asset_binder(std::function<bool(std::uint64_t asset_id, MissedAsset kind)> binder);
     // Told the ids whose mesh, material or environment binding a release freed (the scenes' release, release_streamed_assets),
     // on the thread that released them; a token per listener, removed before the listener goes.
@@ -4279,6 +4282,7 @@ private:
     std::unordered_set<std::uint64_t> drawn_assets_, drawn_assets_before_;
     void note_drawn(std::uint64_t mesh, std::uint64_t material);
     [[nodiscard]] bool drawn_lately(std::uint64_t id) const noexcept { return drawn_assets_.contains(id) || drawn_assets_before_.contains(id); }
+    SlotSource slot_source_;
     std::function<bool(std::uint64_t, MissedAsset)> asset_binder_;
     std::mutex freed_listeners_mutex_;
     std::vector<std::pair<std::uint64_t, FreedListener>> freed_listeners_;
@@ -4297,7 +4301,7 @@ private:
     struct AwaitEntry {
         Await state = Await::Awaited;
         std::uint8_t kinds = 0;
-        bool skin_asked = false, in_picture = false;
+        bool skin_asked = false, in_picture = false, earlier_index = false;
         float distance2 = std::numeric_limits<float>::infinity();
         std::uint64_t since = 0, placed = ~std::uint64_t{0};
     };

@@ -334,6 +334,7 @@ void Renderer::forget_ended_assets() {
 
 void Renderer::take_new_index() {
     forget_ended_assets();
+    for (auto& [id, entry] : await_) entry.earlier_index = true;
     {
         const std::lock_guard lock(await_mutex_);
         for (const AwaitedDocumentEnd& end : documents_ended_) documents_lack_ = documents_lack_ || end.lacking;
@@ -573,22 +574,31 @@ void Renderer::drain_awaited() {
         // named by a SkinnedMesh only after it was asked for: asked once more, with its skin
         if (skin_missing && !it->second.skin_asked) { new_awaits_.push_back(id); continue; }
         if (skin_missing) skinless_.insert(id);
+        const bool sprite_missing = (it->second.kinds & kSpriteSlot) != 0 && !sprite_bindings_.contains(id) && !sprite_pages_.contains(id);
+        // The texture's answer crossed the new index. Keep this request pending for the sprite.
+        if (sprite_missing && std::exchange(it->second.earlier_index, false)) { new_awaits_.push_back(id); continue; }
         awaited_frames_peak_ = std::max(awaited_frames_peak_, frame_ - it->second.since);
         awaited_pending_.fetch_sub(1, std::memory_order_relaxed);
         if (read) {
             const bool mesh_wrong = (it->second.kinds & kMeshSlot) != 0 && !mesh_binding_.contains(id);
             const bool material_wrong = (it->second.kinds & kMaterialSlot) != 0 && !material_bound_now(id);
-            const bool sprite_wrong = (it->second.kinds & kSpriteSlot) != 0 && !sprite_bindings_.contains(id) && !sprite_pages_.contains(id);
-            if (!mesh_wrong && !material_wrong && !sprite_wrong) {
+            if (!mesh_wrong && !material_wrong && !sprite_missing) {
                 await_.erase(it);
                 continue;
             }
-            // the read is done and the slot's table still lacks it: it is another kind of asset, never read again for this slot
-            it->second.state = Await::WrongKind;
-            unbindable_.insert(id);
-            const char* slot = mesh_wrong ? "a mesh" : material_wrong ? "a material" : "a sprite";
-            const char* kind = mesh_wrong ? "mesh" : material_wrong ? "material" : "sprite";
-            core::emit(core::Severity::Error, "renderer", "asset " + hex_id(id) + " in " + slot + " slot did not bind as a " + kind + " (another kind of asset, or its binding failed): the slot draws without it");
+            const auto part = mesh_wrong ? MissedAsset::Mesh : material_wrong ? MissedAsset::Material : MissedAsset::Sprite;
+            const std::optional<std::string> path = slot_source_ ? slot_source_(id, part) : std::string{};
+            if (!path) {
+                // A new import replaces this read. Leave the slot eligible for its binding.
+                it->second.state = Await::Failed;
+            } else {
+                // the read is done and the slot's table still lacks it: it is another kind of asset, never read again for this slot
+                it->second.state = Await::WrongKind;
+                unbindable_.insert(id);
+                const char* slot = mesh_wrong ? "a mesh" : material_wrong ? "a material" : "a sprite";
+                const char* kind = mesh_wrong ? "mesh" : material_wrong ? "material" : "sprite";
+                core::emit(core::Severity::Error, "renderer", "asset " + (path->empty() ? hex_id(id) : *path) + " in " + slot + " slot did not bind as a " + kind + " (another kind of asset, or its binding failed): the slot draws without it");
+            }
         } else {
             it->second.state = Await::Failed;
         }

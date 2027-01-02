@@ -1808,7 +1808,11 @@ void Session::close_for_opening(Opening* next) {
     primary_ = {};
     if (shaders::project_root() == project_->folder()) shaders::set_project_root({});  // another session's root stays
     if (next != nullptr) next->reloading = next->project->folder() == project_->folder();
-    if (next == nullptr || !next->reloading) close_project_logs(*project_);
+    if (next == nullptr || !next->reloading) {
+        close_project_logs(*project_);
+        unread_error_ = covered_error_ = said_ = 0;
+        ++said_revision_;
+    }
     Session* survivor = forget_project_session(this);
     scene::unload_project(this);
     project_.reset();

@@ -14,6 +14,9 @@
 #include "jage/core/work.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/viewport.hpp"
+#include "jage/renderer/renderer.hpp"
+#include "jage/test/rhi.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/operations.hpp"
@@ -98,6 +101,96 @@ JAGE_TEST(status, imports_show_while_they_run) {
     std::printf("    %s %s\n", seen.c_str(), b.text("status-work-amount").c_str());
     JAGE_CHECK(seen.starts_with("Import assets: wall") && b.text("status-work-amount").ends_with(" %"));
     JAGE_CHECK(frames_until(b, [&] { return b.find("status-work") == nullptr; }) && b.s.assets()->idle());
+}
+
+JAGE_TEST(status, a_picture_becoming_a_sprite_never_reports_the_old_texture_as_an_error) {
+    if (!jage::test::require_native_backend("the Sprite field in the editor")) return;
+    const jage::jobs::ScopedStart pool;
+    Bench b;
+    JAGE_CHECK(b.ok);
+    if (!b.ok) return;
+    auto& s = b.s;
+    s.install_console_sink();
+    std::string error;
+    JAGE_CHECK(s.active() || s.open_scene("main", error));
+    namespace j = jage::core::json;
+    namespace a = jage::assets;
+    a::Image img;
+    img.width = img.height = 32;
+    img.pixels.assign(32u * 32u * 4u, 255);
+    const auto png = a::encode_png(img);
+    for (const char* path : {"assets/Hero.png", "assets/Plain.png"}) JAGE_CHECK(p::write_file(p::join(b.dir.path(), path), png));
+    JAGE_CHECK(s.run("asset.scan").ok);
+    const auto hero = s.assets()->find_path("Hero.png"), plain = s.assets()->find_path("Plain.png");
+    JAGE_CHECK(hero && plain);
+    if (!hero || !plain) return;
+    const auto make = [&](const char* name, const std::string& sprite) {
+        const auto result = s.run("entity.create", j::Value(j::Object{{"name", j::Value(name)}}));
+        const auto* created = result.value.find("created");
+        JAGE_CHECK(result.ok && created);
+        if (!created) return j::Value{};
+        const j::Value id(*created);
+        JAGE_CHECK(s.run("component.add", j::Value(j::Object{{"id", id}, {"type", j::Value("Transform")}})).ok);
+        JAGE_CHECK(s.run("component.add", j::Value(j::Object{{"id", id}, {"type", j::Value("SpriteRenderer")}, {"value", j::Value(j::Object{{"sprite", j::Value(sprite)}})}})).ok);
+        return id;
+    };
+    const auto id = make("Hero", "");
+    auto& view = ed::scene_view(s);
+    view.set_size(320, 180);
+    JAGE_CHECK(view.render_now(error));
+    JAGE_CHECK(view.renderer() != nullptr);
+    if (!view.renderer()) return;
+    s.clear_console();
+    s.frame_loop = s.watch_in_background = s.open_world_in_background = true;
+    const auto before = view.renderer()->await_counts().awaited;
+    {
+        const ed::Session::Beside beside(s);
+        JAGE_CHECK(s.run("property.assign", j::Value(j::Object{{"id", id}, {"type", j::Value("SpriteRenderer")}, {"field", j::Value("sprite")}, {"assets", j::Value(j::Array{j::Value("Hero.png")})}})).ok);
+    }
+    // Draw from the previous index before the frame takes the search for other users and orders the import.
+    for (const jage::test::HangDeadline limit(30); limit.open(); ) {
+        JAGE_CHECK(view.render_now(error, false));
+        const auto counts = view.renderer()->await_counts();
+        if (counts.awaited > before && counts.pending == 0) break;
+        p::sleep_ns(1'000'000);
+    }
+    JAGE_CHECK(view.renderer()->await_counts().awaited > before && view.renderer()->await_counts().pending == 0);
+    JAGE_CHECK(frames_until(b, [&] { return view.render_now(error, false) && view.renderer() && view.renderer()->sprite_binding(hero->id.value); }));
+    b.frames();
+    const auto complaint = [&] {
+        for (const auto& e : s.console()) if (e.severity == Severity::Error && e.message.find("sprite slot") != std::string::npos) return e.message;
+        return std::string();
+    };
+    std::printf("    after assigning Hero.png: %s\n", b.text("status-text").c_str());
+    JAGE_CHECK(complaint().empty() && !s.unread_error() && b.find("status-text") && !b.find("status-text")->has_class("jage-console--error"));
+    if (const char* dir = std::getenv("JAGE_EDITOR_EVIDENCE")) {
+        img.width = b.app->main_window().width;
+        img.height = b.app->main_window().height;
+        JAGE_CHECK(b.app->screenshot(img.pixels, error) && p::write_file(p::join(dir, "sprite.png"), a::encode_png(img)));
+    }
+    // An invalid value from a scene bypasses the field's conversion.
+    s.clear_console();
+    (void)make("Wrong", plain->id.str());
+    JAGE_CHECK(frames_until(b, [&] { return view.render_now(error, false) && !complaint().empty(); }));
+    std::printf("    genuine error: %s\n", complaint().c_str());
+    JAGE_CHECK(complaint().find("Plain.png") != std::string::npos && complaint().find(plain->id.str()) == std::string::npos);
+}
+
+JAGE_TEST(status, a_project_takes_its_message_and_unread_error_out_of_the_bar_when_it_closes) {
+    Bench b;
+    JAGE_CHECK(b.ok);
+    if (!b.ok) return;
+    b.s.log(Severity::Error, "assets", "old project error");
+    b.s.log(Severity::Info, "editor", "old project message");
+    b.frames();
+    JAGE_CHECK(b.text("status-text") == "old project error");
+    b.s.close_project();
+    JAGE_CHECK(!b.s.unread_error() && !b.s.last_said());
+    const jage::test::TempDir other("another-project", false);
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(other.path(), "Other", error) && b.app->open_project(other.path(), error));
+    b.frames();
+    JAGE_CHECK(b.text("status-text").find("old project") == std::string::npos);
 }
 
 // The last error stands until it was read, a message leaves by itself, and between the two an idle editor paints nothing
