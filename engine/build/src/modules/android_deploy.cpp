@@ -267,7 +267,8 @@ std::vector<std::string> project_abis(std::string_view project) {
     core::json::Value doc;
     core::json::ParseError perr;
     if (!project.empty() && platform::read_text(platform::join(std::string(project), "project.json"), text) && core::json::parse(text, doc, perr)) {
-        const Value* player = doc.find("player");
+        const Value* settings = doc.find("settings");
+        const Value* player = settings != nullptr && settings->type() == core::json::Type::Object ? settings->find("player") : nullptr;
         const Value* list = player != nullptr && player->type() == core::json::Type::Object ? player->find("android_abis") : nullptr;
         if (list != nullptr && list->type() == core::json::Type::Array)
             for (const Value& v : list->as_array()) if (v.type() == core::json::Type::String) abis.push_back(v.as_string());
