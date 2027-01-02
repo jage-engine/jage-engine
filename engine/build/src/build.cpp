@@ -138,7 +138,7 @@ using core::json::Object;
 using core::json::Type;
 using core::json::Value;
 
-constexpr std::string_view kBuildKeys[] = {"bake_steps", "loose", "keep_assets", "textures_by_path", "recorded_loads", "include_shaders", "fonts.languages", "fonts.emoji", "fonts.players_type_text", "max_pipelines_per_tier", "max_variants_per_material", "shader_census.frames", "shader_census.tiers",
+constexpr std::string_view kBuildKeys[] = {"bake_steps", "bake_timeouts", "loose", "keep_assets", "textures_by_path", "recorded_loads", "include_shaders", "fonts.languages", "fonts.emoji", "fonts.players_type_text", "max_pipelines_per_tier", "max_variants_per_material", "shader_census.frames", "shader_census.tiers",
                                            "shader_census.runs", "shader_census.skip_scenes", "shader_census.scripted_only", "shader_census.keywords", "shader_census.flipped_materials"};
 JAGE_SETTINGS_SECTION("build", kBuildKeys);
 
@@ -1562,9 +1562,9 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
             const bool own_members = parsed && (doc.find("id") != nullptr || doc.find("release_key") != nullptr);
             Value* settings = parsed ? doc.find("settings") : nullptr;
             Value* build = settings ? settings->find("build") : nullptr;
-            const bool bakes = build && build->find("bake_steps");
+            const bool bakes = build && (build->find("bake_steps") || build->find("bake_timeouts"));
             if (parsed && (left_out || own_members || bakes || (settings && settings->find("editor_extensions")))) {
-                if (bakes) build->erase("bake_steps");
+                if (bakes) { build->erase("bake_steps"); build->erase("bake_timeouts"); }
                 if (settings) settings->erase("editor_extensions");
                 if (left_out) {
                     if (Value* docs = doc.find("documents"); docs != nullptr && docs->type() == Type::Array) {

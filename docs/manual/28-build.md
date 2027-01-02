@@ -62,6 +62,8 @@ Each read gives a fresh copy. Write each declared output once. A missing input, 
 
 Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix epoch), `context.Random` for an engine random stream seeded with 1 and explicit encodings and byte order for portable output. The worker checks direct calls in the step and its compiled helpers for common sources of variation, including the host clock and file system. This check cannot predict calls made through reflection or every library. Run code only from authors you trust.
 
+Each step has 300 seconds per run. Set `"bake_timeouts": {"garden.count": 900}` beside `bake_steps` to allow fifteen minutes. Use the complete name from the list, including any package pin, and 1 to 86400 whole seconds. A timeout stops the build and names the step. The worker keeps the last 4 KiB of each output stream.
+
 The build stages code and data in fresh private folders under `cache/build`. The bake worker receives system and build settings only. The shader census plays the game with the variables `jage play` gives it, without signing keys or tokens.
 
 Each invocation runs in a fresh child of the editor profile. It starts no extension and needs no scene. For project and pinned steps the build hashes the engine key (commit and modules), .NET runtime version, command, assemblies, file names and input bytes and saves all outputs together in `cache/build/bake`. A damaged entry is rebuilt. `--clean` skips cache reads.

@@ -15,6 +15,7 @@
 #include "jage/core/version.hpp"
 #include "jage/core/work.hpp"
 #include "jage/platform/confine.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/platform/resolved_root.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scripting/host.hpp"
@@ -58,7 +59,11 @@ int bake_worker() {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
 
+constexpr std::int64_t kSeconds = 300;
+constexpr std::size_t kTail = 4096;
+
 struct Step {
+    std::int64_t seconds = kSeconds;
     std::string name, command, cache, assembly, key;
     std::vector<std::string> inputs, outputs;
     std::vector<Bytes> results;
@@ -67,7 +72,7 @@ struct Step {
     bool hit = false;
 };
 
-bool worker(const platform::ScopedTempDir& dir, const std::string& assembly, const Value& commands, const std::string& inputs, std::string& error) {
+bool worker(const platform::ScopedTempDir& dir, const std::string& assembly, const Value& commands, const std::string& inputs, std::string& error, std::int64_t seconds = kSeconds) {
     const Value request(Object{{"assembly", Value(assembly)}, {"commands", commands}, {"inputs", Value(inputs)}});
     if (dir.path().empty() || !platform::write_text(dir.child("request.json"), core::json::write(request))) {
         error = "cannot stage the bake request";
@@ -75,11 +80,22 @@ bool worker(const platform::ScopedTempDir& dir, const std::string& assembly, con
     }
     constexpr std::string_view args[] = {"build", "--trust-extensions"};
     const std::pair<std::string, std::string> env[] = {{"JAGE_BAKE_WORKER", "1"}};
+    const platform::ProcessLimits limits{platform::monotonic_ns() + seconds * 1'000'000'000, kTail};
     platform::ProcessResult result;
-    if (platform::run_tied(platform::ProgramClass::Engine, platform::executable_path(), args, result, dir.path(), worker_environment(env), true) &&
-        result.exit_code == 0 && result.signal == 0) return true;
-    if (!platform::read_text(dir.child("failure.txt"), error))
-        error = "the editor process stopped during bake (" + std::to_string(result.exit_code) + ") " + result.stderr_text + result.stdout_text;
+    if (platform::run_tied(platform::ProgramClass::Engine, platform::executable_path(), args, result, dir.path(), worker_environment(env), true, limits) &&
+        !result.timed_out && result.exit_code == 0 && result.signal == 0) return true;
+    if (result.timed_out) {
+        const auto& calls = commands.as_array();
+        const auto name = inputs.empty() ? std::string("Bake declarations") : calls.front().as_string();
+        error = name + " exceeded " + std::to_string(seconds) + " s.";
+        if (!inputs.empty()) error += " Raise the step limit in settings.build.bake_timeouts.";
+    } else {
+        Bytes failure;
+        if (platform::read_file_bounded(dir.child("failure.txt"), kTail, failure) && !failure.empty()) error.assign(failure.begin(), failure.end());
+        else error = "the editor process stopped during bake (" + std::to_string(result.exit_code) + ")";
+    }
+    if (!result.stderr_text.empty()) error += "\n" + result.stderr_text;
+    if (!result.stdout_text.empty()) error += "\n" + result.stdout_text;
     return false;
 }
 
@@ -168,7 +184,7 @@ bool cached(const scene::Project& project, Step& step) {
 
 bool run(const std::string& assembly, Step& step, bool compare, std::string& error) {
     const auto dir = platform::ScopedTempDir::private_in(platform::parent_path(step.work.path()), "result");
-    if (!worker(dir, assembly, Value(Array{Value(step.command)}), step.work.path(), error)) return false;
+    if (!worker(dir, assembly, Value(Array{Value(step.command)}), step.work.path(), error, step.seconds)) return false;
     for (std::size_t i = 0; i < step.outputs.size(); ++i) {
         Bytes bytes;
         if (!platform::read_file(dir.child("output-" + std::to_string(i)), bytes)) { error = "missing output " + step.outputs[i]; return false; }
@@ -213,6 +229,16 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
             return false;
         }
     }
+    const auto* limits = build->find("bake_timeouts");
+    if (limits) {
+        if (limits->type() != Type::Object) { error = "settings.build.bake_timeouts needs an object of command names and seconds"; return false; }
+        for (const auto& [name, value] : limits->as_object()) {
+            if (!names.contains(name) || value.type() != Type::Int || value.as_int() <= 0 || value.as_int() > 86400) {
+                error = "settings.build.bake_timeouts: use a listed step and 1 to 86400 whole seconds for '" + name + "'";
+                return false;
+            }
+        }
+    }
     core::Work work("Prepare bake steps");
     scripting::Toolchain tools;
     if (!scripting::find_csharp(tools, error)) return false;
@@ -234,6 +260,7 @@ bool bake_steps(const scene::Project& project, const BuildOptions& options, std:
         auto& step = steps.emplace_back(stage.path());
         if (step.work.path().empty()) { error = "cannot stage bake inputs"; return false; }
         step.name = item.as_string();
+        if (const auto* limit = limits ? limits->find(step.name) : nullptr) step.seconds = limit->as_int();
         const auto colon = step.name.find(':');
         const auto pin = colon == step.name.npos ? std::string() : step.name.substr(0, colon);
         step.command = colon == step.name.npos ? step.name : step.name.substr(colon + 1);

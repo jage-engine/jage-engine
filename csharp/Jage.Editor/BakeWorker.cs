@@ -76,7 +76,11 @@ namespace Jage.Editor
             }
             catch (Exception error)
             {
-                try { File.WriteAllText("failure.txt", Describe(error)); }
+                try
+                {
+                    string text = Describe(error);
+                    File.WriteAllText("failure.txt", text.Length > 1300 ? text[..648] + "..." + text[^648..] : text);
+                }
                 catch (Exception) { return 2; }
                 return 1;
             }

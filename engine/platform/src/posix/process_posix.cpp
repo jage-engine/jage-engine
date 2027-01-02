@@ -151,7 +151,7 @@ bool pipe_cloexec(int fds[2]) {
 
 // both streams at once: a child that fills one pipe while the other is still open never waits on this process
 // false when `until` (monotonic_ns, 0: no end) comes first
-bool drain_both(int out_fd, int err_fd, std::string& out, std::string& err, std::int64_t until = 0) {
+bool drain_both(int out_fd, int err_fd, std::string& out, std::string& err, std::int64_t until = 0, std::size_t tail = 0) {
     pollfd fds[2] = {{out_fd, POLLIN, 0}, {err_fd, POLLIN, 0}};
     std::string* into[2] = {&out, &err};
     char buf[16384];
@@ -164,7 +164,7 @@ bool drain_both(int out_fd, int err_fd, std::string& out, std::string& err, std:
         for (int i = 0; i < 2; ++i) {
             if (fds[i].fd < 0 || fds[i].revents == 0) continue;
             const ssize_t n = ::read(fds[i].fd, buf, sizeof buf);
-            if (n > 0) { into[i]->append(buf, static_cast<std::size_t>(n)); continue; }
+            if (n > 0) { detail::capture(*into[i], {buf, static_cast<std::size_t>(n)}, tail); continue; }
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             fds[i].fd = -1;
             --open;
@@ -489,13 +489,13 @@ void stop_guard(pid_t, int) {}
 #endif
 
 bool run_child(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory,
-               std::span<const std::pair<std::string, std::string>> environment, bool exact, const ProcessWatch* watch, bool tied = false) {
+               std::span<const std::pair<std::string, std::string>> environment, bool exact, const ProcessWatch* watch, bool tied = false, ProcessLimits limits = {}) {
     bool confined = false;
     detail::ChildStart start;
     if (std::string refusal; !detail::confine_child(program_class, program, working_directory, environment, confined, start, refusal)) { out.stderr_text = std::move(refusal); return false; }
     if (confined) {
         const detail::ConfinementApplied applied;
-        return run_child(program_class, start.program, args, out, start.work_dir, start.environment, exact, watch, tied);
+        return run_child(program_class, start.program, args, out, start.work_dir, start.environment, exact, watch, tied, limits);
     }
     detail::note_started(program);
     // a tied jage looks for its starter itself and has time to save (end_with_starter), any other tied program is the guard's, with its group
@@ -544,11 +544,11 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
     bool reaped = false;
     out.pid = static_cast<std::uint32_t>(pid);
     if (watch != nullptr) reaped = drain_watched(pid, out_pipe[0], err_pipe[0], *watch, out, status, usage);
-    else if (const std::int64_t until = detail::child_deadline().at_ns; !drain_both(out_pipe[0], err_pipe[0], out.stdout_text, out.stderr_text, until) || (until != 0 && !ends_before(pid, until))) {
-        detail::keep_stacks(static_cast<std::uint32_t>(pid), 0, {{}, 0, detail::child_deadline().stacks_file}, out);
-        (void)::kill(pid, SIGKILL);
+    else if (const std::int64_t until = detail::end_at(limits); !drain_both(out_pipe[0], err_pipe[0], out.stdout_text, out.stderr_text, until, limits.tail_bytes) || (until != 0 && !ends_before(pid, until))) {
+        if (until == detail::child_deadline().at_ns) detail::keep_stacks(static_cast<std::uint32_t>(pid), 0, {{}, 0, detail::child_deadline().stacks_file}, out);
+        (void)::kill(tied && !tool ? -pid : pid, SIGKILL);
         out.timed_out = true;
-        (void)drain_both(out_pipe[0], err_pipe[0], out.stdout_text, out.stderr_text, monotonic_ns() + 2'000'000'000);  // what the pipes still hold
+        (void)drain_both(out_pipe[0], err_pipe[0], out.stdout_text, out.stderr_text, monotonic_ns() + 2'000'000'000, limits.tail_bytes);  // what the pipes still hold
     }
     ::close(out_pipe[0]);
     ::close(err_pipe[0]);
@@ -604,13 +604,13 @@ bool run_watched(ProgramClass program_class, std::string_view program, std::span
 }
 
 bool run_tied(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory,
-              std::span<const std::pair<std::string, std::string>> environment, bool exact) {
+              std::span<const std::pair<std::string, std::string>> environment, bool exact, ProcessLimits limits) {
     if (!detail::program_stated(program_class, program)) return false;
     out = ProcessResult{};
     std::vector<std::pair<std::string, std::string>> env(environment.begin(), environment.end());
     if (program_class == ProgramClass::Engine) env.emplace_back(kTiedTo, std::to_string(::getpid()));
-    const bool ran = run_child(program_class, program, args, out, working_directory, env, exact, nullptr, true);
-    detail::tell_child_deadline(program, args, out);
+    const bool ran = run_child(program_class, program, args, out, working_directory, env, exact, nullptr, true, limits);
+    if (detail::end_at(limits) == detail::child_deadline().at_ns) detail::tell_child_deadline(program, args, out);
     return ran;
 }
 

@@ -99,9 +99,13 @@ enum class ProgramClass : std::uint8_t {
 // The same run under a watch: the total time is never limited, only the time without a step (manual 04, "Watched runs").
 [[nodiscard]] bool run_watched(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const ProcessWatch& watch, ProcessResult& out,
                                std::string_view working_directory = {}, std::span<const std::pair<std::string, std::string>> environment = {}, bool exact = false);
+struct ProcessLimits {
+    std::int64_t deadline_ns = 0;  // absolute monotonic time, zero for no limit of this run
+    std::size_t tail_bytes = 0;    // kept per stream, zero for the whole stream
+};
 // As run_process for a tool this process answers for: it and what it started end once this process is gone, killed too (manual 04, "Tied runs").
 [[nodiscard]] bool run_tied(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory = {},
-                            std::span<const std::pair<std::string, std::string>> environment = {}, bool exact = false);
+                            std::span<const std::pair<std::string, std::string>> environment = {}, bool exact = false, ProcessLimits limits = {});
 // For a program with a limit of its own, a test: a child of run_process or run_tied that still runs at `at_ns` (monotonic_ns) is ended, its
 // stacks go to `stacks_file` and `ended` is told; 0 lifts the deadline. Set before the first child (manual 04, "Child deadline").
 void set_child_deadline(std::int64_t at_ns, std::string_view stacks_file = {}, void (*ended)(std::string_view command, const ProcessResult& result) = nullptr);

@@ -85,20 +85,21 @@ std::wstring child_line(std::string_view program, std::span<const std::string_vi
     return true;
 }();
 
-void drain(HANDLE h, std::string& out) {
+void drain(HANDLE h, std::string& out, std::size_t tail = 0) {
     char buf[16384];
     DWORD n = 0;
-    while (::ReadFile(h, buf, sizeof buf, &n, nullptr) && n > 0) out.append(buf, n);
+    while (::ReadFile(h, buf, sizeof buf, &n, nullptr) && n > 0) detail::capture(out, {buf, n}, tail);
 }
 
 // one stream read on a thread of its own, so a child that fills one pipe while the other is open never waits on this process
 struct Drain {
     HANDLE pipe;
     std::string* out;
+    std::size_t tail = 0;
 };
 DWORD WINAPI drain_thread(LPVOID p) {
     const Drain* d = static_cast<const Drain*>(p);
-    drain(d->pipe, *d->out);
+    drain(d->pipe, *d->out, d->tail);
     return 0;
 }
 
@@ -280,13 +281,13 @@ void join_drains(HANDLE (&threads)[2], HANDLE job) {
 }
 
 bool run_child(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory,
-               std::span<const std::pair<std::string, std::string>> environment, bool exact, const ProcessWatch* watch, bool tied = false) {
+               std::span<const std::pair<std::string, std::string>> environment, bool exact, const ProcessWatch* watch, bool tied = false, ProcessLimits limits = {}) {
     bool confined = false;
     detail::ChildStart start;
     if (std::string refusal; !detail::confine_child(program_class, program, working_directory, environment, confined, start, refusal)) { out.stderr_text = std::move(refusal); return false; }
     if (confined) {
         const detail::ConfinementApplied applied;
-        return run_child(program_class, start.program, args, out, start.work_dir, start.environment, exact, watch, tied);
+        return run_child(program_class, start.program, args, out, start.work_dir, start.environment, exact, watch, tied, limits);
     }
     detail::note_started(program);
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -307,7 +308,7 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
     const bool own_block = !environment.empty() || exact || strip;
     std::wstring block = own_block ? environment_block(environment, exact, strip) : std::wstring();
     // a watched or tied child runs in a job that ends with this process, so a killed build or server leaves no child behind
-    const std::int64_t until = watch == nullptr ? detail::child_deadline().at_ns : 0;
+    const std::int64_t until = watch == nullptr ? detail::end_at(limits) : 0;
     HANDLE job = watch != nullptr || tied || until != 0 ? tree_job() : nullptr;
     const std::int64_t started_ns = monotonic_ns();
     std::optional<int> done;  // what a child told as its result before its watch ended it
@@ -323,20 +324,17 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
         return false;
     }
     out.pid = static_cast<std::uint32_t>(pi.dwProcessId);
-    Drain out_drain{out_r, &out.stdout_text};
-    Drain err_drain{err_r, &out.stderr_text};
+    Drain out_drain{out_r, &out.stdout_text, limits.tail_bytes};
+    Drain err_drain{err_r, &out.stderr_text, limits.tail_bytes};
     if (until != 0) {
         const auto left_ms = [until] { return static_cast<DWORD>(std::clamp<std::int64_t>((until - monotonic_ns()) / 1'000'000, 0, 0x7fffffff)); };
         HANDLE threads[2] = {::CreateThread(nullptr, 0, &drain_thread, &out_drain, 0, nullptr), ::CreateThread(nullptr, 0, &drain_thread, &err_drain, 0, nullptr)};
-        // no thread to spare: that stream is read here, without the deadline
-        if (threads[0] == nullptr) drain(out_r, out.stdout_text);
-        if (threads[1] == nullptr) drain(err_r, out.stderr_text);
-        out.timed_out = ::WaitForSingleObject(pi.hProcess, left_ms()) == WAIT_TIMEOUT;
+        out.timed_out = !threads[0] || !threads[1] || ::WaitForSingleObject(pi.hProcess, left_ms()) == WAIT_TIMEOUT;
         // a grandchild that keeps the streams open holds the run as it does without a deadline
         for (HANDLE t : threads)
             if (!out.timed_out && t != nullptr) out.timed_out = ::WaitForSingleObject(t, left_ms()) == WAIT_TIMEOUT;
         if (out.timed_out) {
-            detail::keep_stacks(static_cast<std::uint32_t>(pi.dwProcessId), reinterpret_cast<std::intptr_t>(pi.hProcess), {{}, 0, detail::child_deadline().stacks_file}, out);
+            if (until == detail::child_deadline().at_ns) detail::keep_stacks(static_cast<std::uint32_t>(pi.dwProcessId), reinterpret_cast<std::intptr_t>(pi.hProcess), {{}, 0, detail::child_deadline().stacks_file}, out);
             (void)::TerminateProcess(pi.hProcess, 1);
             if (job != nullptr) (void)::TerminateJobObject(job, 1);
             (void)::WaitForSingleObject(pi.hProcess, 10'000);
@@ -350,10 +348,10 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
         HANDLE err_thread = ::CreateThread(nullptr, 0, &drain_thread, &err_drain, 0, nullptr);
         if (err_thread == nullptr) {
             // no thread to spare: the streams are read in turn
-            drain(out_r, out.stdout_text);
-            drain(err_r, out.stderr_text);
+            drain(out_r, out.stdout_text, limits.tail_bytes);
+            drain(err_r, out.stderr_text, limits.tail_bytes);
         } else {
-            drain(out_r, out.stdout_text);
+            drain(out_r, out.stdout_text, limits.tail_bytes);
             ::WaitForSingleObject(err_thread, INFINITE);
             ::CloseHandle(err_thread);
         }
@@ -427,11 +425,11 @@ bool run_watched(ProgramClass program_class, std::string_view program, std::span
 }
 
 bool run_tied(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, ProcessResult& out, std::string_view working_directory,
-              std::span<const std::pair<std::string, std::string>> environment, bool exact) {
+              std::span<const std::pair<std::string, std::string>> environment, bool exact, ProcessLimits limits) {
     if (!detail::program_stated(program_class, program)) return false;
     out = ProcessResult{};
-    const bool ran = run_child(program_class, program, args, out, working_directory, environment, exact, nullptr, true);
-    detail::tell_child_deadline(program, args, out);
+    const bool ran = run_child(program_class, program, args, out, working_directory, environment, exact, nullptr, true, limits);
+    if (detail::end_at(limits) == detail::child_deadline().at_ns) detail::tell_child_deadline(program, args, out);
     return ran;
 }
 

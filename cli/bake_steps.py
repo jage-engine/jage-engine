@@ -22,6 +22,7 @@ def invoke(*args, refusal=""):
     message = result.stdout + result.stderr
     if refusal:
         assert result.returncode and refusal in message, (args, refusal, message[-3200:])
+        return message
     else:
         assert not result.returncode, (args, message[-3200:])
     return result.stdout
@@ -106,6 +107,20 @@ with temp_dir("bake-steps") as work:
     invoke(*build, "--trust-extensions", refusal="reserved for bake steps")
     unchanged()
     settings.write_bytes(original)
+    choose("slow")
+    slow = json.loads(settings.read_text(encoding="utf-8"))
+    limits = slow["settings"]["build"]["bake_timeouts"] = {"garden.slow": 1}
+    settings.write_text(json.dumps(slow), encoding="utf-8")
+    failure = invoke(*build, "--trust-extensions", refusal="garden.slow exceeded 1 s")
+    assert "end-output" in failure and "begin-output" not in failure and len(failure) < 12000, failure[-500:]
+    unchanged()
+    limits["garden.slow"] = 10
+    settings.write_text(json.dumps(slow), encoding="utf-8")
+    assert "bake garden.slow built" in invoke(*build, "--trust-extensions")
+    settings.write_bytes(original)
+    invoke(*build, "--trust-extensions")
+    kept = sorted(cache.iterdir())
+    before = manifest.read_bytes()
     choose("cancel")
     with subprocess.Popen([jage, *build, *verify, "--progress"], cwd=root, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as job:

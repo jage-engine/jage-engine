@@ -60,6 +60,15 @@ public static class Bakers
         throw new InvalidOperationException("The garden needs water");
     }
 
+    [BakeStep("garden.slow", Outputs = new[] { "slow" })]
+    public static void Slow(BakeContext context)
+    {
+        Console.Write("begin-output" + new string('x', 65536) + "end-output");
+        Console.Out.Flush();
+        System.Threading.Thread.Sleep(1800);
+        context.Write("slow", Array.Empty<byte>());
+    }
+
     [BakeStep("garden.cancel", Outputs = new[] { "one", "two" })]
     public static void Cancel(BakeContext context)
     {

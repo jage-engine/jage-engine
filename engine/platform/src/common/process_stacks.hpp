@@ -46,6 +46,20 @@ struct ChildDeadline {
     void (*ended)(std::string_view command, const ProcessResult& result) = nullptr;
 };
 [[nodiscard]] const ChildDeadline& child_deadline() noexcept;
+inline std::int64_t end_at(ProcessLimits limits) noexcept {
+    const auto outer = child_deadline().at_ns;
+    return limits.deadline_ns && (!outer || limits.deadline_ns < outer) ? limits.deadline_ns : outer;
+}
+
+inline void capture(std::string& stream, std::string_view bytes, std::size_t tail) {
+    if (tail && bytes.size() >= tail) {
+        stream.assign(bytes.substr(bytes.size() - tail));
+        return;
+    }
+    if (tail && stream.size() > tail - bytes.size()) stream.erase(0, stream.size() - (tail - bytes.size()));
+    stream.append(bytes);
+}
+
 // A run that was ended at the deadline reaches its listener; nothing for every other run.
 void tell_child_deadline(std::string_view program, std::span<const std::string_view> args, const ProcessResult& out);
 
