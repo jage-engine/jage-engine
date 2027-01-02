@@ -661,6 +661,7 @@ function(jage_play_built build)
 endfunction()
 
 # the built player's first start, in a folder and a home no start has used: every pipeline of the shader pack's list exists before the game is ready, made by the start or the loader (the startup report)
+# --prewarm here and below: the list is made on a device that draws in software too (player.software_start and cli.first_game start there without it)
 function(jage_first_start build)
     set(_first "${_run}-first")
     set(_home "${_first}-home")
@@ -682,7 +683,7 @@ function(jage_first_start build)
     file(GLOB _real_before "${_real_loading}/*")
     file(GLOB _loading_before "${_loading}/*")
     execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=JAGE_USER_CACHE_DIR --unset=JAGE_USER_DATA_DIR "HOME=${_home}" "USERPROFILE=${_home}" "XDG_CACHE_HOME=${_home}/cache" "XDG_DATA_HOME=${_home}/data" "LOCALAPPDATA=${_home}/local" "APPDATA=${_home}/roaming"
-        "JAGE_SHADER_CACHE=${_first}-shaders" "${_first_exe}" --offscreen --splash --frames 240 --fixed-hz 60 --size 640x360
+        "JAGE_SHADER_CACHE=${_first}-shaders" "${_first_exe}" --offscreen --splash --prewarm --frames 240 --fixed-hz 60 --size 640x360
         --startup-report "${_first}-report.json" OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
     file(GLOB _loading_after "${_loading}/*")
     set(_left "${_loading_after}")
@@ -795,7 +796,7 @@ function(jage_switch_late build hook)
     file(MAKE_DIRECTORY "${_late}-shaders" "${_home}/cache" "${_home}/data" "${_home}/local" "${_home}/roaming")
     jage_layout_of("${_late}" _late_layout _late_exe)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=JAGE_USER_CACHE_DIR --unset=JAGE_USER_DATA_DIR JAGE_TESTGAME_HOOK=${hook} JAGE_TESTGAME_AWAIT_REPLAY=1 ${ARGN} "HOME=${_home}" "USERPROFILE=${_home}" "XDG_CACHE_HOME=${_home}/cache" "XDG_DATA_HOME=${_home}/data"
-        "LOCALAPPDATA=${_home}/local" "APPDATA=${_home}/roaming" "JAGE_SHADER_CACHE=${_late}-shaders" "${_late_exe}" --offscreen --splash --frames 100000000 --size 320x180 --low-dpi
+        "LOCALAPPDATA=${_home}/local" "APPDATA=${_home}/roaming" "JAGE_SHADER_CACHE=${_late}-shaders" "${_late_exe}" --offscreen --splash --prewarm --frames 100000000 --size 320x180 --low-dpi
         ${_late_options} --startup-report "${_late}-report.json" OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
     set(_report "")
     if(EXISTS "${_late}-report.json")
@@ -1109,7 +1110,7 @@ if(_drawn)
     jage_copy_project("${OUT}" "${_graph_fixed}" LAYOUT)
     jage_layout_of("${_graph_fixed}" _graph_layout _graph_exe)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=JAGE_USER_CACHE_DIR --unset=JAGE_USER_DATA_DIR "HOME=${_graph_home}" "USERPROFILE=${_graph_home}" "XDG_CACHE_HOME=${_graph_home}/cache" "XDG_DATA_HOME=${_graph_home}/data"
-        "JAGE_TESTGAME_HOOK=graph-late" "${_graph_exe}" --offscreen --splash --frames 400 --fixed-hz 60 --size 320x180 --startup-report "${_graph_report}"
+        "JAGE_TESTGAME_HOOK=graph-late" "${_graph_exe}" --offscreen --splash --prewarm --frames 400 --fixed-hz 60 --size 320x180 --startup-report "${_graph_report}"
         OUTPUT_VARIABLE _graph_out ERROR_VARIABLE _graph_err RESULT_VARIABLE _graph_rc)
     set(_graph_json "")
     if(EXISTS "${_graph_report}")

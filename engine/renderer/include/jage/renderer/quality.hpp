@@ -273,6 +273,8 @@ public:
     bool after_frame(Renderer& renderer, ecs::World& world, const RenderSettings& current, bool loading, std::string& error, bool frame_open = false,
                      rendergraph::Graph* graph = nullptr, const FrameOf& frame_of = {});
     void set_blocking(bool wait) noexcept { blocking_ = wait; }  // fixed-step runs: the frame that starts the replay ends it, the one that needs the upscale pass makes it
+    // Without a list of its passes made ahead: the hidden frame asks the worker for those it lacks, as a frame of play does, and they come after it.
+    void set_passes_later(bool later) noexcept { passes_later_ = later; }
     [[nodiscard]] bool frame_ended() const noexcept { return frame_ended_; }  // the last after_frame ended the device frame
     [[nodiscard]] const std::vector<std::string>& issues() const noexcept { return issues_; }  // the target's keys start-up would report
     [[nodiscard]] bool pending() const noexcept { return state_ != State::Idle; }
@@ -288,7 +290,7 @@ private:
     RenderSettings target_;
     std::optional<RenderSettings> asked_;  // the target as the renderer's worker is asked for it
     std::vector<std::string> issues_;
-    bool blocking_ = false, frame_ended_ = false, beside_ = false;
+    bool blocking_ = false, frame_ended_ = false, beside_ = false, passes_later_ = false;
     struct Parked { std::unique_ptr<jobs::Counter> done; std::shared_ptr<std::atomic<std::uint64_t>> made; };
     std::vector<Parked> parked_;  // superseded replays, cancelled, waited for only when they are done or at release
     rendergraph::Graph* warm_graph_ = nullptr;

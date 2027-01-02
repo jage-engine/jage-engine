@@ -4821,7 +4821,9 @@ JAGE_TEST(frame_host, a_change_at_run_time_makes_the_renderers_own_passes_and_no
     const std::vector<std::uint8_t> built = r::merge_pipeline_lists(drawn, r::described_pipelines());
     JAGE_CHECK(p::write_file(file, built));
     std::size_t own = 0, whole = 0;
+    bool software = false;
     if (const auto dev = jage::test::try_create_native_device("change-list")) {
+        software = dev->capabilities().software;
         own = r::replay_pipelines(*dev, r::subtract_pipeline_lists(built, drawn));
         whole = r::replay_pipelines(*dev, built);
     }
@@ -4831,7 +4833,12 @@ JAGE_TEST(frame_host, a_change_at_run_time_makes_the_renderers_own_passes_and_no
     for (const std::uint64_t frame : {std::uint64_t{0}, std::uint64_t{30}}) {
         options.change_tiers = {{frame, "aa.msaa=1"}};
         const std::uint64_t made = play(frame == 0 ? "asked in the first frame" : "asked in play");
-        JAGE_CHECK(made <= own);
+        JAGE_CHECK(made <= (software ? 0 : own));  // a device that draws in software makes what its frames draw with alone
+        if (!software) continue;
+        options.prewarm_on_software = true;
+        const std::uint64_t listed = play("the same with the list asked for");
+        JAGE_CHECK(listed != 0 && listed <= own);
+        options.prewarm_on_software = false;
     }
 }
 

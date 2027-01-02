@@ -2967,7 +2967,13 @@ JAGE_TEST(material, a_start_without_water_leaves_one_plain_water_pipeline_for_af
         JAGE_CHECK(wa::tests::draws_until_rest(rnd, draw));
         count();
         JAGE_CHECK(on_frame == 0 && off_frame == 0 && rnd.threaded_jobs_unfinished() == 0 && !rnd.plain_water_comes());
+        // a player that makes only what is drawn leaves it alone
+        rnd.set_plain_water_ahead(false);
         rnd.start_is_over();
+        JAGE_CHECK(wa::tests::draws_until_rest(rnd, draw));
+        count();
+        JAGE_CHECK(on_frame == 0 && off_frame == 0);
+        rnd.set_plain_water_ahead(true);
         const std::uint64_t asked = rnd.threaded_jobs_asked();
         JAGE_CHECK(wa::tests::draws_until_rest(rnd, draw));
         count();

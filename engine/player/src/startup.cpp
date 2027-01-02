@@ -308,6 +308,7 @@ core::json::Value report_json(const Report& report) {
         l.emplace_back("replayed_pipelines", Value(static_cast<std::int64_t>(report.replayed_pipelines)));
         l.emplace_back("skipped_pipelines", Value(static_cast<std::int64_t>(report.skipped_pipelines)));
         l.emplace_back("unmade_pipelines", Value(static_cast<std::int64_t>(report.unmade_pipelines)));
+        l.emplace_back("left_pipelines", Value(static_cast<std::int64_t>(report.left_pipelines)));
         l.emplace_back("glyph_user_start", Value(static_cast<std::int64_t>(report.glyph_user_start)));
         l.emplace_back("glyph_user_records", Value(static_cast<std::int64_t>(report.glyph_user_records)));
         l.emplace_back("glyphs_drawn", Value(static_cast<std::int64_t>(report.glyphs_drawn)));
@@ -370,6 +371,7 @@ core::json::Value report_json(const Report& report) {
     sh.emplace_back("skipped_pipelines", Value(static_cast<std::int64_t>(report.skipped_pipelines)));
     sh.emplace_back("replayed_pipelines", Value(static_cast<std::int64_t>(report.replayed_pipelines)));
     sh.emplace_back("unmade_pipelines", Value(static_cast<std::int64_t>(report.unmade_pipelines)));
+    sh.emplace_back("left_pipelines", Value(static_cast<std::int64_t>(report.left_pipelines)));
     sh.emplace_back("replay_in_play", Value(report.replay_in_play));
     sh.emplace_back("replay_pauses", Value(static_cast<std::int64_t>(report.replay_pauses)));
     sh.emplace_back("replay_lanes", Value(static_cast<std::int64_t>(report.replay_lanes)));

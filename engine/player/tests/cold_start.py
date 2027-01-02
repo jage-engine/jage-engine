@@ -43,8 +43,8 @@ with temp_dir("player-cold-start") as folder:
         steps.write_text("", encoding="utf-8")
         command = [cli, "play", project, "--offscreen", "--splash", "--size", "640x360", "--startup-report", report, "--json", "--log", log]
         settings = dict(env, JAGE_PROGRESS_FILE=str(steps))
+        command.append("--no-prewarm" if tag == "slow" else "--prewarm")
         if tag == "slow":
-            command.append("--no-prewarm")
             settings["JAGE_PLAYER_SLOW_PROGRAM_MS"] = "800"
         with open(out, "wb") as said:
             game = subprocess.Popen(command, cwd=root, env=settings, stdout=said, stderr=subprocess.STDOUT)
@@ -76,6 +76,9 @@ with temp_dir("player-cold-start") as folder:
         # ahead of its need a start makes the plain water alone: a stage of the picture comes before play starts
         ahead = [event for event in events[events.index("start play_started"):] if event.startswith("compile ")]
         assert all(event.startswith("compile water.slang ") for event in ahead), (tag, ahead)
+        # where the device draws in software it does so with --prewarm alone
+        plain = [event for event in events[events.index("start play_started"):] if event.startswith("pipeline ") and "JAGE/Water" in event]
+        assert not software or bool(plain) == (tag != "slow"), (tag, plain)
         # with an empty store that is work, and the mark comes behind it
         assert ahead or not tag.startswith("cold"), (tag, events[events.index("start play_started"):])
         assert not [event for event in events[events.index(WHOLE):] if event.startswith("compile ")], (tag, ahead)
@@ -102,6 +105,8 @@ with temp_dir("player-cold-start") as folder:
         print(f"{tag}: the longest frame less its waits {own:.0f} ms, at most {OWN_FRAME_MS}; the first picture at most {FIRST_PICTURE_MS} ms; {'asserted' if TIMED else 'reported only'}")
         return compiled, log, data["first_pixel_ms"] < FIRST_PICTURE_MS and own < OWN_FRAME_MS, (tag, hidden, after, late)
 
+    info = subprocess.run([cli, "rhi-info", "--json"], cwd=root, env=env, text=True, capture_output=True, timeout=HANG_S)
+    software = '"software":true' in info.stdout.replace(" ", "")
     run("new", "Harbour", "--folder", project)
     run("script", "build", project)
     compiled, log, prompt, cold = start("cold")

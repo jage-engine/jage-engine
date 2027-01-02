@@ -609,7 +609,7 @@ JAGE_TEST(startup, the_next_start_makes_the_pipelines_of_the_last_before_its_fir
     JAGE_CHECK(project.ok);
     if (!project.ok) return;
     const Start first = start("startup-list-a", false, "240", {}, {}, {"--project", project.dir});
-    const Start second = start("startup-list-b", false, "240", {}, {}, {"--project", project.dir});
+    const Start second = start("startup-list-b", false, "240", {}, {}, {"--project", project.dir, "--prewarm"});  // on a device that draws in software too
     JAGE_CHECK(first.ran && second.ran);
     if (!first.ran || !second.ran) return;
     std::printf("pipeline list: %.0f listed, %.0f made by the start before the replay, %.0f made again before the first frame, %.0f not made\n", number(second, "loading", "listed_pipelines"),

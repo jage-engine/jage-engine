@@ -244,6 +244,7 @@ struct Options {
     std::optional<bool> late_input;  // --late-input on|off overrides player.late_input
     std::string frame_rate_policy;  // --frame-rate-policy display|adaptive|half; empty: project.json's player.frame_rate_policy, else display
     bool prewarm = true;  // false (--no-prewarm): the loader makes no pipeline list ahead, the cold path (manual 26, "Prewarm")
+    bool prewarm_on_software = false;  // --prewarm: on a software device too, which else makes what it draws alone; nothing changes on any other
 
     // Runs before the device opens and any game code loads, on the loader thread: a built game's file
     // verification, which names the code. False with `error` ends the start.
@@ -516,6 +517,7 @@ struct Report {
     std::uint64_t replay_lanes = 0;       // the most pipelines of the list made at once beside play
     std::uint64_t other_tier_pipelines = 0;  // made beside play after the first tier's list: another tier was asked for, or a check could still lower it
     std::uint64_t unmade_pipelines = 0;   // listed pipelines the replay tried and could not make: no shader in the pack or the cache, or refused
+    std::uint64_t left_pipelines = 0;     // listed pipelines a software device left to the frames that draw with them
     std::uint64_t kept_pipelines = 0;     // pipelines the replay made that no create took, when the run ended (Device::kept_ahead)
     // Shader objects and pipelines made until the first game frame (manual 26, "Startup report"): from source or a compiled library, and the time in them.
     std::uint64_t shaders_from_source = 0, shaders_from_library = 0, pipelines_made = 0;

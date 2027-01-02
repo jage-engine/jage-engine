@@ -431,12 +431,16 @@ namespace FirstGame
         public void Declare(SystemBuilder b) => b.Name("FirstGame.ends_after_start").Doc("ends the game a second after play began where a test asks for it");
 
         private volatile bool _plays;
+        private bool _waits, _told;
         private int _updates;
         private ulong _from;
 
         public void OnCreate(World world)
         {
             if (System.Environment.GetEnvironmentVariable("FIRST_GAME_ENDS_AFTER_START") == "1") Application.LogReceived += Hear;
+            // a loading screen of the game's own, which stays until the programs are there
+            _waits = System.Environment.GetEnvironmentVariable("FIRST_GAME_WAITS_FOR_LIST") == "1";
+            if (_waits) Application.PipelinesReplayed += () => _told = true;
         }
 
         private void Hear(int severity, string subsystem, string text)
@@ -446,7 +450,7 @@ namespace FirstGame
 
         public void OnUpdate(ref SystemContext ctx)
         {
-            if (!_plays) return;
+            if (!_plays || (_waits && !(_told && Application.PipelinesReady))) return;
             ulong frame = Simulation.Default.FrameCount;
             if (_updates++ == 0) _from = frame;
             if (_updates >= 60 && frame >= _from + 20) Application.Quit();
@@ -455,12 +459,16 @@ namespace FirstGame
 }
 ]=])
 # a built game as a person starts it, but for the window: the wall clock, the splash with its logos and no end by a count of frames. A program the
-# pack lacks ends a test build with exit 3 and is an Error of a finished one.
+# pack lacks ends a test build with exit 3 and is an Error of a finished one. --prewarm: programs are asked for ahead where the device draws in software too.
 function(person_start label player)
     file(REMOVE "${_work}/person-start.json")
+    set(_waits 0)
+    if(NOT "--prewarm" IN_LIST ARGN)
+        set(_waits 1)
+    endif()
     string(TIMESTAMP _from "%s")
     set(STEP_TIMEOUT 60)
-    step("${label}" ${CMAKE_COMMAND} -E env FIRST_GAME_ENDS_AFTER_START=1 "${player}" --offscreen --splash --size 320x180 --fail-on error --startup-report "${_work}/person-start.json")
+    step("${label}" ${CMAKE_COMMAND} -E env FIRST_GAME_ENDS_AFTER_START=1 FIRST_GAME_WAITS_FOR_LIST=${_waits} "${player}" --offscreen --splash ${ARGN} --size 320x180 --fail-on error --startup-report "${_work}/person-start.json")
     string(TIMESTAMP _to "%s")
     math(EXPR _took "${_to} - ${_from}")
     file(READ "${_work}/person-start.json" _report)
@@ -468,6 +476,7 @@ function(person_start label player)
         fail("${label}: play did not begin behind the splash, or the pack lacks a program: ${_out}${_err}\n${_report}")
     endif()
     message("${label}: ${_took} s")
+    set(_person_report "${_report}" PARENT_SCOPE)
 endfunction()
 
 template_shaders(take "${_game}" ${_platform})
@@ -538,7 +547,20 @@ if(_draws)
     if(NOT _out MATCHES "played 6 frames")
         fail("the test build's player did not play six frames on the wall clock: ${_out}${_err}")
     endif()
-    person_start("the test build behind its splash" "${_test_player}")
+    person_start("the test build behind its splash" "${_test_player}" --prewarm)
+    # without the option a computer that draws in software makes the pipelines of what it draws: none of the list is made, no frame of play stands for
+    # one, and a game that waits for the list's event goes on (manual 26, "Prewarm")
+    step("the device of this machine" "${_jage}" rhi-info --json)
+    if(_out MATCHES "\"software\": *true")
+        person_start("the test build where the computer draws in software" "${_test_player}")
+        string(JSON _beside GET "${_person_report}" shaders replay_in_play)
+        string(JSON _ahead GET "${_person_report}" shaders replayed_pipelines)
+        string(JSON _left GET "${_person_report}" shaders left_pipelines)
+        string(JSON _on_frame GET "${_person_report}" play built_on_frame)
+        if(_beside OR NOT _ahead EQUAL 0 OR NOT _left GREATER 0 OR NOT _on_frame EQUAL 0)
+            fail("the start made ${_ahead} pipelines of its list (beside play: ${_beside}), left ${_left} to the frames and built ${_on_frame} on a frame of play:\n${_person_report}")
+        endif()
+    endif()
 endif()
 
 # a census set the build left out and one a C# source keeps (manual 28, "Sets the content does not hold"): a system adds a Water by the
@@ -636,7 +658,7 @@ if(NOT _out MATCHES "played 6 frames")
 endif()
 # Linux's finished builds here hold no shaders (_undrawn)
 if(_draws AND NOT _undrawn)
-    person_start("the release build behind its splash" "${_player}")
+    person_start("the release build behind its splash" "${_player}" --prewarm)
 endif()
 step("jage build info of the release build" "${_jage}" build info "${_work}/out-release" --json)
 json_of("${_out}" _json)

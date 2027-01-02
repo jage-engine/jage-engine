@@ -6443,7 +6443,51 @@ struct PassInLine final : rn::RendererFeature {
     static inline std::atomic<int> asked{0};
 };
 JAGE_RENDERER_FEATURE("PassInLine", [](const jage::core::json::Value&, std::string_view, std::string&) -> std::unique_ptr<rn::RendererFeature> { return std::make_unique<PassInLine>(); });
+// A pass the target of a change brings, which no frame before it asked for.
+struct PassOfTarget final : rn::RendererFeature {
+    std::string_view name() const noexcept override { return "pass of the target"; }
+    rn::RenderPassEvent event() const noexcept override { return rn::RenderPassEvent::AfterRenderingOpaques; }
+    bool requires_motion_depth() const noexcept override { return false; }
+    bool writes_camera_color() const noexcept override { return false; }
+    void record(rn::FeatureFrame& frame) override {
+        std::string error;
+        const auto* program = frame.renderer.fullscreen_program("scene_copy.slang", "fsCopy", jage::rhi::Format::RGBA16Float, 1, rn::Renderer::Blend::None, error);
+        JAGE_CHECK(program != nullptr && error.empty());
+        if (program != nullptr && frame.renderer.program_ready_off_frame(*program)) drawn.fetch_add(1);
+    }
+    static inline std::atomic<int> drawn{0};
+};
+JAGE_RENDERER_FEATURE("PassOfTarget", [](const jage::core::json::Value&, std::string_view, std::string&) -> std::unique_ptr<rn::RendererFeature> { return std::make_unique<PassOfTarget>(); });
 }  // namespace
+
+// With the passes left to the worker the hidden frame of a change makes none of them on the frame's thread, and each comes after it.
+JAGE_TEST(memory, a_change_that_leaves_its_passes_to_the_worker_makes_none_on_the_frame) {
+    namespace j = jage::core::json;
+    for (const bool later : {false, true}) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        rn::RenderSettings s = rn::test_scene_settings();
+        JAGE_CHECK(held.start(s));
+        rn::Renderer& r = *held.env.renderer;
+        PassOfTarget::drawn = 0;
+        rn::QualityResolution to;
+        to.settings = s;
+        to.renderer = j::Value(j::Object{{"features", j::Value(j::Array{j::Value(j::Object{{"type", j::Value("PassOfTarget")}})})}});
+        rn::QualityChange change;
+        change.set_passes_later(later);
+        change.request(std::move(to), {}, {}, true);
+        std::string error;
+        std::vector<std::uint8_t> px;
+        for (const jage::test::HangDeadline deadline(60); deadline.open() && (change.pending() || PassOfTarget::drawn == 0); (void)r.step_threaded_pipelines()) {
+            JAGE_CHECK(change.after_frame(r, held.world, s, false, error) && error.empty());
+            s = change.frame_settings(s);
+            JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty());
+        }
+        std::printf("    passes %s: the hidden frame made %llu objects\n", later ? "left to the worker" : "made by it", static_cast<unsigned long long>(change.stats().warm_objects));
+        JAGE_CHECK(change.stats().commits == 1 && PassOfTarget::drawn > 0 && (change.stats().warm_objects == 0) == later);
+        change.release();
+    }
+}
 
 // Bug: the hidden frame of a change asked in a start's first frames made, on the frame's thread, the passes the worker still had in line,
 // and another size waited for its one pass behind all of them.

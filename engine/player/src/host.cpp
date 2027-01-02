@@ -2949,8 +2949,9 @@ struct Host::Impl {
             report.glyph_clock_wall = glyph_clock_wall;
             report.job_workers = jobs::worker_count();
             if (ok && draws_ui_text()) scripting::bindings::set_ui_glyph_clock(glyph_clock_wall);
-            const bool will_replay = ok && device != nullptr && replay_in_play();
-            scripting::bindings::set_pipeline_replay_state(will_replay, !will_replay);
+            // where nothing is made ahead the state still turns with the first game frame, so a game that waits for the event goes on
+            const bool tells = ok && device != nullptr && list_after_start();
+            scripting::bindings::set_pipeline_replay_state(tells && replay_in_play(), !tells);
             ok = ok && boot(e) && !load_cancel.load();
             if (ok && textures_decode) {
                 // once, after the scenes bound: a start with or without the splash passes here
@@ -2987,7 +2988,7 @@ struct Host::Impl {
             ok = stage->prepare_fade(*device, render_settings.output_mode != r::OutputMode::SDR, e);
             if (ok) {
                 report.replay_in_play = replay_in_play();
-                if (options.prewarm) replay_lists(load_cancel, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
+                if (options.prewarm) replay_lists(load_cancel);
                 warm_up();
                 // a player the system ends never destroys its device: what the start compiled is stored here
                 device->pipeline_cache_flush();
@@ -2996,7 +2997,7 @@ struct Host::Impl {
         } else if (ok && options.prewarm && device) {
             // without the splash as behind it: a shipped start makes the shader objects here and the pipelines beside play
             report.replay_in_play = replay_in_play();
-            replay_lists(load_cancel, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
+            replay_lists(load_cancel);
             if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
             if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
         }
@@ -3058,7 +3059,10 @@ struct Host::Impl {
         if (!file.empty() && platform::read_file(file, last)) last = r::pipeline_list_beside(last, built);
     }
     // A shipped player's start on the wall clock: the frames make what they draw, the list waits for play (manual 26, "Prewarm").
-    bool replay_in_play() const { return options.prewarm && !waits_for_loads() && shipped_shaders(); }
+    bool list_after_start() const { return options.prewarm && !waits_for_loads() && shipped_shaders(); }
+    bool replay_in_play() const { return list_after_start() && !makes_only_drawn(); }
+    // A software driver holds every pipeline's compiled program in memory: there none is made before something draws with it (manual 26, "Prewarm").
+    bool makes_only_drawn() const { return device != nullptr && device->capabilities().software && !options.prewarm_on_software; }
     void start_replay_in_play() {
         if (!report.replay_in_play || replay_started) return;
         if (!device) { scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true); return; }
@@ -3206,7 +3210,10 @@ struct Host::Impl {
     }
 
     // The loader: every pipeline the running tier lists made once, so a game frame that asks for one finds it in the device's archive and the driver's cache.
-    void replay_lists(const std::atomic<bool>& cancel, r::ReplayPart part) {
+    // Their shader objects alone where the pipelines wait for play or for the frames that draw them.
+    void replay_lists(const std::atomic<bool>& cancel) {
+        const bool left = makes_only_drawn();
+        const r::ReplayPart part = report.replay_in_play || left ? r::ReplayPart::Shaders : r::ReplayPart::Everything;
         const std::int64_t start = platform::monotonic_ns();
         std::vector<std::uint8_t> built, last;
         read_lists(built, last);
@@ -3233,13 +3240,14 @@ struct Host::Impl {
         const std::vector<std::uint8_t> to_make = r::subtract_pipeline_lists(every, recorded);
         const std::size_t skipped = listed_count - r::pipeline_list_size(r::subtract_pipeline_lists(listed, recorded));
         const std::size_t made = r::replay_pipelines(*device, to_make, &cancel, parallel, part);
-        if (part == r::ReplayPart::Shaders) return;
+        if (report.replay_in_play) return;
         report.listed_tier = quality_tier;
         report.listed_pipelines = listed_count;
         report.skipped_pipelines = skipped;
         report.replayed_pipelines = made;
         const std::size_t makeable = r::pipeline_list_size(r::supported_pipeline_list(to_make, device->capabilities()));
-        report.unmade_pipelines = makeable - std::min(made, makeable);
+        report.left_pipelines = left ? makeable : 0;
+        report.unmade_pipelines = left ? 0 : makeable - std::min(made, makeable);
         report.replay_ns = platform::monotonic_ns() - start;
     }
     // What the start compiled until its first game frame, for the startup report.
@@ -3374,7 +3382,9 @@ struct Host::Impl {
     void thread_pipelines() {
         if (worker_makes_programs())
             renderer->set_threaded_pipelines(true, embedded ? 0 : renderer::Renderer::kThreadedPipelineWaitNs, program_delay_ns);
-        if (renderer) renderer->set_world_programs_ahead(replay_in_play());
+        if (!renderer) return;
+        renderer->set_world_programs_ahead(replay_in_play());
+        renderer->set_plain_water_ahead(!makes_only_drawn());
     }
     // The frames under a cover wait for no program: what they miss is made beside them on every lane, plain surfaces in its place.
     void thread_start() {
@@ -3735,7 +3745,7 @@ struct Host::Impl {
             if (i > 0 && r::compiled_objects() == before) break;
         }
         // a shipped player makes the forms a script reaches by a value here too, behind the splash, so play builds none of them
-        if (shipped_shaders() && !load_cancel.load()) {
+        if (shipped_shaders() && !makes_only_drawn() && !load_cancel.load()) {
             const auto lock = scripting::bindings::lock_services();
             render_thread.wait();
             const auto warm_settings = frame_render_settings();
@@ -5074,13 +5084,13 @@ struct Host::Impl {
                without(change_resolution.keys, "render.scale") == without(drawn.keys, "render.scale");
     }
 
-    // A measured or fixed-step run makes a change's whole list before it draws, and so does one without the renderer's worker.
+    // A measured or fixed-step run makes a change's whole list, where it makes one, before it draws, and so does one without the renderer's worker.
     bool list_before_change() const { return options.fixed_hz != 0 || options.hardware_test || hardware_flight || !renderer || !(renderer->threaded_pipelines() || worker_makes_programs()); }
 
     // What a change makes on a job before its hidden frame. The renderer's worker makes the materials on screen and the thread beside play the
     // asked tier's list, so that leaves its own passes nobody made yet, and for another size none.
     std::vector<std::uint8_t> change_pipelines() {
-        if (!list_before_change() && change_of_size()) return {};
+        if (makes_only_drawn() || (!list_before_change() && change_of_size())) return {};
         if (change_list.empty()) {
             // the build's list and this machine's, read once
             std::vector<std::uint8_t> built, last;
@@ -5099,6 +5109,7 @@ struct Host::Impl {
         renderer::QualityResolution asked = change_resolution;
         apply_run_settings(change_resolution, asked.renderer);
         if (quality_change.pending() && !report.quality_changes.empty()) report.quality_changes.back().replaced = true;
+        quality_change.set_passes_later(makes_only_drawn());
         quality_change.request(std::move(asked), std::string(project.folder()), change_pipelines(), !list_before_change());
         quality->set_live_in_flight(true);
         change_base = quality_change.stats();
@@ -7526,12 +7537,14 @@ struct Host::Impl {
                 return hardware_error("Hardware test interrupted by a scene change");
             const auto& data = graph->frame_data();
             const bool active = !quality_change.pending() && quality_tier == hardware_flight->target();
-            const bool loaded = scene_loaded();
+            // without a list made ahead a station stands once the programs of its picture are made
+            const r::LazyWork programs = makes_only_drawn() ? program_work() : r::LazyWork{};
+            const bool loaded = scene_loaded() && programs.unfinished == 0;
             const std::string previous = hardware_flight->target();
             std::string error;
             // a station whose impostors are still made is waited for while they get on
             const renderer::ImpostorWork impostors = impostor_work();
-            if (!hardware_flight->next(now, data.frame, data.gpu_frame_ns, device->frames_in_flight(), active, loaded, error, impostors.steps + impostors.bound))
+            if (!hardware_flight->next(now, data.frame, data.gpu_frame_ns, device->frames_in_flight(), active, loaded, error, impostors.steps + impostors.bound + (programs.asked - programs.unfinished)))
                 return hardware_error(std::move(error));
             if (hardware_flight->complete()) return finish_flight();
             if (previous != hardware_flight->target()) request_change(hardware_flight->target());

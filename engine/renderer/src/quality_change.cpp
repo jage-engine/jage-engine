@@ -235,7 +235,8 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
     const rendergraph::TextureId id = g.import_texture(target_tex_, rhi::ResourceState::Common, "quality-change-warm");
     {
         // a pass the frames before still wait for stays out of this one too: no compile of theirs stands on this thread
-        const rhi::InlineLazyPipelines build_here(dev, blocking_ ? rhi::InlineLazyPipelines::InLine::Make : rhi::InlineLazyPipelines::InLine::Leave);
+        std::optional<rhi::InlineLazyPipelines> build_here;
+        if (blocking_ || !passes_later_) build_here.emplace(dev, blocking_ ? rhi::InlineLazyPipelines::InLine::Make : rhi::InlineLazyPipelines::InLine::Leave);
         renderer.empty_sun_shadow_cache();
         renderer.bake_environment_whole();
         renderer.render(world, g, id, target);

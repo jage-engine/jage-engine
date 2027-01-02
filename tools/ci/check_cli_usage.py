@@ -149,6 +149,7 @@ ACCEPTED = {
     ("serve", "--splash"): "refused: serve has no window, graphics device or audio",
     ("serve", "--no-splash"): "refused: serve has no window, graphics device or audio",
     ("serve", "--full-splash"): "refused: serve has no window, graphics device or audio",
+    ("serve", "--prewarm"): "refused: serve has no graphics device to make pipelines on",
     ("serve", "--no-prewarm"): "refused: serve has no graphics device to make pipelines on",
     ("serve", "--pacing"): "refused: serve has no display to pace its frames to",
     ("serve", "--pacing-trace"): "refused: serve has no display to pace its frames to",

@@ -2559,6 +2559,8 @@ public:
     [[nodiscard]] bool stand_in_surfaces() const noexcept { return stand_ins_; }
     // The owner's word that its start is over: from then on the water's first surface is made ahead of any water (manual 37).
     void start_is_over() noexcept;
+    // Off: that surface is made when water is drawn, as where the driver holds every pipeline's program in memory.
+    void set_plain_water_ahead(bool on) noexcept;
     // Whether that surface is still to come in the last frame's samples and format. No count of the work in the making holds it.
     [[nodiscard]] bool plain_water_comes() const noexcept { return plain_water_comes_ && pipeline_maker_ != nullptr; }
     // While on, once the start is over and with threaded pipelines, the programs of what the world holds out of view are made too: one after the
@@ -5185,7 +5187,7 @@ private:
     bool asks_plain_water_ = false;      // a live start's frames ask for the water's first surface, where the pack holds it
     bool start_over_ = false;            // before it a frame asks for this surface with water in it alone
     bool asks_ahead_ = false;            // while a job is asked for that nothing drawn wants: no count holds it
-    bool plain_water_comes_ = false;
+    bool plain_water_comes_ = false, plain_water_ahead_ = true;
     std::uint64_t asked_before_ = ~std::uint64_t{0};  // the jobs asked for up to the frame before
     std::optional<Bucket> plain_water_;  // that surface, once a frame asked for it
     void ask_plain_water(std::uint32_t samples, bool ldr);  // ahead of any water, of the stand-ins' own thread: at once with water in the world, else at rest

@@ -1040,7 +1040,7 @@ bool parse_option(std::span<const std::string_view> args, std::size_t& i, Option
     if (a == "--splash") { out.splash = SplashMode::On; return true; }
     if (a == "--no-splash") { out.splash = SplashMode::Off; return true; }
     if (a == "--full-splash") { out.full_splash = true; return true; }
-    if (a == "--no-prewarm") { out.prewarm = false; return true; }
+    if (a == "--prewarm" || a == "--no-prewarm") { out.prewarm = out.prewarm_on_software = a == "--prewarm"; return true; }  // the last one counts
     if (a == "--late-input") {
         if (i + 1 >= args.size() || (args[i + 1] != "on" && args[i + 1] != "off")) { error = "--late-input takes on or off"; return false; }
         out.late_input = args[++i] == "on";
@@ -1418,7 +1418,8 @@ std::string built_player_usage() {
            "  --loading-screen first:last        show the loading screen from game frame first to before last\n"
            "  --cover first:last                 let the game cover those frames itself with startup upload budgets\n"
            "  --full-splash                      show the logos to their end, as a built game does\n"
-           "  --no-prewarm                       skip pipeline prewarm\n"
+           "  --prewarm                          make the pipelines ahead on a computer without a graphics card too; others do anyway\n"
+           "  --no-prewarm                       make no pipelines ahead on any computer; of the two options the last one counts\n"
            "  --scene <name>                     boot scene override\n"
            "  --profile <name>                   runtime profile override\n"
            "  --role <client|host>               the role whose data and log folder the run uses\n"

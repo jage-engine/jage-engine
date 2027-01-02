@@ -1,5 +1,6 @@
 # player.prewarm_run: the recording run's --glyph-list holds the glyphs it drew; without the splash the pipeline list is made before the first frame, so no pipeline is made after it; with
-# --no-prewarm the materials the test game builds late make theirs then. Once at the default (CPU) cull stage, whose list holds no
+# --no-prewarm the materials the test game builds late make theirs then. --prewarm asks for the list on a device that draws in software
+# too (player.software_start is the start there without it). Once at the default (CPU) cull stage, whose list holds no
 # kernel of the GPU stage, and once with --set culling.stage=gpu, whose list holds all eight and whose replay makes them
 # (cmake -DJAGE=<jage> -DPROJECT=<dir> -DASSEMBLY=<dll> -DOUT=<dir> -P).
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/JageSyncProject.cmake")
@@ -47,7 +48,7 @@ foreach(_stage IN LISTS _stages)
     if(NOT _nrc EQUAL 0 OR (_stage STREQUAL "cpu" AND NOT _kernel_count EQUAL 0) OR (_stage STREQUAL "gpu" AND NOT _kernel_count EQUAL 8))
         message(FATAL_ERROR "${_stage} stage: the list holds ${_kernel_count} of the cull stage's kernels (exit ${_nrc})\n${_names}")
     endif()
-    execute_process(COMMAND "${JAGE}" play "${_dir}/project" ${_args} --frame-summary --startup-report "${_dir}/warm.json" --pipeline-list "${_dir}/warm.list" OUTPUT_VARIABLE _wout ERROR_VARIABLE _werr RESULT_VARIABLE _wrc)
+    execute_process(COMMAND "${JAGE}" play "${_dir}/project" ${_args} --frame-summary --prewarm --startup-report "${_dir}/warm.json" --pipeline-list "${_dir}/warm.list" OUTPUT_VARIABLE _wout ERROR_VARIABLE _werr RESULT_VARIABLE _wrc)
     execute_process(COMMAND "${JAGE}" play "${_dir}/project" ${_args} --frame-summary --no-prewarm --startup-report "${_dir}/cold.json" --pipeline-list "${_dir}/cold.list" OUTPUT_VARIABLE _cout ERROR_VARIABLE _cerr RESULT_VARIABLE _crc)
     message("${_wout}${_cout}")
     if(NOT _wrc EQUAL 0 OR NOT _wout MATCHES "\npipelines made after the first frame: 0, [0-9]+\\.[0-9][0-9] ms\npipelines kept ahead at the end: [0-9]+\nper second \\(late/worst ms\\): [0-9]+/[0-9]+\\.[0-9]")

@@ -917,7 +917,9 @@ the editor's views, and the thread of the stand-in surfaces makes it either way:
   after its first picture. The request goes out in a frame that finds nothing else in
   the making, and at once where a shipped game's world holds water out of view (chapter
   15, "What the world holds"), whose own surface is made ahead as well. No frame waits for it and no count of the work in the making holds it
-  until water in a frame wants it. A Scene view at rest draws nothing for it: the
+  until water in a frame wants it. A player on a device that draws in software does not ask for it
+  (`Renderer::set_plain_water_ahead`, chapter 26, "Prewarm"): there water stays out of the picture for the frames that takes.
+  A Scene view at rest draws nothing for it: the
   request goes on with the next frame that is drawn anyway. A frame with another sample
   count or format asks for its own in the same way. On a slow driver one such pipeline
   takes seconds, which a project without water would otherwise wait for behind its splash.

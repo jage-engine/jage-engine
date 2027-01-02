@@ -1787,12 +1787,16 @@ static Bucket plain_water(bool low_profile) {
 }
 void Renderer::start_is_over() noexcept {
     if (std::exchange(start_over_, true)) return;
-    plain_water_comes_ = asks_plain_water_;
+    plain_water_comes_ = asks_plain_water_ && plain_water_ahead_;
     world_looked_ = true;  // the first frame of play asks for what is left
     world_unfinished_.store(world_left_.size(), std::memory_order_relaxed);
 }
+void Renderer::set_plain_water_ahead(bool on) noexcept {
+    plain_water_ahead_ = on;
+    plain_water_comes_ = on && start_over_ && asks_plain_water_;
+}
 void Renderer::ask_plain_water(std::uint32_t samples, bool ldr) {
-    if (!asks_plain_water_ || !start_over_ || pipeline_maker_ == nullptr || capturing_ || secondary_ || census_running_) return;
+    if (!asks_plain_water_ || !plain_water_ahead_ || !start_over_ || pipeline_maker_ == nullptr || capturing_ || secondary_ || census_running_) return;
     const std::uint64_t asked = threaded_jobs_asked();
     const bool rests = std::exchange(asked_before_, asked) == asked && threaded_jobs_unfinished() == 0;
     if (!plain_water_) plain_water_ = plain_water(low_profile_);

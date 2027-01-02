@@ -2025,7 +2025,8 @@ it in the loader's warm-up frames, behind the splash or the hidden first steps, 
 where the start's pipeline list holds the kernels (chapter 26, "Prewarm"); a tier change or `jage play
 --change-key culling.stage=gpu@<frame>` goes through `QualityChange` ("Changing the tier without a
 restart"): the target's list on a job, the hidden frame that builds the kernels, the commit, and the
-stage culls from the first frame after it. A game's `Quality.Set("culling.stage", ...)` queues the
+stage culls from the first frame after it. On a device that draws in software the worker builds the kernels and the CPU
+stage culls until they are made (chapter 26, "Prewarm"). A game's `Quality.Set("culling.stage", ...)` queues the
 same `QualityChange` path, coalesced per frame with other `variant` and `resource` keys and
 `Quality.SetTier`, and reports "pending live change" until commit. A start at
 the GPU stage whose shaders lack the kernels (a pack whose census ran no frame at that stage, chapter
@@ -15501,7 +15502,8 @@ that play built nothing and that no job of the worker was unfinished at the quit
 replay made ahead is taken through the worker and counts as finished), `clip-late` loads its clip in the switch's update,
 `upload-in-play` makes its mesh and texture in code in that update, and `small-textures-in-play`'s 500 textures
 of 8 by 8 (128 KiB) go up with one frame.
-After the warm-up frames a shipped player calls `Renderer::make_switched_pipelines` behind the splash.
+After the warm-up frames a shipped player calls `Renderer::make_switched_pipelines` behind the splash,
+but not on a device that draws in software (chapter 26, "Prewarm").
 It prepares the other emission state for Lit and Lit/GroundSplat and the outline pass for loaded
 Toon materials in both emission states. This includes the default layout before the first draw
 and additional layouts seen in the warm-up. The hull uses the opaque draw state even for a transparent surface.
@@ -18546,7 +18548,8 @@ their replays are cancelled and parked, so the main thread never waits for a com
    list"; the player merges the build's `cache/pipelines.list` with its own, reads both once,
    and keeps the merged list). Every other run, `jage play` and `--no-prewarm` too, passes the renderer's own passes nobody has made
    yet, since the worker makes the materials of step 2 and in a shipped game the thread beside play the asked tier's list, and
-   no list where only `render_scale` changes. The worker starts with the start's first frame: a change
+   no list where only `render_scale` changes. On a device that draws in software no run passes a list
+   (chapter 26, "Prewarm"). The worker starts with the start's first frame: a change
    asked before it, in a system's `OnCreate` or first update, is requested in the next frame. It asks with
    `beside`: step 2 then begins while the
    job still runs, and its time limit when the job is done. The list is made on `rhi::lazy_threads()` jobs side by side.
@@ -18599,6 +18602,9 @@ their replays are cancelled and parked, so the main thread never waits for a com
    out of it as out of those frames, and comes when the worker made it (`InlineLazyPipelines::InLine::Leave`,
    chapter 08, "Pipelines at first use"; with `set_blocking(true)` it is made here). Test `renderer.memory`
    `a_change_makes_no_pass_the_frames_still_wait_for`.
+   With `set_passes_later(true)`, which the player sets where it passes no list for that reason, the hidden frame makes no
+   pass at all: it asks the worker for each one it lacks, as a frame of play does. Test `renderer.memory`
+   `a_change_that_leaves_its_passes_to_the_worker_makes_none_on_the_frame`.
    A hidden frame whose graph fails still commits, since the features are already the target's.
 4. Commit. In the next frame, `frame_settings` returns the target as the hidden frame resolved it
    (`committed()`). The hidden frame's own target and graph go once the frames in flight are done

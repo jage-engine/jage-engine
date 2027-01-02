@@ -525,10 +525,10 @@ namespace Jage
             return Engine.Api->app_open_url(u.Ptr, u.Length) != 0;
         }
 
-        /// <summary>True once the shipped player's background pipeline replay thread (jage-pipelines) has finished, or at once when no replay runs beside play (chapters 22 and 26).</summary>
+        /// <summary>True once the shipped player's background pipeline replay thread (jage-pipelines) has finished, with the first game frame on a computer that draws in software, which makes nothing ahead, or at once when no replay runs beside play (chapters 22 and 26).</summary>
         public static bool PipelinesReady => !Engine.Attached || Get(Abi.JAGE_APP_STARTUP_REPLAY_DONE) != 0;
 
-        /// <summary>Raised once on the main thread when background pipeline replay finishes (PipelinesReady turns true, matching pipelines_replayed).</summary>
+        /// <summary>Raised once on the main thread when background pipeline replay finishes (PipelinesReady turns true, matching pipelines_replayed), on a computer that draws in software after the first game frame; never where PipelinesReady is true from the start, so ask that first.</summary>
         [CalledPerEvent] public static event Action? PipelinesReplayed
         {
             add { _pipelinesReplayed += value; WatchPipelines(); }
