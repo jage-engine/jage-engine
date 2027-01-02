@@ -3023,8 +3023,8 @@ JAGE_TEST(world, an_adding_pick_stays_in_its_document_and_undo_returns_to_the_do
     look(s, 64);
     settle(s);
     JAGE_CHECK(pick_at(s, 40, 2, 34).ok && s.active()->name == "w/000_000" && selected_stable(s) == f.stables[1]);
-    const auto click = [&](const char* mode) {
-        const float w[3] = {88, 2, 34};
+    const auto click = [&](const char* mode, float at_x = 88, float at_y = 2) {
+        const float w[3] = {at_x, at_y, 34};
         float sx = 0, sy = 0, depth = 0;
         JAGE_CHECK(ed::world_to_view(s.camera, kWf, kHf, w, sx, sy, depth));
         return s.run("viewport.pick", obj({{"x", j::Value(std::floor(static_cast<double>(sx)))}, {"y", j::Value(std::floor(static_cast<double>(sy)))}, {"mode", j::Value(mode)},
@@ -3037,8 +3037,11 @@ JAGE_TEST(world, an_adding_pick_stays_in_its_document_and_undo_returns_to_the_do
     const sc::LocalId marker_id = marker->id;
     JAGE_CHECK(click("add").ok && s.active()->name == "w/000_000" && s.selection().size() == 2);
     JAGE_CHECK(std::find(s.selection().begin(), s.selection().end(), marker_id) != s.selection().end());
-    // replacing: the pick moves to the box's chunk, and the first chunk's marker id names nothing there
-    JAGE_CHECK(click("replace").ok && s.active()->name == "w/001_000" && selected_stable(s) == f.stables[2]);
+    // replacing: the selected marker is drawn in front of the box, so a click on it takes the marker and stays
+    JAGE_CHECK(click("replace").ok && s.active()->name == "w/000_000" && s.selection().size() == 1 && s.primary() == marker_id);
+    JAGE_CHECK(s.run("edit.undo").ok && s.selection().size() == 2);
+    // beside the marker the pick moves to the box's chunk, and the first chunk's marker id names nothing there
+    JAGE_CHECK(click("replace", 86.5f, 3.5f).ok && s.active()->name == "w/001_000" && selected_stable(s) == f.stables[2]);
     JAGE_CHECK(s.run("edit.undo").ok && s.active()->name == "w/000_000" && s.selection().size() == 2);
     JAGE_CHECK(s.run("edit.redo").ok && s.active()->name == "w/001_000" && selected_stable(s) == f.stables[2]);
     // a query names the other chunk's box and its document, and leaves the active one
