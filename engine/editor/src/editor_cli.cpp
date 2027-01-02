@@ -14,6 +14,8 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/crash.hpp"
 #include "jage/platform/dialog.hpp"
+#include "jage/platform/process.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/core/profile_stream.hpp"
 #include "jage/platform/window.hpp"
@@ -221,7 +223,18 @@ int cmd_edit(std::span<const std::string_view> args) {
             }
         }
     }
+    if (args[0] == "extension.install" && !core::mcp_call() && platform::input_is_terminal() && platform::output_is_terminal()) {
+        s.ask_editor_author = [](const std::string& identity) {
+            std::printf("Compare this fingerprint with the author.\n%s\nAccept this key for editor packages? [y/N] ", identity.c_str());
+            std::fflush(stdout);
+            char answer[16]{};
+            if (!std::fgets(answer, sizeof answer, stdin)) return false;
+            const std::string_view reply(answer);
+            return reply == "y\n" || reply == "Y\n" || reply == "yes\n";
+        };
+    }
     const CommandResult r = s.run(args[0], params);
+    s.ask_editor_author = {};
     if (!r.ok) {
         std::printf("refused: %s\n", r.error.c_str());
         if (!s.last_project_save_error().empty()) std::fprintf(stderr, "%s\n", s.last_project_save_error().c_str());

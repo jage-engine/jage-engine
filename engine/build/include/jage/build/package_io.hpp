@@ -26,7 +26,7 @@ namespace jage::build::detail {
 // the package home made this user's own folder (POSIX 0700, Windows an access list of the owner alone) before anything is written into it
 [[nodiscard]] bool private_home(std::string_view home, std::string& error);
 // the manifest's signature verified with the key of the class the signature names (else each key this user holds) before a byte is parsed, then read; `signing` is development, release or vendor
-[[nodiscard]] bool read_signed_manifest(std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportManifest& m, std::string& signing, std::string& error);
+[[nodiscard]] bool read_signed_manifest(std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportManifest& m, std::string& signing, std::string& error, bool editor = false);
 // The manifest of the engine of `commit` signed with the key its own build made: true for that engine's package of the public class and no other; `signing` is build.
 [[nodiscard]] bool read_own_manifest(std::string_view build_key, std::string_view commit, std::string_view text, std::string_view signature, ExportManifest& m, std::string& signing);
 // the files of `components` (empty: all) written into `partial` without the prefix `strip`, the signed manifest beside them; an installed `dest` moved aside in one rename, `partial` into its place
@@ -54,7 +54,7 @@ bool record_verified(const ExportManifest& m, const std::string& folder, std::st
 [[nodiscard]] std::string trimmed(std::string_view s);
 // a signature file's line: the signature as hex, then the class whose key made it; a file written before the class was named holds the hex alone
 struct SignatureLine {
-    std::string hex, access;
+    std::string hex, access, editor_key = {};
 };
 [[nodiscard]] SignatureLine signature_line(std::string_view text);
 // a text file read whole only when it is no larger than `max`

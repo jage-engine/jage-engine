@@ -19,7 +19,12 @@
 #include "jage/core/json.hpp"
 #include "jage/platform/file.hpp"
 
+namespace jage::build { struct EditorPackageChange; }
+
 namespace jage::build::detail {
+
+[[nodiscard]] bool editor_signing_key(const std::string& id, SigningKey& key, ExportManifest& m, std::string& error);
+[[nodiscard]] bool editor_author(const ExportManifest& m, const EditorPackageChange* install, std::string& error);
 
 [[nodiscard]] bool plain_package_name(std::string_view s);
 // "" for one origin of a name, else the sentence naming two: two feeds where there are two, else two classes of one feed, which a pin does not separate
@@ -54,7 +59,9 @@ void restore_vendor_key(const KeptKey& kept);
 // the same over bytes already read and checked (a feed's archive against its index), which the tree keeps; `archive` names them in errors;
 // `own`: this engine's list, with which a player of its own may come without a class signature
 [[nodiscard]] bool open_package_bytes(std::vector<std::uint8_t> bytes, std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree,
-                                      ExportManifest& m, std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own = nullptr);
+                                      ExportManifest& m, std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own = nullptr,
+                                      bool editor = false);
+[[nodiscard]] bool editor_signature(const SignatureLine& line, std::span<const std::uint8_t> bytes, ExportKey& key);
 // the signature of a manifest's text checked with the key of `kind` (export and engine share the export keys) and the class it names; no byte is parsed
 [[nodiscard]] bool verify_manifest_signature(std::string_view kind, std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportKey& key,
                                              std::string& error);

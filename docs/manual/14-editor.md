@@ -388,6 +388,8 @@ Use an editor package for a tool you want in several projects. It can add comman
 
 Open **Window > Packages**. Under **Editor tools for this user**, a missing tool shows its name, what you need it for and the version to install. Click **Install** and reopen the project. The editor uses the feeds in `jage export feeds list`. Installing runs no tool.
 
+When asked about an author, check the fingerprint with the author before choosing Yes. See [Editor packages](28-build.md#editor-packages) to list or remove accepted keys. Packages signed with the development key carry that label here.
+
 The usual question about trusting editor extensions covers both kinds of tools. Choose **Tools > Trust Editor Extensions** to change your answer. Use `--no-extensions` to skip both kinds for one session.
 
 `jage edit extension.required --project .` lists the requirements. A missing version makes a batch open with `edit`, `mcp` or `editor --headless` fail with the list and the install commands. Run each install command without opening the project.

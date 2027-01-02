@@ -62,7 +62,7 @@ struct FeedView {
 // `key_files`: vendor classes' key files, each used for its own class. `remember`: an install's read, whose generations a later read may not go below.
 // `unreachable`: the folder is not there or the service did not answer. The classes come in the client's own order: vendor classes, licensed, public.
 [[nodiscard]] bool read_feed_view(std::string_view home, const FeedSource& source, std::span<const std::string> key_files, FeedView& out, std::string& error, bool remember = false,
-                                  bool* unreachable = nullptr);
+                                  bool* unreachable = nullptr, bool editor = false);
 
 // Where a long install reports the step it is in and the bytes of it done of `total` (0: not known); the feed client reports from its read loop.
 // A report that returns false stops the install before its next step, which then fails with kProgressStopped.

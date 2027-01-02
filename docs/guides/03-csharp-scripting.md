@@ -316,12 +316,14 @@ To get from an object back to its code, click **Edit in VS Code** on the compone
 
 ### Use Welcome in another project
 
-Build Welcome in its own project. Use the path named `editor` in the output of `jage script build . --editor` for the assembly below.
+Build Welcome in its own project. Use the path named `editor` in the output of `jage script build . --editor` for the assembly below. Make a signing key once with `jage edit extension.keygen author="Garden Tools"`. Use your own name. Save the fingerprint and put it in place of FINGERPRINT.
 
 ```sh
-jage edit extension.pack name=welcome version=1.0.0 assembly=/path/to/Tools.Editor.dll out=welcome.jageexport
+jage edit extension.pack name=welcome version=1.0.0 assembly=/path/to/Tools.Editor.dll out=welcome.jageexport key=FINGERPRINT
 jage edit extension.install name=welcome version=1.0.0 archive=welcome.jageexport
 ```
+
+Check that the author and fingerprint match and answer Yes. You only need to do this once for this key. Run `jage edit extension.keys` to check your list. To remove an author, use `jage edit extension.forget fingerprint=FINGERPRINT`.
 
 Open another project you trust. Allow editor extensions and look for the project's folder name in the Console. Open **Window > Profiler > Extensions** to see Welcome. Open **Window > Packages** and click **Remove** next to welcome when you finish. See [Editor packages](../manual/28-build.md#editor-packages) for sharing a tool through a feed.
 

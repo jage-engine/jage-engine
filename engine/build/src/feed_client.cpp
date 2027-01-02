@@ -507,7 +507,7 @@ bool check_key_files(std::span<const std::string> key_files, std::vector<std::st
     return all;
 }
 
-bool read_feed_view(std::string_view home, const FeedSource& source, std::span<const std::string> key_files, FeedView& out, std::string& error, bool remember, bool* unreachable) {
+bool read_feed_view(std::string_view home, const FeedSource& source, std::span<const std::string> key_files, FeedView& out, std::string& error, bool remember, bool* unreachable, bool editor) {
     out = FeedView{};
     out.location = source.location;
     if (unreachable != nullptr) *unreachable = false;
@@ -522,7 +522,7 @@ bool read_feed_view(std::string_view home, const FeedSource& source, std::span<c
         const std::string key = key_for(key_files, access);
         if (access.starts_with("nda:") && key.empty() && !export_key_held(home, access)) { out.needs_key.push_back(access); return true; }
         FeedIndex index;
-        if (!read_feed_index(source.location, key, home, index, error)) {
+        if (!read_feed_index(source.location, key, home, index, error, editor)) {
             // the key kept for the class no longer verifies its index: a new key of the vendor, or a changed index; either way the class asks for its key file
             if (access.starts_with("nda:") && key.empty() && verification_refused(error)) { out.key_refused.emplace_back(access, error); return true; }
             return false;
@@ -556,7 +556,7 @@ bool read_feed_view(std::string_view home, const FeedSource& source, std::span<c
         const std::string key = key_for(key_files, access);
         if (access.starts_with("nda:") && key.empty() && !export_key_held(home, access)) { out.needs_key.push_back(access); continue; }
         FeedIndex index;
-        if (!parse_feed_index(text, sigs, key, home, index, error)) {
+        if (!parse_feed_index(text, sigs, key, home, index, error, editor)) {
             if (access.starts_with("nda:") && key.empty() && verification_refused(error)) { out.key_refused.emplace_back(access, error); continue; }
             error = where + ", class " + access + ": " + error;
             return false;

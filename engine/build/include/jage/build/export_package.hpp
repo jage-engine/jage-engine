@@ -75,7 +75,7 @@ struct ExportManifest {
     std::vector<std::pair<std::string, std::string>> plugins;  // per host system its plug-in module, exporter/<host>/<file>
     std::vector<ExportFile> files;                          // sorted by path
     std::map<std::string, std::int64_t> derivations;        // engine packages only: kind -> version
-    std::string editor_version = {};
+    std::string editor_version = {}, editor_author = {}, editor_key = {};
 };
 [[nodiscard]] std::string write_export_manifest(const ExportManifest& m);
 // Every member present and of its type, every path inside the package; `error` names the member.
@@ -147,11 +147,12 @@ struct FeedIndex {
     std::string access;            // the one class of every package it names
     std::uint64_t generation = 0;  // counts the index's writes; a client refuses one older than it has seen
     std::vector<FeedEntry> packages;
+    std::string editor_key = {};
 };
 // An index against one of its signatures (index.sig, or index.sig.next while a writer is between its steps) with the key of the class a signature names
 // (the engine's, `key_file`, or a vendor key kept below `home`; a signature that names none: each key this user holds) before a byte of it is parsed, then every entry checked.
-[[nodiscard]] bool parse_feed_index(std::string_view text, std::span<const std::string> signatures, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error);
-[[nodiscard]] bool read_feed_index(std::string_view folder, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error);
+[[nodiscard]] bool parse_feed_index(std::string_view text, std::span<const std::string> signatures, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error, bool editor = false);
+[[nodiscard]] bool read_feed_index(std::string_view folder, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error, bool editor = false);
 // The class a folder feed's index.sig names, without reading the index; empty when it names none. It only says which key would verify it.
 [[nodiscard]] std::string feed_signature_class(std::string_view folder, std::string_view signature_file = kExportIndexSignature);
 // The packages of a folder feed whose index verifies with the engine's or a kept key.

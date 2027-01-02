@@ -3,6 +3,7 @@
 #include "jage/assets/packages.hpp"
 #include "jage/build/build.hpp"
 #include "jage/platform/process.hpp"
+#include "jage/platform/secret.hpp"
 #include "jage/platform/confine.hpp"
 #include "package_internal.hpp"
 
@@ -54,7 +55,7 @@ bool check(const ExportManifest& m, const std::string& name, const std::string& 
     return true;
 }
 
-bool fetch(const EditorPackageChange& c, Bytes& bytes, std::string& archive, std::string& access, std::string& error) {
+bool fetch(const EditorPackageChange& c, Bytes& bytes, std::string& archive, std::string& location, FeedIndex& chosen, std::string& error) {
     const auto home = export_home();
     std::vector<FeedSource> sources;
     if (!read_feed_sources(home, sources, error)) return false;
@@ -65,10 +66,11 @@ bool fetch(const EditorPackageChange& c, Bytes& bytes, std::string& archive, std
         if (!c.feed.empty() && source.name != c.feed) continue;
         FeedView view;
         std::string why;
-        if (!read_feed_view(home, source, {}, view, why, true)) { problems += " " + why; continue; }
+        if (!read_feed_view(home, source, {}, view, why, false, nullptr, true)) { problems += " " + why; continue; }
         for (const auto& index : view.classes) for (const auto& e : index.packages) {
             if (e.kind != kKindEditor || e.platform != c.name || e.editor_version != c.version || e.engine_commit != engine_commit_name()) continue;
             if (!entry.file.empty()) { error = "more than one source for " + c.name + ". Choose a single feed by name."; return false; }
+            chosen = index;
             selected = source;
             entry = e;
         }
@@ -77,7 +79,7 @@ bool fetch(const EditorPackageChange& c, Bytes& bytes, std::string& archive, std
         error = "no editor package " + c.name + " " + c.version + " for " + engine_full_name() + ". Check jage export feeds list." + problems;
         return false;
     }
-    access = entry.access;
+    location = selected.location;
     archive = entry.file;
     if (is_feed_url(selected.location)) return detail::fetch_archive_bytes(selected, entry, bytes, error);
     return detail::feed_archive(selected.location, entry, archive, bytes, error);
@@ -120,7 +122,14 @@ bool pack_editor_package(const EditorPackageChange& c, std::string& file, std::s
     m.engine_commit = engine_commit_name();
     m.access = c.access.empty() ? "public" : c.access;
     SigningKey key;
-    if (!valid_access_class(m.access, error) || !detail::package_signing_key(m.access, {}, key, out.signing, error)) return false;
+    const platform::WipeOnExit clear(key.seed.data(), key.seed.size());
+    if (!valid_access_class(m.access, error)) return false;
+    if (!c.key.empty()) {
+        if (!detail::editor_signing_key(c.key, key, m, error)) return false;
+    } else if (!detail::package_signing_key(m.access, {}, key, out.signing, error)) {
+        error += ". For your own tools use jage edit extension.keygen and pack with key=<fingerprint>.";
+        return false;
+    }
     const auto name = detail::feed_file_name(m);
     file = c.feed.empty() ? c.archive : platform::join(c.feed, name);
     if (!feed_file_name_valid(name)) { error = "use a shorter editor package name and version"; return false; }
@@ -130,26 +139,29 @@ bool pack_editor_package(const EditorPackageChange& c, std::string& file, std::s
     return c.feed.empty() || detail::feed_put(c.feed, name, m, {}, out.size, out.sha256, 0, {}, key, added, out.pruned, error);
 }
 
-bool install_editor_package(const EditorPackageChange& c, std::string& error) {
+bool install_editor_package(const EditorPackageChange& c, std::string& signing, std::string& error) {
     if (!valid_name(c.name) || !valid_version(c.version) || (!c.feed.empty() && !c.archive.empty())) {
         error = "give the package name and exact version, with at most one of feed and archive";
         return false;
     }
     if (!detail::check_running_engine(error)) return false;
-    std::string archive = c.archive, access, signing;
+    std::string archive = c.archive, location;
+    FeedIndex chosen;
     Bytes bytes;
     if (archive.empty()) {
-        if (!fetch(c, bytes, archive, access, error)) return false;
+        if (!fetch(c, bytes, archive, location, chosen, error)) return false;
     } else if (!detail::read_archive_bytes(archive, bytes, error)) return false;
     std::shared_ptr<ZipTree> tree;
     ExportManifest m;
     std::vector<std::string> mismatches;
-    if (!detail::open_package_bytes(std::move(bytes), archive, {}, export_home(), tree, m, signing, mismatches, error)) return false;
+    if (!detail::open_package_bytes(std::move(bytes), archive, {}, export_home(), tree, m, signing, mismatches, error, nullptr, true)) return false;
     if (!mismatches.empty()) { error = archive + " does not match its signed manifest: " + detail::summary(mismatches); return false; }
-    if (!access.empty() && m.access != access) { error = archive + " belongs to another feed class"; return false; }
+    if (!location.empty() && (m.access != chosen.access || m.editor_key != chosen.editor_key)) { error = archive + " has a different signer or class from the feed"; return false; }
     if (!check(m, c.name, c.version, error)) return false;
     Bytes dll;
     if (!tree->read(kAssembly, dll) || !check_code(dll, error)) return false;
+    if (!detail::editor_author(m, &c, error)) return false;
+    if (!location.empty() && !check_feed_generation(export_home(), location, chosen, true, error)) return false;
     platform::FileLock lock;
     if (!lock_package(c.name, lock, error)) return false;
     const auto partial = platform::join(base(), "." + c.name + ".partial-" + std::to_string(platform::current_process_id()));
@@ -170,10 +182,11 @@ EditorPackage editor_package(const std::string& name, const std::string& version
     if (!valid_name(name) || (!version.empty() && !valid_version(version))) { p.error = "invalid package " + name + " " + version; return p; }
     const auto folder = platform::join(base(), name);
     p.path = platform::join(folder, kAssembly);
-    std::string text, signature, signing;
+    std::string text, signature;
     ExportManifest m;
     if (!detail::read_installed_manifest(folder, text, signature)) { p.error = "no installed editor package " + name; return p; }
-    if (!detail::read_signed_manifest(text, signature, {}, export_home(), m, signing, p.error) || !check(m, name, version, p.error)) return p;
+    if (!detail::read_signed_manifest(text, signature, {}, export_home(), m, p.signing, p.error, true) || !check(m, name, version, p.error) ||
+        !detail::editor_author(m, nullptr, p.error)) return p;
     if (!platform::read_file_below(folder, kAssembly, m.files.front().size, p.bytes) || detail::hash_hex(p.bytes) != m.files.front().sha256) {
         p.error = name + "/tools.dll does not match its signed manifest";
         return p;

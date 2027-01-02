@@ -9,8 +9,9 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "ci"))
 from test_temp import temp_dir  # noqa: E402
+from editor_terminal import answer  # noqa: E402
 
-jage, host = sys.argv[1:]
+jage, host = sys.argv[1:3]
 tools = """
 using Jage.Editor;
 using Jage.UI;
@@ -84,6 +85,15 @@ with temp_dir("editor-packages") as work:
     assembly = json.loads(invoke("script", "build", author, "--editor"))["editor"]
     package = ["name=beds", "version=1.2.0"]
     pack = ["edit", "extension.pack", *package, "assembly=" + assembly, "feed=" + str(feed)]
+    fingerprint = json.loads(invoke("edit", "extension.keygen", "author=Garden Tools"))["fingerprint"]
+    assert len(fingerprint) == 64
+    native = root / "native.jageexport"
+    if len(sys.argv) == 3:
+        invoke(*pack[:-1], "out=" + str(native))
+        development = invoke("edit", "extension.install", *package, "archive=" + str(native))
+        assert "development key" in development, development
+        invoke("edit", "extension.remove", "name=beds")
+    pack.append("key=" + fingerprint)
     archive = Path(json.loads(invoke(*pack))["file"])
     (author / "source" / "GameOnly.cs").write_text("public class GameOnly { }", encoding="utf-8")
     file.write_text(tools + "public class Depends : GameOnly { }", encoding="utf-8")
@@ -105,6 +115,23 @@ with temp_dir("editor-packages") as work:
         missing = invoke(*args, refusal="Place plant beds")
         assert "extension.install name=beds version=1.2.0" in missing, missing
     invoke("export", "feeds", "add", "plants", feed)
+    assert "Garden Tools" in invoke(*install, refusal=fingerprint)
+    assert not list((root / "home").rglob("feeds-seen.json"))
+    assert not json.loads(invoke("edit", "extension.keys"))["authors"]
+    if os.name == "posix":
+        answer([jage, *install], root, env, "Garden Tools", fingerprint, reply="no")
+        assert not json.loads(invoke("edit", "extension.keys"))["authors"]
+        answer([jage, *install], root, env, "Garden Tools", fingerprint)
+        assert fingerprint in invoke("edit", "extension.keys")
+        invoke("edit", "extension.forget", "fingerprint=" + fingerprint)
+        assert fingerprint in doctor()["summary"]
+        answer([jage, *install, "archive=" + str(archive)], root, env, "Garden Tools", fingerprint)
+    else:
+        author_key = json.loads(invoke("edit", "extension.keygen", "author=Garden Tools"))
+        assert author_key["fingerprint"] != fingerprint
+        if not native.exists():
+            sys.exit(0)
+        install.append("archive=" + str(native))
     invoke(*install, "--project", second)
     assert not (second / "starts").exists()
     assert doctor()["severity"] == "ok"

@@ -2616,6 +2616,10 @@ void EditorApp::bind_questions() {
         box.parent = host_.main_window().window;
         return platform::message_box(box);
     };
+    session_.ask_editor_author = [ask](const std::string& identity) {
+        return ask("Accept this key for editor packages?", "Compare the fingerprint with the author.\n\n" + identity,
+                   platform::MessageButtons::YesNo) == platform::MessageResult::Yes;
+    };
     session_.ask_extensions = [ask](const std::string& folder) {
         return ask("Trust editor extensions?", "Allow JAGE to run your installed editor tools and compile and run this project's editor folder?\n\n" + folder +
                    "\n\nOpen only projects from people you trust. You can change this later in Tools.", platform::MessageButtons::YesNo) == platform::MessageResult::Yes;

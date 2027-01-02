@@ -68,17 +68,31 @@ Each invocation runs in a fresh child of the editor profile. It starts no extens
 
 ### Editor packages
 
-An editor package carries one C# editor assembly. It uses the export feed, its signing keys and the same check of a signed manifest and every file. Its kind is `editor`. The manifest and feed index carry the package name in `platform` and its version in `editor_version`. The engine commit must match.
+An editor package carries one C# editor assembly. Give editor packages a feed of their own. An older engine refuses an index that lists an editor package. The editor uses the export archive format and checks the signed manifest and every file. Its kind is `editor`. The manifest and feed index carry the package name in `platform` and its version in `editor_version`. The engine commit must match.
 
 A package named `beds` installs under `<home>/<commit>/extensions/beds/` with the signed manifest and `tools.dll`. The home is the export home, set with `JAGE_EXPORT_HOME`.
 
-Compile the tools in the `editor` folder of a C# project with `jage script build . --editor`. Take the `editor` file from the result. It may reference Jage.Editor, Jage.Runtime and .NET. Pack checks its assembly references. Install and open check them again. To publish version 1.2.0 in a folder feed, use the following commands with your paths.
+Compile the tools in the `editor` folder of a C# project with `jage script build . --editor`. Take the `editor` file from the result. It may reference Jage.Editor, Jage.Runtime and .NET. Pack checks its assembly references. Install and open check them again.
+
+Make a signing key once. Keep the private file in the engine's user data folder under `editor-signing` and back it up privately. Give users the fingerprint through a channel they know belongs to you.
 
 ```sh
-jage edit extension.pack name=beds version=1.2.0 assembly=/path/to/Garden.Editor.dll feed=/path/to/tools
+jage edit extension.keygen author="Garden Tools"
+```
+
+The result contains the public key and its fingerprint, the SHA-256 of the 32 public key bytes. Replace FINGERPRINT below with its 64 hex digits. Publish version 1.2.0 in a folder feed with the first command. The person installing the tools runs the next two.
+
+```sh
+jage edit extension.pack name=beds version=1.2.0 assembly=/path/to/Garden.Editor.dll feed=/path/to/tools key=FINGERPRINT
 jage export feeds add tools /path/to/tools
 jage edit extension.install name=beds version=1.2.0 feed=tools
 ```
+
+On first install, compare the author name and fingerprint in the question with the author's copy. Answer Yes only if they match. The name is the author's own statement. The editor remembers the public key for editor packages only, under `editor-authors` in your user data. The feed and package must have the same signer. A project and an MCP call cannot accept a key.
+
+Use `jage edit extension.keys` to see accepted authors. Run `jage edit extension.forget fingerprint=FINGERPRINT` to remove one. Reopen the project to apply the change. To accept the key again, install the package again.
+
+Packages signed with the engine's configured class key need no question. Without `key`, pack uses the export signing key of the class. In a development build with no configured class key, the install result and Packages window mark tools signed with the development key. A release with configured keys refuses those packages.
 
 Choose a lower-case name starting with a letter. Digits, hyphens and underscores may follow. Use a package version such as `1.2.0`. The default class is `public`. Set `class=licensed` for a licensed feed.
 

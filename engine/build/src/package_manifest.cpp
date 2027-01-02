@@ -130,7 +130,19 @@ bool class_key(std::string_view access, std::string_view key_file, std::string_v
 SignatureLine signature_line(std::string_view text) {
     const std::string t = trimmed(text);
     const std::size_t space = t.find(' ');
-    return space == std::string::npos ? SignatureLine{t, {}} : SignatureLine{t.substr(0, space), t.substr(space + 1)};
+    if (space == t.npos) return {t, {}};
+    const auto tag = t.find(" editor:", space + 1);
+    if (tag == t.npos) return {t.substr(0, space), t.substr(space + 1)};
+    return {t.substr(0, space), t.substr(space + 1, tag - space - 1), t.substr(tag + 8)};
+}
+
+bool editor_signature(const SignatureLine& line, std::span<const std::uint8_t> bytes, ExportKey& key) {
+    if (!hex64(line.editor_key) || (line.access != "public" && line.access != "licensed")) return false;
+    for (const auto* access : {"public", "licensed"})
+        if (line.editor_key == export_development_key(kKindExport, access).public_hex()) return false;
+    if (!verify_signature(line.editor_key, bytes, line.hex)) return false;
+    key = {line.access, line.editor_key, false};
+    return true;
 }
 
 // the keys this user holds: the key file's, the engine's two, the vendor keys kept by installs
@@ -289,16 +301,22 @@ bool archive_file_name(std::string_view name) {
 
 std::string signing_of(const ExportKey& key) { return vendor_class(key.access) ? "vendor" : key.development ? "development" : "release"; }
 
-bool read_signed_manifest(std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportManifest& m, std::string& signing, std::string& error) {
+bool read_signed_manifest(std::string_view text, std::string_view signature, std::string_view key_file, std::string_view home, ExportManifest& m, std::string& signing, std::string& error, bool editor) {
     // the signature first: no byte of the manifest is parsed before it verifies
     ExportKey key;
-    if (!verify_manifest_signature(kKindExport, text, signature, key_file, home, key, error)) return false;
+    const bool author = editor && text.size() <= kMaxManifestBytes && signature.size() <= kMaxSignatureBytes &&
+        editor_signature(signature_line(signature), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, key);
+    if (!author && !verify_manifest_signature(kKindExport, text, signature, key_file, home, key, error)) return false;
     if (!read_export_manifest(text, m, error)) return false;
     if (m.access != key.access) {
         error = "the package's manifest of class " + m.access + " does not verify with the key of class " + m.access + ": it is signed with the key of class " + key.access;
         return false;
     }
-    signing = signing_of(key);
+    if (author) {
+        if (m.kind != kKindEditor || m.editor_author.empty()) { error = "expected a named editor package author"; return false; }
+        m.editor_key = key.public_key;
+    }
+    signing = author ? "author" : signing_of(key);
     return true;
 }
 
@@ -598,6 +616,7 @@ std::string write_export_manifest(const ExportManifest& m) {
         o.emplace_back("modules", Value(std::move(modules)));
     }
     if (m.kind == kKindEditor) o.emplace_back("editor_version", Value(m.editor_version));
+    if (!m.editor_author.empty()) o.emplace_back("editor_author", Value(m.editor_author));
     if (m.kind == kKindEngine) {
         o.emplace_back("system", Value(m.system));
         o.emplace_back("components", Value(std::move(components)));
@@ -635,6 +654,7 @@ bool read_export_manifest(std::string_view text, ExportManifest& m, std::string&
     if (version != kExportFormat) { error = where + " is format version " + std::to_string(version) + ", this engine reads version " + std::to_string(kExportFormat); return false; }
     if (m.kind != kKindExport && m.kind != kKindEngine && m.kind != kKindEditor) { error = where + " is of the kind " + m.kind + ", expected editor, export or engine"; return false; }
     if (m.kind == kKindEditor && !detail::string_member(v, "editor_version", where, m.editor_version, error)) return false;
+    if (m.kind == kKindEditor) m.editor_author = detail::string_or_empty(v, "editor_author");
     const bool engine_kind = m.kind == kKindEngine;
     const Value* engine = v.find("engine");
     if (!detail::string_member(v, "platform", where, m.platform, error) || !detail::string_member(v, "display_name", where, m.display_name, error) ||

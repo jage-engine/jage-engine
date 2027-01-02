@@ -200,7 +200,7 @@ std::vector<std::string> archive_components(const ExportManifest& m, const ZipTr
 }
 
 bool open_package_bytes(std::vector<std::uint8_t> archive_bytes, std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree, ExportManifest& m,
-                        std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own) {
+                        std::string& signing, std::vector<std::string>& mismatches, std::string& error, const PlayerList* own, bool editor) {
     tree = std::make_shared<ZipTree>();
     const ListedPlayer* row = own != nullptr ? player_of_archive(*own, archive_bytes) : nullptr;
     if (!tree->open_owned(std::move(archive_bytes), "", error)) { error = std::string(archive) + ": " + error; return false; }
@@ -208,7 +208,7 @@ bool open_package_bytes(std::vector<std::uint8_t> archive_bytes, std::string_vie
     if (!read_archive_meta(*tree, archive, text, sig, error)) return false;
     if (std::string engine; own != nullptr && listed_signature(sig, engine)) {
         if (!read_listed_manifest(text, engine, row, m, signing, error)) return false;
-    } else if (!read_signed_manifest(text, sig, key_file, home, m, signing, error)) {
+    } else if (!read_signed_manifest(text, sig, key_file, home, m, signing, error, editor)) {
         return false;
     }
     const ZipTree& t = *tree;
@@ -301,6 +301,10 @@ bool package_signing_key(std::string_view access, std::string_view given, Signin
     return true;
 }
 
+static std::string signer(const ExportManifest& m) {
+    return m.editor_key.empty() ? m.access : m.access + " editor:" + m.editor_key;
+}
+
 bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const SigningKey& key, const std::string& archive, ExportPackResult& out, std::string& error,
                    std::string_view in_place_of_signature) {
     std::sort(sources.begin(), sources.end(), [](const PackageSource& a, const PackageSource& b) { return a.path < b.path; });
@@ -318,7 +322,7 @@ bool write_package(ExportManifest& m, std::vector<PackageSource> sources, const 
     }
     const std::string text = write_export_manifest(m);
     entries[0].data.assign(text.begin(), text.end());
-    const std::string sig = in_place_of_signature.empty() ? signature_text(key, entries[0].data, m.access) : std::string(in_place_of_signature);
+    const std::string sig = in_place_of_signature.empty() ? signature_text(key, entries[0].data, signer(m)) : std::string(in_place_of_signature);
     entries[1].data.assign(sig.begin(), sig.end());
     std::vector<std::uint8_t> zip;
     if (!write_zip(entries, zip, error)) return false;
@@ -465,7 +469,7 @@ bool feed_put(const std::string& feed, const std::string& file, const ExportMani
     for (const FeedEntry& e : entries) gone.erase(e.file);
     std::sort(entries.begin(), entries.end(), [](const FeedEntry& a, const FeedEntry& b) { return a.file != b.file ? a.file < b.file : a.engine_commit < b.engine_commit; });
     const std::string text = core::json::write(feed_json(m.access, generation + 1, entries));
-    const std::string sig = signature_text(key, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), m.access);
+    const std::string sig = signature_text(key, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), signer(m));
     // the new signature beside the old one, the index, then the signature in place: a reader or a writer after a crash finds a pair that verifies
     if (!platform::write_text(next, sig)) { error = "cannot write " + next; return false; }
     if (!platform::write_text(index, text)) { (void)platform::remove_file(next); error = "cannot write " + index; return false; }
@@ -573,7 +577,7 @@ bool extract_package(const ZipTree& tree, std::string_view archive, const Export
 
 bool feed_file_name_valid(std::string_view name) { return detail::archive_file_name(name); }
 
-bool parse_feed_index(std::string_view text, std::span<const std::string> signatures, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error) {
+bool parse_feed_index(std::string_view text, std::span<const std::string> signatures, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error, bool editor) {
     out = FeedIndex{};
     const std::string where(kExportIndex);
     if (text.size() > kMaxIndexBytes) { error = where + " is larger than an index can be: refused unread"; return false; }
@@ -581,7 +585,12 @@ bool parse_feed_index(std::string_view text, std::span<const std::string> signat
     ExportKey key;
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
     const std::vector<std::string> sigs(signatures.begin(), signatures.end());
-    if (!verifying_key(bytes, sigs, key_file, detail::package_home(home), "the feed's index", key, error)) {
+    if (editor) for (const auto& sig : sigs) {
+        if (!detail::editor_signature(signature_line(sig), bytes, key)) continue;
+        out.editor_key = key.public_key;
+        break;
+    }
+    if (out.editor_key.empty() && !verifying_key(bytes, sigs, key_file, detail::package_home(home), "the feed's index", key, error)) {
         if (sigs.empty()) error = where + " carries no signature: an index of version 1 carries none and is not read; its publisher writes the feed again";
         return false;
     }
@@ -599,16 +608,17 @@ bool parse_feed_index(std::string_view text, std::span<const std::string> signat
     out.access = access->as_string();
     if (!detail::size_member(v, "generation", where, out.generation, error)) return false;
     for (const FeedEntry& e : out.packages)
-        if (e.access != out.access) { error = "the feed's index of class " + out.access + " names " + e.file + " of class " + e.access; return false; }
+        if (!out.editor_key.empty() && e.kind != kKindEditor) { error = "an editor author's feed holds only editor packages"; return false; }
+        else if (e.access != out.access) { error = "the feed's index of class " + out.access + " names " + e.file + " of class " + e.access; return false; }
     return true;
 }
 
-bool read_feed_index(std::string_view folder, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error) {
+bool read_feed_index(std::string_view folder, std::string_view key_file, std::string_view home, FeedIndex& out, std::string& error, bool editor) {
     const std::string dir = platform::normalize_as_used(folder);
     std::string text;
     std::vector<std::string> sigs;
     if (!detail::read_index_files(dir, text, sigs, error)) { error = std::string(folder) + " is no folder feed: " + error; return false; }
-    if (!parse_feed_index(text, sigs, key_file, home, out, error)) { error = dir + ": " + error; return false; }
+    if (!parse_feed_index(text, sigs, key_file, home, out, error, editor)) { error = dir + ": " + error; return false; }
     return true;
 }
 
