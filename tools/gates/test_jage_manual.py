@@ -96,6 +96,21 @@ class PublicManual(unittest.TestCase):
             (root / "manual/html/manual/35-physics.md").write_bytes(files["manual/35-physics.md"])
             self.assertIn("manual/html/manual/35-physics.md: no public page", manual.check_engine(files, root))
 
+    def test_the_engine_form_leaves_a_folder_alone_that_is_not_its_own(self):
+        files = {"manual/35-physics.md": b"page", "llms.txt": b"pages"}
+        with manual.temp_dir("manual-foreign") as tmp:
+            root = Path(tmp)
+            (root / "engine").mkdir()
+            (root / "engine/own.cpp").write_bytes(b"code")
+            with self.assertRaisesRegex(ValueError, "holds engine, no page of the manual"):
+                manual.sync(files, root)
+            self.assertTrue((root / "engine/own.cpp").is_file())
+            (root / "engine/own.cpp").unlink()
+            (root / "engine").rmdir()
+            (root / "old-notes.md").write_bytes(b"a page that is gone")
+            manual.sync(files, root)
+            self.assertEqual(["llms.txt", "manual/35-physics.md"], sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()))
+
     def test_a_link_to_a_guide_is_text_where_no_guide_ships(self):
         page = "manual/39-first-game.md"
         source = (self.docs / page).read_text(encoding="utf-8").replace("\n## Engine reference\n", "\nSee [the UI guide](../guides/04-ui-and-hud.md#a-hud).\n\n## Engine reference\n")

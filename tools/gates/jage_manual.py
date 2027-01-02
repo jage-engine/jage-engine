@@ -398,6 +398,10 @@ def verify(directory, files):
 def sync(files, directory):
     """Makes `directory` hold these files and no other: the build owns the folder."""
     directory.mkdir(parents=True, exist_ok=True)
+    own = {name.partition("/")[0] for name in files} | {".DS_Store"}
+    for path in sorted(directory.iterdir()):
+        if path.name not in own and not (path.is_file() and path.suffix in (".md", ".txt")):
+            raise ValueError(f"{directory}: holds {path.name}, no page of the manual; give a folder that is empty or holds such pages only")
     for path in sorted(directory.rglob("*"), reverse=True):
         rel = path.relative_to(directory).as_posix()
         if rel == "manual/html" or rel.startswith("manual/html/"):
