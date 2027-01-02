@@ -1787,6 +1787,8 @@ class Session:
         "Reload Scripts: reloads the compiled assemblies and dynamic modules in Play, keeping the world and entities (editor command script.reload)"
     def script_schemas(self, *, compile: bool | None = None, force: bool | None = None, background: bool | None = None) -> dict[str, Any]:
         "Sync Script Components: compiles the project's C# and loads its [Component], [SchemaStruct], [SchemaEnum], inspector attribute methods and migrations into Edit Mode without starting Play (editor command script.schemas)"
+    def script_show(self, *, file: str) -> dict[str, Any]:
+        "Show in Script Editor: shows a project file in the read-only Script Editor panel (editor command script.show)"
     def script_units(self) -> dict[str, Any]:
         "Script Units: the loaded units, their systems with calls and managed bytes, the GC report (editor command script.units)"
     def script_unload(self, *, unit: float) -> dict[str, Any]:

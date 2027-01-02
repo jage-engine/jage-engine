@@ -551,6 +551,7 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
         const std::int64_t frame_start = platform::monotonic_ns();
         if (!play_screenshot.empty() && done + 1 == frames && game_view(s).host() != nullptr) game_view(s).host()->capture_next_frame();
         if (!app.frame(dt)) break;
+        if (headless && !screenshot.empty()) app.fit_game_to_tab();
         if (platform::crash_run_note_due()) {
             jobs::JobDesc d;
             d.name = "crash-run-note";

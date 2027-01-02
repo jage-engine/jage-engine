@@ -561,6 +561,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"script.open", ChannelClass::Full, "", "starts the IDE"},
     {"script.reload", ChannelClass::Full, "", "loads a script unit's code again and runs it"},
     {"script.schemas", ChannelClass::Full, "", "compiles the project's C# and loads its types and inspector methods into the editor"},
+    {"script.show", ChannelClass::Checked, "", ""},
     {"script.units", ChannelClass::Open, "", ""},
     {"script.unload", ChannelClass::Open, "", ""},
     {"selection.all", ChannelClass::Open, "", ""},

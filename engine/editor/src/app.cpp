@@ -36,6 +36,7 @@
 #include "jage/editor/file_questions.hpp"
 #include "jage/editor/audio_environment.hpp"
 #include "jage/editor/game_view.hpp"
+#include "jage/editor/edit_systems.hpp"
 #include "jage/editor/icons.hpp"
 #include "jage/editor/launch.hpp"
 #include "jage/editor/menus.hpp"
@@ -670,7 +671,12 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
     hooks.before_picture = [this](ui::HostWindow&) {
         images_->views().picture();
         SceneView& view = scene_view(session_);
-        if (view.wanted()) { view.use_device(host_.device()); std::string view_error; if (!view.render_whole(view_error)) core::emit(core::Severity::Warning, "viewport", view_error); }
+        if (view.wanted()) {
+            view.use_device(host_.device());
+            if (headless_) edit_systems(session_).wait_checked();
+            std::string view_error;
+            if (!view.render_whole(view_error)) core::emit(core::Severity::Warning, "viewport", view_error);
+        }
         GameView& game = game_view(session_);
         if (game.stale()) { std::string game_error; if (!game.render_whole(game_error)) core::emit(core::Severity::Warning, "game", game_error); }
     };
@@ -2710,12 +2716,28 @@ double EditorApp::idle_wait() const {
     return std::min({host_.idle_wait(kIdleHeartbeat), static_cast<double>(session_.timer_due()), look, status, picture, session_.stroke_held() ? kIdleHeartbeat : session_.asset_pass_wait()});
 }
 
+// Headless frames lay out the tab but skip the paint that normally gives the game its area.
+void EditorApp::fit_game_to_tab() {
+    ui::HostWindow& w = host_.main_window();
+    ui::Element* panel = content(w, "game");
+    if (panel == nullptr) return;
+    if (const auto* canvas = panel->find("game-canvas")) {
+        const auto& r = canvas->box().world;
+        game_view(session_).set_area(r.x, r.y, r.width, r.height);
+    }
+}
+
 bool EditorApp::screenshot(std::vector<std::uint8_t>& out, std::string& error) {
     if (host_.windows().empty()) { error = "no window"; return false; }
     end_device_frame(this);  // the picture draws in device frames of its own
     if (host_.device()->capabilities().backend == rhi::Backend::Null) { error = "no native backend"; return false; }
     ui::HostWindow& w = host_.main_window();
     if (rebuild_) { build_window(w); rebuild_ = false; }
+    if (headless_ && content(w, "game")) {
+        sync_game_view();
+        (void)w.doc->update();
+        fit_game_to_tab();
+    }
     refresh_panels(w, 0);
     prune_material_previews();
     if (images_ != nullptr) {

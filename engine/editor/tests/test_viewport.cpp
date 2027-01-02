@@ -5780,6 +5780,41 @@ public sealed class Hide : ISystem {
     s.shutdown();
 }
 
+JAGE_TEST(edit_systems, the_first_headless_window_picture_shows_what_the_system_moved) {
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_native_backend("a picture with Edit Mode systems") || !jage::test::require_csharp(tc)) return;
+    const Fixture f = make_project("edit-systems-picture");
+    JAGE_CHECK(p::create_directories(p::join(f.dir, "source")) && p::write_text(p::join(f.dir, "source/Game.cs"), look_source("1f")));
+    std::string error;
+    jage::scripting::CodeBuild build;
+    jage::scripting::CodeResult code;
+    build.project = f.dir;
+    JAGE_CHECK(jage::scripting::build_project_code(build, code, error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(f.dir, error) && !s.edit_schemas().empty());
+    frame_boxes(s);
+    app.set_size(1280, 800);
+    JAGE_CHECK(app.frame(0.016f));
+    a::Image image;
+    image.width = app.main_window().width;
+    image.height = app.main_window().height;
+    JAGE_CHECK(app.screenshot(image.pixels, error));
+    if (const char* dir = std::getenv("JAGE_EDITOR_EVIDENCE")) JAGE_CHECK(p::write_file(p::join(dir, "scene.png"), a::encode_png(image)));
+    auto& view = ed::scene_view(s);
+    std::vector<std::uint8_t> pixels;
+    JAGE_CHECK(view.read_display(pixels, error, false));
+    const float lifted[] = {0, 1.5f, 0.5f};
+    float x = 0, y = 0, depth = 0;
+    JAGE_CHECK(ed::world_to_view(s.camera, static_cast<float>(view.width()), static_cast<float>(view.height()), lifted, x, y, depth));
+    const auto i = (static_cast<std::size_t>(y) * view.width() + static_cast<std::size_t>(x)) * 4;
+    std::printf("    Edit Mode in the first picture: %s\n", ed::edit_systems(s).state().c_str());
+    JAGE_CHECK(ed::edit_systems(s).state() == "running");
+    JAGE_CHECK(i + 2 < pixels.size() && pixels[i + 1] > pixels[i] + 40 && pixels[i + 1] > pixels[i + 2] + 40);
+}
+
 // Ten thousand renderers held: a frame that writes nothing stamps no chunk, an edited row keeps its edit, lists and rows that moved included.
 JAGE_TEST(edit_systems, ten_thousand_written_masks_change_places_without_a_stamp) {
     namespace e = jage::ecs;

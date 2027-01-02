@@ -156,7 +156,65 @@ std::size_t differing(const std::vector<std::uint8_t>& x, const std::vector<std:
     for (std::size_t i = 0; n != ~std::size_t{0} && i + 3 < x.size(); i += 4) n += std::max({std::abs(x[i] - y[i]), std::abs(x[i + 1] - y[i + 1]), std::abs(x[i + 2] - y[i + 2])}) > by ? 1 : 0;
     return n;
 }
+void window_picture(ed::EditorApp& app, const char* name) {
+    std::string error;
+    a::Image image;
+    image.width = app.main_window().width;
+    image.height = app.main_window().height;
+    JAGE_CHECK(app.screenshot(image.pixels, error));
+    if (const char* dir = std::getenv("JAGE_EDITOR_EVIDENCE")) JAGE_CHECK(p::write_file(p::join(dir, name), a::encode_png(image)));
+}
 }  // namespace
+
+JAGE_TEST(screenshot, a_free_game_tab_draws_at_the_pixels_of_the_headless_window) {
+    if (!jage::test::require_native_backend("the Game tab at twice the scale")) return;
+    Shots t;
+    JAGE_CHECK(t.ok);
+    if (!t.ok) return;
+    t.app->set_dpi(2);
+    JAGE_CHECK(t.s.run("object.create", j::Value(j::Object{{"kind", j::Value("camera")}})).ok);
+    JAGE_CHECK(t.s.run("game.configure", j::Value(j::Object{{"preset", j::Value("Free")}})).ok);
+    JAGE_CHECK(t.s.run("window.show", j::Value(j::Object{{"panel", j::Value("game")}})).ok && t.s.run("play.start").ok);
+    for (int i = 0; i < 5; ++i) {
+        JAGE_CHECK(t.app->frame(0.016f));
+        t.app->fit_game_to_tab();
+    }
+    auto& view = ed::game_view(t.s);
+    JAGE_CHECK(view.target().valid());
+    if (!view.target().valid()) return;
+    const auto before = t.app->device()->texture_desc(view.target());
+    window_picture(*t.app, "game.png");
+    const auto after = t.app->device()->texture_desc(view.target());
+    const auto& root = t.app->main_window().doc->root();
+    const auto* canvas = root.find("game-canvas");
+    const auto* status = root.find("game-status");
+    JAGE_CHECK(canvas && status);
+    if (!canvas || !status) return;
+    const auto width = static_cast<std::uint32_t>(std::round(canvas->box().world.width * 2));
+    const auto height = static_cast<std::uint32_t>(std::round(canvas->box().world.height * 2));
+    std::printf("    Game %ux%u before, %ux%u in picture, canvas %ux%u, %s\n", before.width, before.height, after.width, after.height, width, height, status->text().c_str());
+    JAGE_CHECK(before.width == width && before.height == height && after.width == width && after.height == height);
+    JAGE_CHECK(status->text().contains(std::to_string(width) + "x" + std::to_string(height) + " @2x"));
+}
+
+JAGE_TEST(screenshot, a_command_shows_a_source_file_in_the_script_editor) {
+    if (!jage::test::require_native_backend("the Script Editor panel")) return;
+    Shots t;
+    JAGE_CHECK(t.ok);
+    if (!t.ok) return;
+    JAGE_CHECK(p::create_directories(t.dir.child("project/source")) && p::write_text(t.dir.child("project/source/Move.cs"), "public sealed class Move {}"));
+    ed::McpServer server(t.s);
+    const auto answer = server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"script.show","arguments":{"file":"source/Move.cs"}}})");
+    JAGE_CHECK(t.app->frame(0.016f));
+    window_picture(*t.app, "script.png");
+    auto& root = t.app->main_window().doc->root();
+    auto* row = root.find("script-file-Move.cs");
+    bool shows = false;
+    if (auto* view = root.find("script-view")) view->visit([&](ui::Element& e) { shows |= e.text() == "1  public sealed class Move {}"; });
+    if (!shows) std::printf("    %s\n", answer.c_str());
+    JAGE_CHECK(answer.contains(R"("isError":false)") && shows && row && row->has_class("jage-row--selected"));
+    JAGE_CHECK(!t.s.run("script.show", j::Value(j::Object{{"file", j::Value("source/Missing.cs")}})).ok);
+}
 
 JAGE_TEST(screenshot, the_scene_picture_is_the_view_without_grid_and_marks) {
     if (!jage::test::require_native_backend("a picture of the Scene view")) return;

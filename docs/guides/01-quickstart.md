@@ -194,6 +194,8 @@ The enabled camera with the highest `priority` renders the game. To return to th
 
 ![The Play button lit and the Game view running: the character and the cube, the angle in degrees on top, the keys below](pictures/01/game.png)
 
+To save a picture of the whole editor from the project folder, run `jage editor . --headless --show game --scale 2 --screenshot editor.png`. The **Free** preset draws at two pixels per point in the Game tab. Use `--show viewport` for the Scene view with your loaded Edit Mode systems.
+
 Select the cube during Play. In the Inspector, watch **Transform** > **Rotation** and **Spinner** > **Angle** change as it turns. Pause freezes the numbers. **Step** shows the next step.
 
 Changes you make in the editor while the game runs are discarded when you stop. Undo takes back single ones while it still runs.

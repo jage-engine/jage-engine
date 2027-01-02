@@ -112,6 +112,7 @@ public:
     [[nodiscard]] Panel* panel(std::string_view id) JAGE_LIFETIMEBOUND;
     // Why the editor's own graphics device was lost, empty while it works. The next frame makes a new one; without one the editor ends.
     [[nodiscard]] const std::string& device_lost() JAGE_LIFETIMEBOUND;
+    void fit_game_to_tab();  // after layout on the frames leading up to a headless picture
     // headless: renders the main window to RGBA8 (the shell's reference image and `jage editor --screenshot`)
     [[nodiscard]] bool screenshot(std::vector<std::uint8_t>& out, std::string& error);
     void set_size(std::uint32_t width, std::uint32_t height);  // the main window's size in points

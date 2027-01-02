@@ -103,6 +103,12 @@ A project with shaders gets the Slang extension and its settings in the same two
 
 You do not need a .NET SDK of your own. The engine brings one.
 
+Click a file once in **Window > Script Editor** to read it inside JAGE. For a picture of that panel, run this from your project folder.
+
+```sh
+jage editor . --headless --run script.show '{"file":"source/Game.cs"}' --screenshot code.png
+```
+
 To open a script again, double-click its row in the **Scripts** folder of the Project panel. Or select it in the file list of the Script Editor panel and click **Open in Code Editor**. The dropdown in that panel's toolbar chooses your code editor.
 
 > [!NOTE]

@@ -6915,6 +6915,7 @@ No fields (a tag).
 | `script_open` | `script.open` | `file` (string), `line` (number), `column` (number), `type` (string), `dry_run` (bool) | opens a file at a line, or a component's source, with the project in the user's code editor, detached |
 | `script_reload` | `script.reload` | `unit` (number) | reloads the compiled assemblies and dynamic modules in Play, keeping the world and entities |
 | `script_schemas` | `script.schemas` | `compile` (bool), `force` (bool), `background` (bool) | compiles the project's C# and loads its [Component], [SchemaStruct], [SchemaEnum], inspector attribute methods and migrations into Edit Mode without starting Play |
+| `script_show` | `script.show` | `file` (string, required) | shows a project file in the read-only Script Editor panel |
 | `script_units` | `script.units` |  | the loaded units, their systems with calls and managed bytes, the GC report |
 | `script_unload` | `script.unload` | `unit` (number, required) | removes a unit's systems and unloads it |
 | `selection_all` | `selection.all` |  | selects every entity |
