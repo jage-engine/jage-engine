@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <ctime>
 #include <iterator>
 #include <mutex>
 #include <string>
@@ -198,6 +199,7 @@ struct WindowRecord {
     CAMetalLayer* layer = nil;
     bool captured = false;
     bool capture_began = false;  // the first delta after it can hold the way of a warp
+    NSTimeInterval captured_move = -1.0;  // the time stamp of the captured pointer's last move: one move can come two ways
     bool high_dpi = true;  // false: one framebuffer pixel per point
     bool activated = false;  // its first show asked for the foreground
     bool click_through = false;
@@ -569,7 +571,12 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
 - (void)rightMouseUp:(NSEvent*)e { [self mouseEvent:e type:jage::platform::EventType::MouseUp button:jage::platform::MouseButton::Right]; }
 - (void)otherMouseDown:(NSEvent*)e { [self mouseEvent:e type:jage::platform::EventType::MouseDown button:(e.buttonNumber == 2 ? jage::platform::MouseButton::Middle : e.buttonNumber == 3 ? jage::platform::MouseButton::Button4 : jage::platform::MouseButton::Button5)]; }
 - (void)otherMouseUp:(NSEvent*)e { [self mouseEvent:e type:jage::platform::EventType::MouseUp button:(e.buttonNumber == 2 ? jage::platform::MouseButton::Middle : e.buttonNumber == 3 ? jage::platform::MouseButton::Button4 : jage::platform::MouseButton::Button5)]; }
-- (void)mouseMoved:(NSEvent*)e { [self showCursor]; [self mouseEvent:e type:jage::platform::EventType::MouseMove button:jage::platform::MouseButton::Left]; }
+- (void)mouseMoved:(NSEvent*)e {
+    jage::platform::WindowRecord* r = jage::platform::record(self.windowId);
+    if (r != nullptr && r->captured && std::exchange(r->captured_move, e.timestamp) == e.timestamp) return;
+    [self showCursor];
+    [self mouseEvent:e type:jage::platform::EventType::MouseMove button:jage::platform::MouseButton::Left];
+}
 - (void)mouseDragged:(NSEvent*)e { self.leftPress = e; [self showCursor]; [self mouseEvent:e type:jage::platform::EventType::MouseMove button:jage::platform::MouseButton::Left]; }
 - (void)rightMouseDragged:(NSEvent*)e { [self mouseEvent:e type:jage::platform::EventType::MouseMove button:jage::platform::MouseButton::Right]; }
 - (void)otherMouseDragged:(NSEvent*)e { [self mouseEvent:e type:jage::platform::EventType::MouseMove button:(e.buttonNumber == 2 ? jage::platform::MouseButton::Middle : e.buttonNumber == 3 ? jage::platform::MouseButton::Button4 : jage::platform::MouseButton::Button5)]; }
@@ -1380,6 +1387,9 @@ std::size_t poll_events(std::vector<Event>& out) {
         for (;;) {
             NSEvent* e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES];
             if (e == nil) break;
+            // the tracking area passes no move on once a system overlay lay over the view: a captured pointer never enters it again
+            if (e.type == NSEventTypeMouseMoved)
+                for (const auto& [id, r] : g_windows) if (r->captured) [r->view mouseMoved:e];
             // AppKit sends no key-up to the key window while Command is down: the key would stay held for ever
             if (e.type == NSEventTypeKeyUp && (e.modifierFlags & NSEventModifierFlagCommand) != 0 && NSApp.keyWindow != nil) [NSApp.keyWindow sendEvent:e];
             else [NSApp sendEvent:e];
@@ -1436,6 +1446,23 @@ void backend::macos_deliver_flags(WindowId window, std::uint16_t code, const Mod
     }
 }
 
+void backend::macos_post_move(WindowId window, float dx, float dy, bool tracked) {
+    WindowRecord* r = record(window);
+    if (r == nullptr) return;
+    @autoreleasepool {
+        CGEventRef move = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, CGPointZero, kCGMouseButtonLeft);
+        if (move == nullptr) return;
+        CGEventSetDoubleValueField(move, kCGMouseEventDeltaX, static_cast<double>(dx));
+        CGEventSetDoubleValueField(move, kCGMouseEventDeltaY, static_cast<double>(dy));
+        CGEventSetTimestamp(move, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+        NSEvent* e = [NSEvent eventWithCGEvent:move];
+        CFRelease(move);
+        if (e == nil) return;
+        if (tracked) [r->view mouseMoved:e];
+        [NSApp postEvent:e atStart:NO];
+    }
+}
+
 // An NSEvent through NSApp's queue: poll_events sends it to the window, which hit-tests it as the window server's own.
 bool backend::native_post_pointer(WindowId id, EventType type, MouseButton button, float x, float y) {
     WindowRecord* r = record(id);
@@ -1469,6 +1496,7 @@ void set_cursor_captured(WindowId id, bool captured) {
     auto* r = record(id);
     if (r == nullptr || r->captured == captured) return;  // no window, no system cursor to take; hide and unhide are counted
     r->captured = r->capture_began = captured;
+    r->window.acceptsMouseMovedEvents = captured;
     CGAssociateMouseAndMouseCursorPosition(captured ? NO : YES);
     set_cursor_visible(!captured);
 }

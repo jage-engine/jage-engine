@@ -6454,6 +6454,39 @@ JAGE_TEST(input, supplementary_utf16_surrogate_pairs_deliver_one_scalar_text_eve
 #endif
 }
 
+// After the crosshair of a screenshot macOS sends the moves to the program and the view's tracking area stays silent: a locked pointer takes them from the queue, each once.
+JAGE_TEST(input, a_locked_pointer_moves_without_the_views_tracking_area_and_counts_no_move_twice) {
+#if defined(__APPLE__) && TARGET_OS_OSX
+    if (!jage::test::windows_allowed()) { std::printf("    runs without a window: no pointer is locked\n"); return; }
+    JAGE_CHECK(p::init());
+    p::WindowDesc d;
+    d.title = "jage locked pointer";
+    d.width = 240;
+    d.height = 160;
+    d.visible = false;
+    const p::WindowId w = p::create_window(d);
+    JAGE_CHECK(w != 0);
+    std::vector<p::Event> events;
+    const auto moved = [&](float dx, float dy, bool tracked) {
+        (void)p::poll_events(events);
+        p::backend::macos_post_move(w, dx, dy, tracked);
+        (void)p::poll_events(events);
+        return of_type(events, p::EventType::MouseMove, w);
+    };
+    p::set_cursor_mode(w, p::CursorMode::Locked);
+    JAGE_CHECK(p::cursor_captured(w));
+    JAGE_CHECK(moved(90, 90, false).empty());  // the first one can hold the way of a warp
+    for (const bool tracked : {false, true, false}) {
+        const std::vector<p::Event> moves = moved(7, -3, tracked);
+        JAGE_CHECK(moves.size() == 1 && moves[0].x == 7 && moves[0].y == -3);
+    }
+    p::set_cursor_mode(w, p::CursorMode::None);
+    JAGE_CHECK(!p::cursor_captured(w) && moved(7, -3, false).empty());  // a free pointer moves where the tracking area says
+    p::destroy_window(w);
+    p::shutdown();
+#endif
+}
+
 // macOS sends a change of the modifiers with key code 0 after a screenshot shortcut, and 0 is the A key: no letter may go down by it.
 JAGE_TEST(input, a_change_of_modifiers_presses_no_key_that_is_no_modifier) {
 #if defined(__APPLE__) && TARGET_OS_OSX
