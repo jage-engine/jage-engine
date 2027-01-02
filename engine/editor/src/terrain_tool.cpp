@@ -25,7 +25,7 @@ using core::json::Value;
 namespace {
 constexpr float kReach = 40000;                 // metres a cursor ray goes
 constexpr std::size_t kMaxDabs = 65536;         // of one drag
-constexpr std::uint32_t kMaxDabsPerFrame = 32;
+constexpr std::uint32_t kMaxDabsPerFrame = 32;  // the way left over waits for the next frame, and the release paints all of it
 
 bool share(tr::Brush b) { return b == tr::Brush::Smooth || b == tr::Brush::Flatten || b == tr::Brush::Ramp || b == tr::Brush::Stamp || b == tr::Brush::Restore || terrain_quad_brush(b); }
 // a 64th of a sample: a path's numbers are short and read back as the same doubles
@@ -406,7 +406,7 @@ void TerrainEditing::aim(const TerrainPoint& at, float width) {
     if (dragging() && dab_.brush == tr::Brush::Ramp) dab_.end_height = at.y;
 }
 
-void TerrainEditing::advance(std::uint32_t timed_dabs) {
+void TerrainEditing::advance(std::uint32_t timed_dabs, bool all) {
     if (!dragging()) return;
     JAGE_PROFILE_ZONE("editor.terrain.drag", "editor");
     if (dab_.brush == tr::Brush::Ramp) {
@@ -431,20 +431,20 @@ void TerrainEditing::advance(std::uint32_t timed_dabs) {
     for (const Aim& a : aims_) { length += std::hypot(a.x - x, a.z - z); x = a.x; z = a.z; least = std::min(least, a.width); }
     const double step = std::max(1.0, static_cast<double>(dab_.radius * least) * (w_.terrain_block.samples - 1) / w_.grid.cell * 0.25);
     const auto travelled = static_cast<std::uint32_t>(std::min(1e6, std::ceil(length / step)));
-    const std::uint32_t n = std::min(std::max(timed_dabs, travelled), kMaxDabsPerFrame);
+    const std::uint32_t whole = std::max(timed_dabs, travelled), n = all ? whole : std::min(whole, kMaxDabsPerFrame);
     if (n == 0) { if (width_ == aims_.back().width) aims_.clear(); return; }
     std::size_t leg = 0;
     Aim from{dab_.x, dab_.z, width_};
     double before = 0, leg_length = std::hypot(aims_[0].x - from.x, aims_[0].z - from.z);
     for (std::uint32_t i = 1; i <= n && path_.size() < kMaxDabs; ++i) {
-        const double at = length * i / n;
-        while (leg + 1 < aims_.size() && (i == n || before + leg_length < at)) {
+        const double at = length * i / whole;
+        while (leg + 1 < aims_.size() && (i == whole || before + leg_length < at)) {
             before += leg_length;
             from = aims_[leg++];
             leg_length = std::hypot(aims_[leg].x - from.x, aims_[leg].z - from.z);
         }
         const Aim& to = aims_[leg];
-        const double t = i == n || leg_length <= 0 ? 1 : std::clamp((at - before) / leg_length, 0.0, 1.0);
+        const double t = i == whole || leg_length <= 0 ? 1 : std::clamp((at - before) / leg_length, 0.0, 1.0);
         tr::Stroke d = dab_;
         d.x = t == 1 ? to.x : grid64(from.x + (to.x - from.x) * t);
         d.z = t == 1 ? to.z : grid64(from.z + (to.z - from.z) * t);
@@ -454,7 +454,8 @@ void TerrainEditing::advance(std::uint32_t timed_dabs) {
         dab_.x = d.x; dab_.z = d.z;
         if (add_dab(d)) path_.push_back({d.x, d.z, width_});
     }
-    aims_.clear();
+    if (n == whole || path_.size() >= kMaxDabs) aims_.clear();
+    else aims_.erase(aims_.begin(), aims_.begin() + static_cast<std::ptrdiff_t>(leg));
     show_live();
 }
 
@@ -563,7 +564,7 @@ Value TerrainEditing::params() const {
 
 CommandResult TerrainEditing::end_drag() {
     if (!dragging()) return CommandResult::fail("no terrain drag is running");
-    advance(0);
+    advance(0, true);
     if (path_.empty()) { const std::string why = refusal_; cancel(); return CommandResult::fail(why.empty() ? "the drag painted nothing" : why); }
     const Value p = params();
     std::string error;

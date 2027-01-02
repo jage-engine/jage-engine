@@ -11007,7 +11007,7 @@ p::Event pen_at(const Mouse& mouse, p::EventType type, float x, float y, float p
 }
 }  // namespace
 
-// Acceptance: 240 points of a pen in a second of 60 frames are one round stroke, five turns of 20 metres; one point for each frame leaves a polygon that cuts the corners by 0.7 m.
+// Acceptance: 240 points of a pen, five turns of 20 metres, are one stroke that passes each of them in its order: where no frame is drawn before the lift, and where a drawn frame has more way than it paints.
 JAGE_TEST(terrain_tool, a_fast_circle_of_the_pen_keeps_every_point_of_a_frame) {
     if (!jage::test::require_native_backend("editor world rendering")) return;
     const jage::test::TempDir tmp("editor-terrain-pen", false);
@@ -11015,45 +11015,68 @@ JAGE_TEST(terrain_tool, a_fast_circle_of_the_pen_keeps_every_point_of_a_frame) {
     TerrainBench bench(tmp.path());
     if (bench.tool == nullptr || !bench.mouse) return;
     ed::Session& s = bench.s;
-    const std::string log = p::join(tmp.path(), "session.jsonl");
     JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(4.0)}, {"strength", j::Value(5.0)}})).ok);
     bench.place();
-    s.set_command_log(log);
     const Mouse& mouse = *bench.mouse;
+    const float width = mouse.canvas.width, height = mouse.canvas.height;
     ed::TerrainPoint centre, side;
-    JAGE_CHECK(bench.tool->point_at(0.5f * mouse.canvas.width, 0.5f * mouse.canvas.height, mouse.canvas.width, mouse.canvas.height, centre));
-    JAGE_CHECK(bench.tool->point_at(0.5f * mouse.canvas.width + 100, 0.5f * mouse.canvas.height, mouse.canvas.width, mouse.canvas.height, side));
+    JAGE_CHECK(bench.tool->point_at(0.5f * width, 0.5f * height, width, height, centre));
+    JAGE_CHECK(bench.tool->point_at(0.5f * width + 100, 0.5f * height, width, height, side));
     const float points = 100 * 20 / std::hypot(side.x - centre.x, side.z - centre.z);
-    const auto at = [&](int i, p::EventType type, float pressure) {
-        const float a = static_cast<float>(i) * 6.28318531f / 48;
-        bench.app->handle_event(pen_at(mouse, type, 0.5f + points * std::cos(a) / mouse.canvas.width, 0.5f + points * std::sin(a) / mouse.canvas.height, pressure));
-    };
-    at(0, p::EventType::TouchBegan, 0.5f);
-    for (int i = 1; i <= 240; ++i) {
-        at(i, p::EventType::TouchMoved, 0.5f);
-        if (i % 4 == 0) JAGE_CHECK(bench.app->frame(1.0f / 60));
-    }
-    at(240, p::EventType::TouchEnded, 0);
-    bench.tool->settle();
-    s.set_command_log({});
-    std::string text;
-    JAGE_CHECK(!bench.tool->dragging() && p::read_text(log, text));
-    const std::size_t path = text.find("\"path\":[");
-    JAGE_CHECK(path != std::string::npos && text.find("\"width\":0.55") != std::string::npos);
-    double off = 0;
-    int dabs = 0;
-    for (std::size_t i = path + 8; i < text.size() && text[i] != ']'; ++dabs) {  // [[x,z,width],...] in samples of the grid
-        const char* from = text.c_str() + i + 1;
-        char* end = nullptr;
-        const double x = std::strtod(from, &end), z = std::strtod(end + 1, &end);
+    for (const int drawn_each : {0, 24}) {
+        const std::string log = p::join(tmp.path(), "session-" + std::to_string(drawn_each) + ".jsonl");
+        s.set_command_log(log);
+        std::vector<ed::TerrainPoint> hits;  // the ground is not flat: where each point meets it
+        const auto at = [&](int i, p::EventType type, float pressure) {
+            const float a = static_cast<float>(i) * 6.28318531f / 48, x = 0.5f + points * std::cos(a) / width, y = 0.5f + points * std::sin(a) / height;
+            ed::TerrainPoint hit;
+            if (type != p::EventType::TouchEnded && bench.tool->point_at(x * width, y * height, width, height, hit)) hits.push_back(hit);
+            bench.app->handle_event(pen_at(mouse, type, x, y, pressure));
+        };
+        at(0, p::EventType::TouchBegan, 0.5f);
+        for (int i = 1; i <= 240; ++i) {
+            at(i, p::EventType::TouchMoved, 0.5f);
+            if (i % 4 == 0) JAGE_CHECK(bench.app->frame(1.0f / 60));
+            std::string error;
+            if (drawn_each != 0 && i % drawn_each == 0) JAGE_CHECK(ed::scene_view(s).render_now(error));
+        }
+        at(240, p::EventType::TouchEnded, 0);
+        bench.tool->settle();
+        s.set_command_log({});
+        std::string text;
+        JAGE_CHECK(!bench.tool->dragging() && p::read_text(log, text));
+        j::Value params;
+        j::ParseError wrong;
+        for (std::size_t from = 0, end = 0; from < text.size(); from = end + 1) {
+            end = std::min(text.find('\n', from), text.size());
+            j::Value line;
+            if (!j::parse(text.substr(from, end - from), line, wrong)) continue;
+            if (const j::Value* held = line.find("params"); held != nullptr && held->find("path") != nullptr) params = *held;
+        }
+        const j::Value* path = params.find("path");
+        const j::Value* share = params.find("width");
+        JAGE_CHECK(path != nullptr && share != nullptr && std::fabs(share->as_double() - 0.55) < 1e-6);
+        if (path == nullptr) {
+            std::printf("    no stroke with a path, %llu edits, the log: %s\n", static_cast<unsigned long long>(s.edit_count()), text.substr(0, 2000).c_str());
+            for (const ed::ConsoleEntry& line : s.console()) std::printf("    %s\n", line.message.c_str());
+            return;
+        }
+        // a dab each 0.55 m, a quarter of the pen's radius: each point has one within half of that, after the one of the point before
         const auto& w = *ed::scene_view(s).streamed();
         const double metre = w.grid.cell / (w.terrain_block.samples - 1);
-        off = std::max(off, std::fabs(std::hypot(x * metre + w.grid.origin_x - static_cast<double>(centre.x), z * metre + w.grid.origin_z - static_cast<double>(centre.z)) - 20));
-        i = text.find(']', i) + 1;
-        if (text[i] == ',') ++i;
+        const j::Array& dabs = path->as_array();
+        std::size_t met = 1, next = 0;
+        for (std::size_t h = 1; h < hits.size(); ++h) {
+            const auto off = [&](const j::Value& d) { return std::hypot(d.as_array()[0].as_double() * metre + w.grid.origin_x - static_cast<double>(hits[h].x), d.as_array()[1].as_double() * metre + w.grid.origin_z - static_cast<double>(hits[h].z)); };
+            std::size_t d = next;
+            while (d < dabs.size() && off(dabs[d]) > 0.3) ++d;
+            if (d == dabs.size()) break;
+            next = d;
+            ++met;
+        }
+        std::printf("    a drawn frame each %d points: %zu dabs, %zu of %zu points met\n", drawn_each, dabs.size(), met, hits.size());
+        JAGE_CHECK(hits.size() == 241 && met == hits.size());
     }
-    std::printf("    %d dabs, at most %.3f m off the circle\n", dabs, off);
-    JAGE_CHECK(dabs >= 240 && off < 0.25);
 }
 
 // Acceptance: the pen's eraser end lowers where its tip raises, and a tablet pulled out while it paints leaves one undo step with all it painted.

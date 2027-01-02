@@ -161,7 +161,8 @@ public:
     [[nodiscard]] bool begin_drag(const TerrainPoint& at, bool inverse, std::string& error, float width = 1);
     // One more point of the pointer with its share of the radius; the next frame paints along all of them.
     void aim(const TerrainPoint& at, float width = 1);
-    void advance(std::uint32_t timed_dabs);    // paints up to the aim, at least `timed_dabs` dabs; frame() calls it by the clock
+    // Paints along the points since the last dab, at least `timed_dabs` dabs; frame() calls it by the clock. What a frame does not reach waits for the next one; with `all` nothing waits.
+    void advance(std::uint32_t timed_dabs, bool all = false);
     [[nodiscard]] CommandResult end_drag();         // the drag as one terrain.* command, one undo step
     void lose_release();                       // the release is lost: the drag ends with what it painted, the lasso with what it drew
     // Of the last end_drag: the edit computed, the command with its files written, the packages and the far terrain brought up to it.
