@@ -424,7 +424,7 @@ std::uint64_t scene_clipmap_budget_bytes(SceneClipmapTier tier) noexcept {
     constexpr std::uint64_t kMiB = 1ull << 20;
     switch (tier) {
         case SceneClipmapTier::Off: return 0;
-        case SceneClipmapTier::Low: return 14 * kMiB;
+        case SceneClipmapTier::Low: return 15 * kMiB;
         case SceneClipmapTier::Medium: return 72 * kMiB;
         case SceneClipmapTier::High: return 96 * kMiB;
     }

@@ -1935,7 +1935,7 @@ The decided per-tier budget formula (`jage::player::memory_budget(tier, width, h
 
 | Tier | Fixed | Per pixel | 1280x720 (no GI) | 1920x1080 (no GI) | Dynamic-GI clipmap adder (`clipmap_budget_bytes`) |
 |---|---:|---:|---:|---:|---:|
-| `low`, `deck` | 64 MiB | 28 B/px | 88.6 MiB | 119.4 MiB | +14 MiB |
+| `low`, `deck` | 64 MiB | 28 B/px | 88.6 MiB | 119.4 MiB | +15 MiB |
 | `medium` | 96 MiB | 68 B/px | 155.8 MiB | 230.5 MiB | +72 MiB |
 | `high` | 224 MiB | 108 B/px | 318.9 MiB | 437.6 MiB | +96 MiB |
 

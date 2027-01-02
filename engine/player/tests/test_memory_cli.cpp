@@ -677,7 +677,7 @@ JAGE_TEST(memory_cli, zones_report_includes_player_memory_report_zone) {
 }
 
 JAGE_TEST(memory_cli, dynamic_gi_budget_adder_and_memory_report_fields_are_enforced) {
-    JAGE_CHECK(pl::clipmap_budget_bytes("low") == 14 * kMiB);
+    JAGE_CHECK(pl::clipmap_budget_bytes("low") == 15 * kMiB);
     JAGE_CHECK(pl::clipmap_budget_bytes("medium") == 72 * kMiB);
     JAGE_CHECK(pl::clipmap_budget_bytes("high") == 96 * kMiB);
     JAGE_CHECK(pl::clipmap_budget_bytes("ultra") == 0);
@@ -726,7 +726,7 @@ JAGE_TEST(memory_cli, dynamic_gi_budget_adder_and_memory_report_fields_are_enfor
     const std::string gi_low_file = tmp.child("gi-low.json");
     JAGE_CHECK(p::write_text(gi_low_file, make_report_json("metal", "low", 1280, 720, 600, 40 * kMiB, "malloc_zone_statistics", base_low + 13 * kMiB - 40 * kMiB, "MTLDevice.currentAllocatedSize", 2, {}, true, 10 * kMiB)));
     const p::ProcessResult r_gi_low = run_jage({"memory", "--report", gi_low_file, "--check"});
-    JAGE_CHECK(base_low + 13 * kMiB < gi_low && r_gi_low.exit_code == 0 && r_gi_low.stdout_text.find("+ 14 MiB GI") != std::string::npos);
+    JAGE_CHECK(base_low + 13 * kMiB < gi_low && r_gi_low.exit_code == 0 && r_gi_low.stdout_text.find("+ 15 MiB GI") != std::string::npos);
 
     // Offscreen run of a non-GI scene writes dynamic_gi: false and clipmap_bytes: 0.
     if (!jage::test::require_native_backend("the offscreen player run of the memory report")) return;

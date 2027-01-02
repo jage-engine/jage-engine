@@ -5212,7 +5212,7 @@ ship with `Camera.post_processing` and `Camera.dithering` on, a global `Volume` 
 `assets/volumes/default.volume.json` (Khronos PBR Neutral tonemapping and bloom: threshold 1.0,
 intensity 0.25, scatter 0.65, high-quality filtering), an `Environment` singleton naming
 `assets/materials/default-sky.skybox.json` (`JAGE/PhysicalSky`, skybox ambient at `ambient_intensity` 4,
-skybox reflection and `dynamic_gi` `true`, adding the scene clipmap's per-tier memory budget of `+14 MiB`
+skybox reflection and `dynamic_gi` `true`, adding the scene clipmap's per-tier memory budget of `+15 MiB`
 low, `+72 MiB` medium, `+96 MiB` high, chapter 26 "Memory budget"; set `dynamic_gi` to `false` to switch
 it off), a 100 000 lux sun, a 0.5 grey ground material and a `Fixed` exposure at
 EV100 15 with no compensation. Bloom compares the brightest exposed channel with the threshold in linear light.
