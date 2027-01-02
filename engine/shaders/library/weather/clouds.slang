@@ -38,7 +38,7 @@ struct CloudParams {
     float4 up;            // xyz the camera's up times tan(fov / 2)
     float4 forward;       // xyz the camera's forward
     float4 sun_dir;       // xyz towards the light that lights the clouds
-    float4 sun_irradiance;  // rgb its irradiance at the clouds in display units
+    float4 sun_irradiance;  // rgb its irradiance at the clouds in display units, w 1 when the light turned
     float4 ambient_top;   // rgb the sky above in display units
     float4 ambient_low;   // rgb the sky near the horizon and the ground bounce
     float4 sky_sun;       // xyz the sky-view table's sun (its azimuth origin), w its horizon below 0 in radians
@@ -2026,6 +2026,21 @@ struct HistoryOut {
     float2 aux : SV_Target1;     // the scene's distance along the pixel's ray (-1 for the sky), the samples it averages
 };
 
+// When the light turns, a clear texel can bound opacity but cannot tell us how dark the cloud is.
+// source: own, manual 38 "Accumulation"
+void bound_cloud(float4 texel, inout float4 lo, inout float4 hi, inout float4 sum) {
+    float4 c = ycocg(texel);
+    lo.a = min(lo.a, c.a);
+    hi.a = max(hi.a, c.a);
+    if (gCloud.sun_irradiance.w > 0.0) {
+        if (c.a >= 1.0) return;
+        sum += float4(c.rgb, 1.0 - c.a) * c.a;
+        c.rgb /= 1.0 - c.a;
+    }
+    lo.rgb = min(lo.rgb, c.rgb);
+    hi.rgb = max(hi.rgb, c.rgb);
+}
+
 // The accumulation per history texel (manual 38): the reprojected history bounded by this frame's march, its samples
 // averaged; a texel is a full resolution pixel, or with a history divisor of 2 the 2 x 2 block whose top left pixel it shades
 [shader("fragment")]
@@ -2105,28 +2120,40 @@ HistoryOut fsHistory(FullOut i) {
     if (total < 1e-3) { o.cloud = own ? now : upsampled(pixel, depth, 1.0, scene); return o; }
     then /= total;
     then.rgb *= gPush.exposure;
-    // the history bounded in YCoCg, where the box hugs the clouds' colours tighter than in RGB, by the 3x3 texels around the one whose
-    // sample this frame lies nearest the pixel
-    float4 lo = ycocg(now), hi = lo;
-    bool has_bounds = matches;
+    // The box in YCoCg hugs the clouds' colours more tightly than in RGB.
+    float4 lo = float4(1e20, 1e20, 1e20, 1.0), hi = float4(-1e20, -1e20, -1e20, 0.0);
+    float4 sum = float4(0.0);
+    if (hs > 1 && matches) bound_cloud(now, lo, hi, sum);
     for (int k = 0; k < 9; ++k) {
         int2 q = clamp(centre + int2(k % 3, k / 3) - 1, int2(0, 0), last);
         if (hs > 1) {
             if (all(q == texel)) continue;
             if (!march_agrees(q, depths.Load(int3(q, 0)).r, scene)) continue;
         }
-        float4 c = ycocg(clouds.Load(int3(q, 0)));
-        if (!has_bounds) { lo = c; hi = c; has_bounds = true; }
-        lo = min(lo, c);
-        hi = max(hi, c);
+        bound_cloud(clouds.Load(int3(q, 0)), lo, hi, sum);
     }
-    float4 bounded = has_bounds ? rgb_of(clamp(ycocg(then), lo, hi)) : then;
-    if (abs(bounded.a - then.a) > 0.2) { o.cloud = own ? now : upsampled(pixel, depth, 1.0, scene); return o; }
-    float n = min(samples / total, kept);
-    if (own && samples / total < 0.5) { o.cloud = now; return o; }   // a pixel's own first sample takes a tent's place
-    float w = own ? 1.0 : moved;
-    o.cloud = lerp(bounded, own ? now : clouds.Load(int3(centre, 0)), w / max(n + w, 1e-6));
-    o.aux.y = n + w;
+    float4 bounded = then;
+    if (lo.a <= hi.a) {
+        float4 c = ycocg(then);
+        c.a = clamp(c.a, lo.a, hi.a);
+        if (gCloud.sun_irradiance.w > 0.0) {
+            c.rgb = c.a < 1.0 ? clamp(c.rgb / max(1.0 - then.a, 1e-6), lo.rgb, hi.rgb) * (1.0 - c.a) : float3(0.0);
+        } else c.rgb = clamp(c.rgb, lo.rgb, hi.rgb);
+        bounded = rgb_of(c);
+    }
+    if (abs(bounded.a - then.a) > 0.2) o.cloud = own ? now : upsampled(pixel, depth, 1.0, scene);
+    else if (own && samples / total < 0.5) o.cloud = now;
+    else {
+        float n = min(samples / total, kept);
+        float w = own ? 1.0 : moved;
+        o.cloud = lerp(bounded, own ? now : clouds.Load(int3(centre, 0)), w / max(n + w, 1e-6));
+        o.aux.y = n + w;
+    }
+    // The rays through the rim carry both cloud and sky. Their weight is opacity times transmittance.
+    if (gCloud.sun_irradiance.w > 0.0 && sum.a > 0.0) {
+        float3 current = rgb_of(sum).rgb * ((1.0 - o.cloud.a) / sum.a);
+        o.cloud.rgb = lerp(o.cloud.rgb, current, smoothstep(0.0, 0.2, hi.a - lo.a));
+    }
     return o;
 }
 

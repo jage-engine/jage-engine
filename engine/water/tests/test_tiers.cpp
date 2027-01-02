@@ -1583,6 +1583,65 @@ JAGE_TEST(fog, an_eye_under_water_sees_no_mist) {
     JAGE_CHECK(changed[0] > 1000 && changed[1] == 0);
 }
 
+// A slow turn of the sun keeps the history, including the old dark cloud colour at a clear texel.
+JAGE_TEST(cloud_deck, the_afternoon_sun_leaves_no_dark_line_around_a_far_cloud) {
+    Rig rig;
+    if (!rig.open("water-tiers-cloud-outline-test")) return;
+    wa::link_water_components();
+    wk::link_weather_components();
+    e::World w;
+    const auto camera = w.create<Transform, rn::Camera>();
+    const float yaw = static_cast<float>(95 * kPi / 360), pitch = static_cast<float>(4 * kPi / 360);
+    w.get<Transform>(camera)->position = {0, 2, 10};
+    w.get<Transform>(camera)->rotation = {std::cos(yaw) * std::sin(pitch), std::sin(yaw) * std::cos(pitch), -std::sin(yaw) * std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+    rn::Camera& cam = *w.get<rn::Camera>(camera);
+    cam.fov = 60;
+    cam.far_plane = 20000;
+    cam.main = true;
+    cam.exposure_mode = rn::ExposureMode::Auto;
+    const auto sun = w.create<Transform, rn::Light>();
+    w.get<Transform>(sun)->rotation = {-0.3535534f, 0.3535534f, 0.1464466f, 0.8535534f};
+    rn::Light& light = *w.get<rn::Light>(sun);
+    light.kind = rn::LightKind::Directional;
+    rn::set_reference_intensity(light, 1.3f);
+    light.color = {1, 0.95f, 0.88f, 1};
+    const auto sky = w.create<Transform, wk::Sky>();
+    const auto weather = w.create<Transform, wk::Weather>();
+    w.get<wk::Weather>(weather)->cloud_tier = wk::CloudTier::Volumetric;
+    (void)w.create<Transform, wa::Ocean>();
+    std::vector<std::uint8_t> px;
+    std::string error;
+    for (const std::uint32_t scale : {1u, 2u}) {
+        for (const Tier tier : {Tier::High, Tier::Medium, Tier::Low}) {
+            rn::RenderSettings s = settings(1080 * scale, 1920 * scale, tier);
+            s.time_seconds = 3;
+            s.fixed_frames = true;
+            wk::reset_cloud_history(*rig.rnd);
+            for (int k = 0; k <= 32; ++k) {
+                w.get<wk::Sky>(sky)->time_of_day = 15.32f + static_cast<float>(k) * 0.025f;
+                w.advance_tick();
+                if (!rig.rnd->render_to_image(w, s, px, error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+            }
+            JAGE_CHECK(wk::render_stats(*rig.rnd).cloud_history_frames == 32);
+            if (px.size() != std::size_t{s.width} * s.height * 4) { JAGE_CHECK(false); return; }
+            // The lower rim spans rows 949 to 953. Sample the cloud and clear sky nine pixels either side of its centre.
+            int dip = 0, contrast = 0;
+            for (std::uint32_t x = 996 * scale; x < 1009 * scale; ++x) {
+                const auto luma = [&](std::uint32_t y) {
+                    const auto* rgb = px.data() + (y * s.width + x) * 4;
+                    return (54 * rgb[0] + 183 * rgb[1] + 19 * rgb[2] + 128) / 256;
+                };
+                const int cloud = luma(942 * scale), clear = luma(960 * scale);
+                contrast = std::max(contrast, cloud - clear);
+                for (std::uint32_t y = 949 * scale; y < 954 * scale; ++y)
+                    dip = std::max(dip, std::min(cloud, clear) - luma(y));
+            }
+            std::printf("    %u by %u, tier %u, contrast %d, dark rim %d levels of 255\n", s.width, s.height, static_cast<unsigned>(tier), contrast, dip);
+            JAGE_CHECK(contrast > 0 && dip == 0);
+        }
+    }
+}
+
 // Bug: with MSAA the sea covers a part of the samples of its horizon's pixels, and it was drawn over the clouds before them.
 JAGE_TEST(cloud_deck, the_seas_horizon_draws_no_line_across_a_cloud) {
     Rig rig;

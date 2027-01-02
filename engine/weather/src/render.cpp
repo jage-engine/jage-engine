@@ -1035,6 +1035,7 @@ private:
     float history_ev100_[2] = {15, 15};  // the EV100 of the display units each history holds
     double last_drift_[2] = {0, 0};
     float last_sun_[3] = {0, 1, 0};
+    bool light_turned_ = false;
     bool last_keep_ = false;          // the frame camera's last frame kept its history: a reference-offset frame reads it so
     double drift_then_[2] = {0, 0};   // last_drift_ before that frame's update
     Composite over_water_{};          // the composite over the water of the frame being recorded
@@ -1077,6 +1078,7 @@ bool CloudFeature::keep_history(const Shared& s, std::uint32_t w2, std::uint32_t
     key_ = key;
     last_frame_ = frame_index;
     resets_seen_ = s.cloud_resets;
+    light_turned_ = !std::equal(last_sun_, last_sun_ + 3, s.sun_direction);
     for (int k = 0; k < 3; ++k) last_sun_[k] = s.sun_direction[k];
     return keep;
 }
@@ -2035,6 +2037,7 @@ void CloudFeature::record(rn::FeatureFrame& f) {
     }
     set4(p.target, static_cast<float>(w2), static_cast<float>(h2), 1.0f / static_cast<float>(w2), 1.0f / static_cast<float>(h2));
     p.wind[3] = static_cast<float>(hspan);
+    p.sun_irradiance[3] = light_turned_ ? 1.0f : 0.0f;
     std::memcpy(p.prev_view_projection, prev_world_vp.m, sizeof p.prev_view_projection);
     std::memcpy(p.projection, f.projection.m, sizeof p.projection);
     p.shafts = f.shafts;
