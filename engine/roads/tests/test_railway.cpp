@@ -27,6 +27,34 @@ Railway example() {
     return r;
 }
 
+JAGE_TEST(railway, ambiguous_node_keeps_the_independent_alignments) {
+    Document d;
+    Problems p;
+    Railway r;
+    if (!read(R"({"format":"jage-network","version":1,"nodes":[{"id":"hub","at":[0,0],"y":0}],"ways":[
+        {"id":"a","kind":"railway","from":"hub","to":null,"points":[{"id":"p","at":[50,0],"y":0}]},
+        {"id":"b","kind":"railway","from":"hub","to":null,"points":[{"id":"p","at":[-50,0],"y":0}]},
+        {"id":"c","kind":"railway","from":"hub","to":null,"points":[{"id":"p","at":[0,50],"y":0}]}]})",d,p)) {
+        JAGE_CHECK(false);
+        return;
+    }
+    JAGE_CHECK(build_railway(d,{}, {},r,p) && has_errors(p) && r.tracks.size() == 3 && r.switches.empty());
+    JAGE_CHECK(p.size() == 3 && p.front().sentence.find("hub") != std::string::npos);
+}
+
+JAGE_TEST(railway, short_branch_is_reported_before_any_mesh_request) {
+    Document d;
+    Problems p;
+    Railway r;
+    if (!read(R"({"format":"jage-network","version":1,"ways":[
+        {"id":"main","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[0,0],"y":0},{"id":"b","at":[100,0],"y":0}]},
+        {"id":"stub","kind":"railway","from":{"on":"main","at":"a+40"},"to":null,
+         "points":[{"id":"p","at":[60,-1],"y":0}]}]})",d,p)) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(build_railway(d,{}, {},r,p) && has_errors(p) && r.tracks.size() == 1 && r.switches.empty());
+    JAGE_CHECK(p.size() == 1 && p[0].sentence == "Move stub farther from main to make room for a switch.");
+}
+
 JAGE_TEST(railway, join_preserves_the_starting_train_without_requiring_settings_on_the_tail) {
     Document d;
     Problems p;

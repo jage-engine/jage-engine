@@ -258,19 +258,21 @@ bool build_railway(const Document& d, Kinds kinds, const Ground& ground, Railway
             else connect(r,i,from,parent,m,get(settings(w.extra),from ? "divertFrom" : "divertTo").as_bool(),problems);
         }
     }
+    Problems junctions;
     for (const auto& [id,ends] : nodes) {
         if (ends.size() > 2) {
             for (auto [i,from] : ends) {
                 const auto& way = r.tracks[i].id;
-                problems.push_back({way,from ? "from" : "to",way+" meets several tracks at "+std::string(id)+". Draw a through line and snap each branch to it."});
+                junctions.push_back({way,from ? "from" : "to",way+" meets several tracks at "+std::string(id)+". Draw a through line and snap each branch to it."});
             }
         }
         if (ends.size() != 2) continue;
         const auto [a,start] = ends.front();
         const auto [b,from] = ends.back();
-        connect(r,b,from,a,start ? 0 : r.tracks[a].line.length(),false,problems);
+        connect(r,b,from,a,start ? 0 : r.tracks[a].line.length(),false,junctions);
     }
     keep_tracks(r,std::span<const Problem>{problems}.subspan(before));
+    for (auto& issue : junctions) problems.push_back(std::move(issue));
     for (const auto& s : d.stretches) {
         const auto* edge = s.find("platform");
         if (!edge) continue;
