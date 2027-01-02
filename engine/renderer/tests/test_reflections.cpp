@@ -122,6 +122,23 @@ JAGE_TEST(reflections, an_object_behind_the_camera_shows_in_metal) {
     JAGE_CHECK(with[0] > 2.5 * with[1] && without[0] < 2 * without[1]);
 }
 
+JAGE_TEST(reflections, a_wall_seen_edge_on_mirrors_the_red_block_in_every_column) {
+    Stage st(rn::ReflectionSceneKind::Hall);
+    if (!st.ok) return;
+    auto* block = st.world.get<jage::scene::Transform>(st.scene.glow);
+    block->position = {4, 1.5f, -6.5f};
+    block->scale = {0.4f, 3, 2.4f};
+    st.look({-5, 1.5f, -7.55f}, 0, -90);
+    st.settings.reflections = rn::ReflectionsTier::Half;
+    st.settings.reflections_world = false;
+    const Picture wall = st.frames(st.settings, 12);
+    for (std::uint32_t x = 128; x < 136; ++x) {
+        const Colour c = mean(wall, st.settings.width, x, 80, x + 1, 100);
+        std::printf("    column %u: %.4f %.4f %.4f\n", x, c[0], c[1], c[2]);
+        JAGE_CHECK(c[0] > 2 * c[1]);
+    }
+}
+
 // What the screen loses at its edge the clipmap goes on with, without a probe over the floor: an evenly lit wall reflected on both sides of the edge.
 JAGE_TEST(reflections, the_screen_and_the_clipmap_agree_on_a_walls_light) {
     Stage st(rn::ReflectionSceneKind::Room);

@@ -5079,11 +5079,11 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     const std::string lib = sh::engine_library_path();
     struct Budget { const char* entry; const char* define; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", "", "plain", 13858, 225759, 181471},
-        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13815, 225250, 180946},
-        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 15043, 246892, 202070},
-        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 15457, 241956, 194348},
-        {"fsMainDBuffer", "", "decal buffers", 13954, 228372, 183839},
+        {"fsMain", "", "plain", 13977, 227560, 182028},
+        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13934, 227051, 181503},
+        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 15162, 248706, 202627},
+        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 15576, 243792, 194905},
+        {"fsMainDBuffer", "", "decal buffers", 14073, 230173, 184396},
         {"fsDepthNormals", "", "depth and normals", 1944, 32683, 23231},
     };
     std::vector<sh::CompileRequest> requests;

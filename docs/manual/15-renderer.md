@@ -7696,6 +7696,9 @@ service both this method and later screen methods read, the lit history (`lit_hi
   The half filter locates its neighbours from the source pixel and uses `mad` for the variance of the nine samples.
   Using the pass texel directly or writing the variance as a subtraction changed some 8-bit colour values by one
   in the hall, room and street tests on Metal.
+  When the forward pass reads a half-size reflection, it checks each neighbour's depth against the surface plane at
+  that neighbour's source pixel. At a grazing angle the depth changes enough across one pixel that checking against
+  the receiving pixel's depth left every second column or row without a reflection.
 - **Trace.** One GGX ray over the visible normals (Dupuy and Benyoub 2023), a mirror ray under roughness 0.05. The mirror ray
   starts under another point of the pixel each frame, with the normal between the pixel and its neighbours, so the history smooths a
   mirrored edge and the grain of a mirrored wall without a temporal method; a ripple narrower than a pixel stays a ripple. The screen comes

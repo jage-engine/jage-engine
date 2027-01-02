@@ -2056,7 +2056,12 @@ float4 traced_reflection(Surface s, float2 pixel, float view_depth) {
     for (uint k = 0u; k < taps; ++k) {
         int2 cross_at = k == 0u ? int2(0, 0) : k < 3u ? int2(int(k) * 2 - 3, 0) : int2(0, int(k) * 2 - 7);
         int3 at = int3(clamp(int2(q) + (full ? cross_at : int2(k & 1u, k >> 1u)), int2(0, 0), last), 0);
-        if (abs(bindless_load(from.y, at).r * gCamera.viewport.w - view_depth) > contact_shadow_depth_tolerance(view_depth)) continue;
+        float expected = view_depth;
+        if (!full) {
+            const float3 n = mul((float3x3)gCamera.view, s.geometric_normal);
+            expected = plane_eye_depth(n, raster_ray(pixel), view_depth, raster_ray(float2(at.xy) * 2.0 + 0.5));
+        }
+        if (!(expected > 0.0) || abs(bindless_load(from.y, at).r * gCamera.viewport.w - expected) > contact_shadow_depth_tolerance(view_depth)) continue;
         float4 texel = bindless_load(from.x, at);
         if (texel.a <= 0.0) continue;
         float2 f = saturate(1.0 - abs(q - float2(at.xy))) + 1e-3;
