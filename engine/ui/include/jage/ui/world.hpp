@@ -1,5 +1,7 @@
 #pragma once
+#include <array>
 #include <memory>
+#include <vector>
 #include <string_view>
 #include <string>
 #include "jage/ui/components.hpp"
@@ -139,8 +141,17 @@ struct WorldFonts {
     std::shared_ptr<text::LocalizationManager> terms;
     std::uint64_t terms_revision = 0;
 };
+struct WorldTextRect {
+    std::uint64_t entity;
+    std::array<schema::Vec3, 4> corners;
+    bool on_top;
+};
+struct WorldTextSelection {
+    bool requested = false;
+    std::vector<WorldTextRect> rects;
+};
 using WorldFontSource = WorldFonts (*)(renderer::Renderer&, bool terms);
-[[nodiscard]] std::unique_ptr<renderer::ProceduralSource> world_text_source(renderer::Renderer& renderer, WorldFontSource source);
+[[nodiscard]] std::unique_ptr<renderer::ProceduralSource> world_text_source(renderer::Renderer& renderer, WorldFontSource source, WorldTextSelection* selection = nullptr);
 }  // namespace jage::ui
 
 JAGE_SCHEMA_TRAITS_NAMED(jage::ui::WorldLabel, "WorldLabel");

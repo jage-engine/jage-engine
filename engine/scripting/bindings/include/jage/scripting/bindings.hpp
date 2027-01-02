@@ -23,7 +23,7 @@
 JAGE_FP_STRICT_BEGIN
 
 namespace jage::text { class LocalizationManager; }
-namespace jage::ui { class LabelLayer; struct LabelOptions; struct WorldFonts; class FontSet; struct GlyphStats; class Document; }
+namespace jage::ui { class LabelLayer; struct LabelOptions; struct WorldFonts; struct WorldTextRect; class FontSet; struct GlyphStats; class Document; }
 
 namespace jage::rhi {
 class Device;
@@ -200,6 +200,7 @@ struct UiCanvases;
 void ui_take_canvases(std::shared_ptr<UiCanvases> made);
 // The UI's fonts at load (manual 13, "Glyph pages"): the project's font files read and their page sets taken from the pack or the cache.
 void load_ui_fonts();
+std::span<const ui::WorldTextRect> ui_scene_signs(renderer::Renderer& renderer);
 [[nodiscard]] ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer);
 [[nodiscard]] ui::LabelOptions ui_label_settings();
 void ui_scene_panels(renderer::Renderer& renderer, ecs::World& world, const renderer::RenderSettings& settings);

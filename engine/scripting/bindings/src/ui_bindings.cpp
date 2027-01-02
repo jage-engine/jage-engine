@@ -4391,21 +4391,26 @@ ui::WorldFonts world_fonts(renderer::Renderer& renderer, bool terms) {
     return {fonts(), pages_for(renderer.device()), terms ? project_localization() : nullptr, terms ? project_localization_loads() : 0};
 }
 
+struct Signs {
+    ui::WorldTextSelection selection;
+    std::unique_ptr<renderer::ProceduralSource> source;
+};
+std::mutex signs_mutex;
+std::map<renderer::Renderer*, Signs> signs;
+
 void world_text_extension(renderer::Renderer& r, bool attach) {
-    static std::mutex mutex;
-    static std::map<renderer::Renderer*, std::unique_ptr<renderer::ProceduralSource>> sources;
-    const std::lock_guard lock(mutex);
+    const std::lock_guard lock(signs_mutex);
     if (attach) {
-        auto& source = sources[&r];
-        source = ui::world_text_source(r, &world_fonts);
-        r.add_procedural_source(source.get());
+        auto& entry = signs[&r];
+        entry.source = ui::world_text_source(r, &world_fonts, &entry.selection);
+        r.add_procedural_source(entry.source.get());
         const std::lock_guard panel_lock(panel_mutex);
         auto& panels = panel_sources[&r];
         panels = ui::PanelRenderer::make(r);
         r.add_procedural_source(panels.get());
-    } else if (auto it = sources.find(&r); it != sources.end()) {
-        r.remove_procedural_source(it->second.get());
-        sources.erase(it);
+    } else if (auto it = signs.find(&r); it != signs.end()) {
+        r.remove_procedural_source(it->second.source.get());
+        signs.erase(it);
         const std::lock_guard panel_lock(panel_mutex);
         r.remove_procedural_source(panel_sources.at(&r).get());
         panel_sources.erase(&r);
@@ -4713,6 +4718,14 @@ namespace jage::scripting::bindings {
 std::size_t ui_element_handles() {
     const std::lock_guard lock(detail::services_mutex());
     return detail::state().index.size();
+}
+
+std::span<const ui::WorldTextRect> ui_scene_signs(renderer::Renderer& renderer) {
+    const std::lock_guard lock(detail::signs_mutex);
+    const auto found = detail::signs.find(&renderer);
+    if (found == detail::signs.end()) return {};
+    found->second.selection.requested = true;
+    return found->second.selection.rects;
 }
 
 ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer) { return detail::world_fonts(renderer, true); }

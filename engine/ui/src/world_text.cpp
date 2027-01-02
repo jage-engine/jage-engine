@@ -121,7 +121,7 @@ bool place(Sign& sign, const rn::ProceduralView& view, const Vec3& origin, rn::P
 
 class TextSource final : public rn::ProceduralSource {
 public:
-    TextSource(rn::Renderer& renderer, WorldFontSource source) : renderer_(renderer), source_(source) {}
+    TextSource(rn::Renderer& renderer, WorldFontSource source, WorldTextSelection* selection) : renderer_(renderer), source_(source), selection_(selection) {}
     ~TextSource() override { clear(); }
     void begin_frame(rn::Renderer&, ecs::World& world, const rn::RenderSettings&) override;
     void collect(rn::Renderer&, const rn::ProceduralView& view, std::vector<rn::ProceduralDraw>& out) override;
@@ -131,6 +131,7 @@ public:
 private:
     rn::Renderer& renderer_;
     WorldFontSource source_;
+    WorldTextSelection* selection_;
     WorldFonts resources_;
     TextScratch scratch_;
     mutable std::optional<ecs::Query> query_;
@@ -275,6 +276,7 @@ void TextSource::flush() {
 
 void TextSource::begin_frame(rn::Renderer&, ecs::World& world, const rn::RenderSettings&) {
     waiting_ = false;
+    if (selection_) selection_->rects.clear();
     if (world.id() != shown_world_) {
         clear();
         shown_world_ = world.id();
@@ -367,6 +369,8 @@ std::uint32_t TextSource::material(const WorldText& t, std::uint32_t page) {
 }
 
 void TextSource::collect(rn::Renderer&, const rn::ProceduralView& view, std::vector<rn::ProceduralDraw>& out) {
+    const bool selecting = selection_ && selection_->requested && view.primary && !view.capture;
+    if (selecting) selection_->rects.clear();
     if (signs_.empty()) return;
     JAGE_PROFILE_ZONE("ui.world.text.collect", "ui");
     for (auto& [id, sign] : signs_) {
@@ -382,6 +386,13 @@ void TextSource::collect(rn::Renderer&, const rn::ProceduralView& view, std::vec
         d.sort_bias = t.sort_bias;
         const auto& runs = sign.current->runs;
         if (std::ranges::any_of(runs, [&](const Run& r) { return !resources_.pages->glyph_page(r.page).valid(); })) continue;
+        if (selecting && !runs.empty()) {
+            const auto& l = *sign.current;
+            const auto& pose = sign.place.world;
+            selection_->rects.push_back({id, {pose.transform_point({l.left, l.top, 0}), pose.transform_point({l.right, l.top, 0}),
+                                               pose.transform_point({l.right, l.bottom, 0}), pose.transform_point({l.left, l.bottom, 0})},
+                                         t.depth == WorldDepth::AlwaysOnTop});
+        }
         for (const Run& run : runs) {
             d.mesh = run.mesh;
             d.material = material(t, renderer_.device().bindless_index(resources_.pages->glyph_page(run.page)));
@@ -391,8 +402,8 @@ void TextSource::collect(rn::Renderer&, const rn::ProceduralView& view, std::vec
 }
 }  // namespace
 
-std::unique_ptr<renderer::ProceduralSource> world_text_source(renderer::Renderer& renderer, WorldFontSource source) {
-    return std::make_unique<TextSource>(renderer, source);
+std::unique_ptr<renderer::ProceduralSource> world_text_source(renderer::Renderer& renderer, WorldFontSource source, WorldTextSelection* selection) {
+    return std::make_unique<TextSource>(renderer, source, selection);
 }
 
 void set_world_text(ecs::World& world, ecs::Entity entity, std::string_view utf8) {

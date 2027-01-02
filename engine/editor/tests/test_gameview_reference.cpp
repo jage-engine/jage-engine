@@ -16,6 +16,7 @@
 #include "jage/csg/brush.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/game_view.hpp"
+#include "jage/editor/gizmo.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
@@ -790,4 +791,51 @@ JAGE_TEST(gameview_reference, relay_shots_match_preview_play_and_command_at_thre
     }
     app.reset();
     session.shutdown();
+}
+
+JAGE_TEST(gameview_reference, a_scaled_right_aligned_sign_picks_and_frames_its_two_lines) {
+    if (!jage::test::require_native_backend("selecting a sign")) return;
+    const jage::test::TempDir dir("sign-selection", false);
+    std::string error;
+    ed::Session s;
+    s.autosave_enabled = false;
+    auto app = std::make_unique<ed::EditorApp>(s, true);
+    bool ok = jage::scene::Project::create(dir.path(), "pier", error) && app->init(error) && app->open_project(dir.path(), error) &&
+              (s.active() || s.open_scene("main", error));
+    app->set_size(1280, 800);
+    ok = ok && s.run("window.show", obj({{"panel", j::Value("viewport")}})).ok && app->frame(0.016f);
+    s.camera.focus = 6;
+    s.camera.pitch = 0;
+    s.camera.y = 0;
+    ok = ok && s.run("object.create", obj({{"kind", j::Value("text")}})).ok;
+    const auto sign = s.primary();
+    const auto set = [&](const char* type, const char* field, const j::Value& value) {
+        return s.run("property.set", obj({{"id", j::Value(sign.str())}, {"type", j::Value(type)}, {"field", j::Value(field)}, {"value", value}})).ok;
+    };
+    ok = ok && set("WorldText", "text", j::Value("GATE\n7")) && set("WorldText", "align", j::Value("Right")) &&
+         set("WorldText", "size", j::Value(0.4)) && set("WorldText", "wrap_width", j::Value(3.0)) &&
+         set("Transform", "scale", j::Value(j::Array{j::Value(2.0), j::Value(1.5), j::Value(1.0)}));
+    auto& view = ed::scene_view(s);
+    ok = ok && s.run("tool.rect").ok && app->frame(0.016f) && view.render_now(error);
+    JAGE_CHECK(ok);
+    if (!ok) return;
+    float lo[3]{}, hi[3]{};
+    const bool bounded = view.selection_bounds(lo, hi);
+    JAGE_CHECK(bounded && lo[0] > 0.3f && hi[0] > 2.9f && hi[0] < 3.3f);
+    JAGE_CHECK(bounded && hi[1] - lo[1] > 1.0f && hi[1] - lo[1] < 1.6f);
+    const auto g = ed::gizmo_frame(s, static_cast<float>(view.width()), static_cast<float>(view.height()));
+    JAGE_CHECK(g.valid && g.centre[0] > 1.5f && std::abs(g.centre[0] + g.rect[2] - hi[0]) < 0.001f);
+    const auto hits = [&](float x, float y) {
+        const float at[] = {x, y, 0};
+        float u, v, depth;
+        std::vector<jage::scene::LocalId> found;
+        return ed::world_to_view(s.camera, static_cast<float>(view.width()), static_cast<float>(view.height()), at, u, v, depth) &&
+               view.pick(static_cast<std::uint32_t>(u), static_cast<std::uint32_t>(v), 1, 1, found, error) &&
+               std::ranges::find(found, sign) != found.end();
+    };
+    JAGE_CHECK(hits(1.6f, 0.3f) && hits(2.8f, -0.3f));
+    JAGE_CHECK(!hits(-1.6f, 0.3f));
+    JAGE_CHECK(s.run("view.focus").ok && s.camera.x > 1.5f && std::abs(s.camera.x - g.centre[0]) < 0.001f);
+    app.reset();
+    s.shutdown();
 }

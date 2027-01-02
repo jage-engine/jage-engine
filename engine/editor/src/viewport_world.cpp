@@ -1865,6 +1865,7 @@ struct GizmoBuffers {
     r::BufferHandle primitives, poses;
     std::uint32_t first, count;
     bool pickable, wires;
+    bool ids_only = false, on_top = false;
 };
 
 renderer::Renderer::PostProgram* view_program(renderer::Renderer& renderer, const char* entry, std::string& error);
@@ -1909,6 +1910,44 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
     struct Badge { const GizmoPrimitive* primitive; std::uint32_t row; float depth; };
     std::vector<Badge> badges;
     entities.clear();
+    if (ids.valid()) {
+        const auto signs = scripting::bindings::ui_scene_signs(*renderer_);
+        if (!signs.empty()) {
+            auto locked = marked_entities(s_.edit_marks.locked);
+            std::sort(locked.begin(), locked.end());
+            std::vector<const ui::WorldTextRect*> ordered;
+            for (const auto& sign : signs) if (!std::binary_search(locked.begin(), locked.end(), sign.entity)) ordered.push_back(&sign);
+            const auto distance = [&](const ui::WorldTextRect* sign) {
+                const auto& a = sign->corners[0];
+                const auto& b = sign->corners[2];
+                return (a.x+b.x)*push.forward[0] + (a.y+b.y)*push.forward[1] + (a.z+b.z)*push.forward[2];
+            };
+            std::stable_sort(ordered.begin(), ordered.end(), [&](const auto* a, const auto* b) {
+                return a->on_top != b->on_top ? b->on_top : distance(a) > distance(b);
+            });
+            std::vector<GizmoPrimitive> faces;
+            std::uint32_t tested = 0;
+            for (const auto* sign : ordered) {
+                const auto owner = 0xc0000000u | static_cast<std::uint32_t>(entities.size());
+                entities.push_back(sign->entity);
+                const auto row = static_cast<std::uint32_t>(poses.size());
+                poses.push_back({{1,0,0,-eye[0]}, {0,1,0,-eye[1]}, {0,0,1,-eye[2]}, 1, owner, 0, 0});
+                const auto& q = sign->corners;
+                faces.push_back({q[0], 1, q[1], 0xffffffff, q[2], row, GizmoKind::Triangle, 1});
+                faces.push_back({q[0], 1, q[2], 0xffffffff, q[3], row, GizmoKind::Triangle, 1});
+                if (!sign->on_top) tested += 2;
+            }
+            if (!faces.empty()) {
+                const auto geometry = renderer_->upload_frame_buffer(gizmo_bytes(faces), r::BufferUsage::Storage, "editor-sign-bounds");
+                const auto matrices = renderer_->upload_frame_buffer(gizmo_bytes(poses), r::BufferUsage::Storage, "editor-sign-poses");
+                const auto count = static_cast<std::uint32_t>(faces.size());
+                if (geometry.valid() && matrices.valid()) {
+                    if (tested) draws.push_back({geometry, matrices, 0, tested, true, false, true});
+                    if (count > tested) draws.push_back({geometry, matrices, tested, count-tested, true, false, true, true});
+                }
+            }
+        }
+    }
     for (const auto* b : frame.drawn) {
         if (std::none_of(b->instances.begin(), b->instances.end(), [](const auto& i) { return i.visible; })) continue;
         poses.clear();
@@ -2014,8 +2053,8 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
             ctx.list.set_scissor(r::Rect{0,0,w,h});
             ctx.list.set_pipeline(params.picking ? programs->gizmo_id : wires ? programs->gizmo_wire : programs->gizmo);
             for (const auto& draw : draws) {
-                if (params.picking ? !draw.pickable : draw.wires != wires) continue;
-                params.has = push.has | (draw.first << 3);
+                if (params.picking ? !draw.pickable : draw.ids_only || draw.wires != wires) continue;
+                params.has = (draw.on_top ? 0u : push.has) | (draw.first << 3);
                 ctx.list.push_constants({reinterpret_cast<const std::uint8_t*>(&params), sizeof params});
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->primitive_slot, draw.primitives, 0);
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->pose_slot, draw.poses, 0);
@@ -2045,7 +2084,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
             return sizeof data;
         }, {}, true);
     }
-    if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return !d.wires; })) pass(display, false, false);
+    if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return !d.wires && !d.ids_only; })) pass(display, false, false);
     if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return d.pickable; })) pass(ids, true, false);
 }
 
@@ -2950,6 +2989,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     queue_looks();
     ecs::World* world = shown_world();
     if (world == nullptr) { error = "no world to draw"; return false; }
+    (void)scripting::bindings::ui_scene_signs(*renderer_);
     ecs::Query label_query(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldLabel>()}, {}, {}, {}, false});
     const bool labels = label_query.any();
     ecs::Query panels(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldPanel>()}, {}, {}, {}, false});
@@ -4424,6 +4464,14 @@ bool SceneView::drawn_bounds(std::span<const std::uint64_t> entities, float lo[3
     bool any = false;
     for (int c = 0; c < 3; ++c) { lo[c] = 1e30f; hi[c] = -1e30f; }
     if (renderer_ == nullptr) return false;
+    for (const auto& sign : scripting::bindings::ui_scene_signs(*renderer_)) {
+        if (!std::binary_search(entities.begin(), entities.end(), sign.entity)) continue;
+        for (const auto& corner : sign.corners) {
+            const float p[] = {corner.x, corner.y, corner.z};
+            for (int i = 0; i < 3; ++i) { lo[i] = std::min(lo[i], p[i]); hi[i] = std::max(hi[i], p[i]); }
+        }
+        any = true;
+    }
     if (auto* world = shown_world(); world && view_camera_) for (auto id : entities) {
         const auto entity = ecs::Entity::from_id(id);
         const auto* panel = world->get_read<ui::WorldPanel>(entity);

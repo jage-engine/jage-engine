@@ -967,6 +967,8 @@ Tests: `editor.play_code` (`csharp_components_are_editable_in_edit_mode_before_f
 
 ### Labels in the Scene view
 
+For a standalone **3D Text**, the Rect tool and **Frame Selected** (F) fit the rectangle around the laid-out letters. Pick anywhere in that rectangle, including between lines. Empty space left by alignment in a wider wrap area stays outside the rectangle. The rectangle follows the sign's pivot, scale and facing for this camera.
+
 The Scene view draws the edited world's WorldLabel components over its own camera picture with the project's fonts. A still edit settles the places at once. The Game view follows the play camera and the label clock. A World Panel shows its document in the Scene view. Click to select as usual. Use `ui.world.pick x=320 y=180` to inspect a point and Play to press, scroll or drag. The editor command `ui.world.list` lists the active scene's signs, panels and labels with their ids and fields. In Play, `ui.world.stats` reports panel count and texture bytes, the last label count, candidates, shown, moved, blocked, occluded and rays. Both are available through the command line and MCP.
 
 ### The Scene view's systems
