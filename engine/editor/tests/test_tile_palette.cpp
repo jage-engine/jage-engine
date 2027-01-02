@@ -440,37 +440,52 @@ JAGE_TEST(tile_palette, fill_stops_at_used_area_borders_and_100k_cell_fill_never
     JAGE_CHECK(canvas != nullptr && canvas->on_pointer);
     double sum_frame_ms = 0.0, max_frame_ms = 0.0;
     int frames_taken = 0;
-    if (canvas != nullptr && canvas->on_pointer) {
-        const jage::ui::Rect cr = canvas->box().world;
-        const float pt[3] = {160.5f, 160.5f, 0.0f};
-        float sx = 0.0f, sy = 0.0f, dep = 0.0f;
-        JAGE_CHECK(ed::world_to_view(ed::effective_scene_camera(s, cr.width, cr.height), cr.width, cr.height, pt, sx, sy, dep));
-
-        const std::int64_t t_down = p::monotonic_ns();
-        jage::ui::PointerEventRef down{"down", cr.x + sx, cr.y + sy, 1};
-        jage::ui::PointerEventRef up{"up", cr.x + sx, cr.y + sy, 1};
-        canvas->on_pointer(*canvas, down);
-        canvas->on_pointer(*canvas, up);
-        max_frame_ms = std::max(max_frame_ms, static_cast<double>(p::monotonic_ns() - t_down) / 1e6);
-
-        // Pump frames WITH Scene view actually rendered until the 102,400-cell fill settles into one undo step.
-        const auto filling_now = [&]() {
-            jage::ui::Element* st = app.main_window().doc ? app.main_window().doc->root().find("tile-palette-status") : nullptr;
-            return st != nullptr && st->text().starts_with("filling");
-        };
-        jage::core::reset_frame_load_waits();
-        const jage::core::FrameThread fill_frame("editor.tile_palette.fill");
-        for (int f = 0; f < 600 && (s.active()->undo->undo_count() == undo_before || filling_now()); ++f) {
-            const std::int64_t tf0 = p::monotonic_ns();
+    int fill_attempt = 0;
+    auto measure_fill = [&]() -> double {
+        if (fill_attempt > 0) {
+            JAGE_CHECK(s.run("edit.undo", obj({})).ok);
             JAGE_CHECK(app.frame(0.016f));
             if (draw_gpu) JAGE_CHECK(ed::scene_view(s).render_now(error, false));
-            const double fms = static_cast<double>(p::monotonic_ns() - tf0) / 1e6;
-            sum_frame_ms += fms;
-            max_frame_ms = std::max(max_frame_ms, fms);
-            ++frames_taken;
         }
-        JAGE_CHECK(jage::core::frame_load_waits().count == 0);
-    }
+        ++fill_attempt;
+        sum_frame_ms = 0.0;
+        max_frame_ms = 0.0;
+        frames_taken = 0;
+        const std::size_t undo_before_attempt = s.active()->undo->undo_count();
+        if (canvas != nullptr && canvas->on_pointer) {
+            const jage::ui::Rect cr = canvas->box().world;
+            const float pt[3] = {160.5f, 160.5f, 0.0f};
+            float sx = 0.0f, sy = 0.0f, dep = 0.0f;
+            JAGE_CHECK(ed::world_to_view(ed::effective_scene_camera(s, cr.width, cr.height), cr.width, cr.height, pt, sx, sy, dep));
+
+            const std::int64_t t_down = p::monotonic_ns();
+            jage::ui::PointerEventRef down{"down", cr.x + sx, cr.y + sy, 1};
+            jage::ui::PointerEventRef up{"up", cr.x + sx, cr.y + sy, 1};
+            canvas->on_pointer(*canvas, down);
+            canvas->on_pointer(*canvas, up);
+            max_frame_ms = std::max(max_frame_ms, static_cast<double>(p::monotonic_ns() - t_down) / 1e6);
+
+            // Pump frames WITH Scene view actually rendered until the 102,400-cell fill settles into one undo step.
+            const auto filling_now = [&]() {
+                jage::ui::Element* st = app.main_window().doc ? app.main_window().doc->root().find("tile-palette-status") : nullptr;
+                return st != nullptr && st->text().starts_with("filling");
+            };
+            jage::core::reset_frame_load_waits();
+            const jage::core::FrameThread fill_frame("editor.tile_palette.fill");
+            for (int f = 0; f < 600 && (s.active()->undo->undo_count() == undo_before_attempt || filling_now()); ++f) {
+                const std::int64_t tf0 = p::monotonic_ns();
+                JAGE_CHECK(app.frame(0.016f));
+                if (draw_gpu) JAGE_CHECK(ed::scene_view(s).render_now(error, false));
+                const double fms = static_cast<double>(p::monotonic_ns() - tf0) / 1e6;
+                sum_frame_ms += fms;
+                max_frame_ms = std::max(max_frame_ms, fms);
+                ++frames_taken;
+            }
+            JAGE_CHECK(jage::core::frame_load_waits().count == 0);
+        }
+        return max_frame_ms;
+    };
+    (void)jage::test::timing_bound("editor.tile_palette 102,400-cell interactive fill max frame", jage::test::Bound::Below, 33.0, "ms", measure_fill);
 
     JAGE_CHECK(s.active()->undo->undo_count() == undo_before + 1);
     const ed::CommandResult p_mid = s.run("tile.pick", obj({{"layer", j::Value(big_id)}, {"x", j::Value(160)}, {"y", j::Value(160)}, {"select", j::Value(false)}}));
@@ -479,7 +494,6 @@ JAGE_TEST(tile_palette, fill_stops_at_used_area_borders_and_100k_cell_fill_never
     JAGE_CHECK(p_corner.ok && p_corner.value.find("tile")->as_int() == 2);
     const double mean_frame_ms = frames_taken > 0 ? sum_frame_ms / static_cast<double>(frames_taken) : 0.0;
     std::printf("    102,400-cell interactive fill DRAWN: frames=%d mean_frame=%.2f ms max_frame=%.2f ms\n", frames_taken, mean_frame_ms, max_frame_ms);
-    (void)jage::test::timing_bound("editor.tile_palette 102,400-cell interactive fill max frame", jage::test::Bound::Below, 33.0, "ms", [&] { return max_frame_ms; });
     s.shutdown();
 }
 
@@ -1277,6 +1291,13 @@ JAGE_TEST(tile_palette, save_stamp_preserves_external_disk_edits_and_has_mcp_twi
     ph::TileSetData after;
     JAGE_CHECK(ph::parse_tileset(merged, after, err));
     JAGE_CHECK(after.find(99) != nullptr && after.stamps.size() == 1 && after.stamps[0].name == "Corner");
+    // Explicit tile and turn parameters must be accepted by tile.stamp.save as declared command params.
+    JAGE_CHECK(s.run("tile.stamp.save", obj({{"name", j::Value("Turned")}, {"tile", j::Value(1)}, {"turn", j::Value(3)}})).ok);
+    JAGE_CHECK(p::read_text(ts_full, merged));
+    ph::TileSetData after_turned;
+    JAGE_CHECK(ph::parse_tileset(merged, after_turned, err));
+    JAGE_CHECK(after_turned.stamps.size() == 2 && after_turned.stamps[1].name == "Turned" &&
+               after_turned.stamps[1].cells.size() == 1 && after_turned.stamps[1].cells[0] == ph::pack_tile_cell(1, 3));
 
     // Broken disk file surfaces error in tp.status.
     JAGE_CHECK(p::write_text(ts_full, "{broken"));
@@ -1717,11 +1738,16 @@ JAGE_TEST(tile_palette, single_click_on_1024x256_layer_and_256_sprite_sheet_thum
         }
     }
     JAGE_CHECK(s.apply(sc::cmd_batch(std::move(setup))).ok);
-    const std::int64_t t0 = p::monotonic_ns();
-    JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lay_lid.str())}, {"x", j::Value(512)}, {"y", j::Value(128)}, {"tile", j::Value(2)}})).ok);
-    const double click_ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
+    int click_attempt = 0;
+    double click_ms = 0.0;
+    (void)jage::test::timing_bound("editor.tile_palette single click on 1,024-chunk layer", jage::test::Bound::Below, 25.0, "ms", [&]() -> double {
+        const int tile_id = (click_attempt++ % 2 == 0) ? 2 : 1;
+        const std::int64_t t0 = p::monotonic_ns();
+        JAGE_CHECK(s.run("tile.paint", obj({{"layer", j::Value(lay_lid.str())}, {"x", j::Value(512)}, {"y", j::Value(128)}, {"tile", j::Value(tile_id)}})).ok);
+        click_ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
+        return click_ms;
+    });
     std::printf("    single click on 1,024x256 (1,024-chunk) layer: %.2f ms (256-thumb sheet decodes=%llu)\n", click_ms, static_cast<unsigned long long>(decodes_delta));
-    (void)jage::test::timing_bound("editor.tile_palette single click on 1,024-chunk layer", jage::test::Bound::Below, 25.0, "ms", [&] { return click_ms; });
     s.shutdown();
 }
 

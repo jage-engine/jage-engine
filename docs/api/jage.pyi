@@ -2119,7 +2119,7 @@ class Session:
         "Fill Tile Rectangle: fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step (editor command tile.rect)"
     def tile_set_new(self, *, name: str | None = None, path: str | None = None, from_sheet: str | None = None, tiles: list[Any] | None = None, columns: float | None = None, solid: bool | None = None, overwrite: bool | None = None) -> dict[str, Any]:
         "New Tile Set: creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step (editor command tile.set.new)"
-    def tile_stamp_save(self, *, tileset: str | None = None, name: str | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
+    def tile_stamp_save(self, *, tileset: str | None = None, name: str | None = None, tile: float | None = None, turn: float | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
         "Save Tile Stamp: appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step (editor command tile.stamp.save)"
     def tool_drag(self, *, points: list[Any], shift: bool | None = None, ctrl: bool | None = None, button: str | None = None, cancel: bool | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
         "Drag with the Scene View Tool: a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) (editor command tool.drag)"

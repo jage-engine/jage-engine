@@ -2895,6 +2895,8 @@ constexpr CommandParam kTileMove[] = {
 constexpr CommandParam kTileStampSave[] = {
     {"tileset", "string", "tileset asset id or assets/.../*.tileset.json path (default active palette tileset)", false},
     {"name", "string", "name for the saved stamp", false},
+    {"tile", "number", "single tile id 1..8191 to save as a 1x1 stamp (default current palette stamp)", false},
+    {"turn", "number", "orientation 0..7 when saving a single tile (default 0)", false},
     {"stamp", "object", "multi-tile stamp {width, height, cells} (default current palette stamp)", false},
 };
 
