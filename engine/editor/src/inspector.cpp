@@ -2062,6 +2062,13 @@ void build_component_widgets(ui::Element& parent, const schema::Type& type, std:
     ui::Element* target = &parent;
     for (const schema::Field& field : type.fields) {
         if (field.hidden || !shown_now(field, value) || (solar && location_label(field.name) != nullptr)) continue;
+        if (component == "TileLayer2D" && field.name == "tileset") {
+            const Value* ts_asset = value.find("tile_set");
+            const bool has_asset = ts_asset != nullptr && ts_asset->type() == core::json::Type::String && !ts_asset->as_string().empty();
+            const Value* ts_ent = value.find("tileset");
+            const bool has_legacy = ts_ent != nullptr && ts_ent->type() == core::json::Type::String && !ts_ent->as_string().empty();
+            if (has_asset && !has_legacy) continue;
+        }
         if (field.group != active_group) {
             active_group = field.group;
             if (active_group.empty()) {
@@ -2076,6 +2083,7 @@ void build_component_widgets(ui::Element& parent, const schema::Type& type, std:
         f.component = std::string(component);
         f.path = member_path(prefix, field.name);
         f.field = &field;
+        if (component == "TileLayer2D" && field.name == "tileset") f.label = "Rule Library";
         const Value* v = value.find(std::string(field.name));
         f.value = v != nullptr ? *v : Value();
         f.read_only = field.read_only || g_lock_depth > 0 || key_member(component, prefix, field);

@@ -1725,4 +1725,54 @@ JAGE_TEST(tile_palette, single_click_on_1024x256_layer_and_256_sprite_sheet_thum
     s.shutdown();
 }
 
+// TileLayer2D Inspector labels the tileset entity reference "Rule Library" and hides it when tile_set is chosen and empty.
+JAGE_TEST(tile_palette, tile_layer_inspector_hides_empty_rule_library_when_tile_set_chosen) {
+    const jage::test::TempDir dir("tp-inspector-tileset-row");
+    const std::string proj = p::join(dir.path(), "Insp");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "Insp", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(err) && app.open_project(proj, err));
+    JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/sheet.png", 2, 1, 16));
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("sheet")}, {"from_sheet", j::Value("sprites/sheet.png")}}));
+    JAGE_CHECK(ts.ok);
+    const std::string ts_id = ts.value.find("id")->as_string();
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("Ground")}, {"tileset", j::Value(ts_id)}}));
+    JAGE_CHECK(lay.ok);
+    const std::string lay_id = lay.value.find("created")->as_string();
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(lay_id)})}, {"primary", j::Value(lay_id)}})).ok);
+
+    const auto has_label = [&](std::string_view want) {
+        bool found = false;
+        if (app.main_window().doc) {
+            app.main_window().doc->root().visit([&](jage::ui::Element& e) {
+                if (e.type() == "Label" && e.text() == want) found = true;
+            });
+        }
+        return found;
+    };
+
+    // 1. Tile Set asset chosen, rule-library entity empty -> only "Tile Set" shown, "Rule Library" hidden.
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(has_label("Tile Set") && !has_label("Rule Library") && !has_label("Tileset"));
+
+    // 2. Tile Set cleared -> both "Rule Library" and "Tile Set" shown.
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(lay_id)}, {"type", j::Value("TileLayer2D")}, {"field", j::Value("tile_set")}, {"value", j::Value("")}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(has_label("Tile Set") && has_label("Rule Library"));
+
+    // 3. Both Tile Set and rule-library entity filled -> both shown.
+    const ed::CommandResult lib = s.run("object.create", obj({{"kind", j::Value("empty")}, {"name", j::Value("Rules")}}));
+    JAGE_CHECK(lib.ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(lay_id)}, {"type", j::Value("TileLayer2D")}, {"field", j::Value("tile_set")}, {"value", j::Value(ts_id)}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(lay_id)}, {"type", j::Value("TileLayer2D")}, {"field", j::Value("tileset")}, {"value", j::Value(lib.value.find("created")->as_string())}})).ok);
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(lay_id)})}, {"primary", j::Value(lay_id)}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(has_label("Tile Set") && has_label("Rule Library"));
+    s.shutdown();
+}
+
 }  // namespace
