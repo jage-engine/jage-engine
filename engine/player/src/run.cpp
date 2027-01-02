@@ -432,6 +432,17 @@ bool detail::fits_work_area(const Options& options) noexcept {
     return watched(options) && options.width == 0 && options.height == 0 && options.high_dpi && options.host_window == nullptr && !options.cover_displays;
 }
 
+platform::WindowDesc detail::game_window(const Options& options) noexcept {
+    platform::WindowDesc desc;
+    desc.visible = false;  // shown with the first frame
+    desc.high_dpi = options.high_dpi;
+    desc.system_menu_keys = false;
+    desc.click_through = true;
+    desc.host = options.host_window;
+    desc.cover_displays = options.cover_displays;
+    return desc;
+}
+
 bool detail::interactive_options(const Options& options, const core::json::Value* manifest) { return watched(options) && windowed_options(options, manifest); }
 
 bool detail::windowed_options(const Options& options, const core::json::Value* manifest) {

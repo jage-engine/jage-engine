@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "jage/core/diagnostics.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/player/player.hpp"
 
 namespace jage::player::detail {
@@ -66,6 +67,8 @@ void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept;
 [[nodiscard]] bool watched(const Options& options) noexcept;
 // Whether the window opens inside its screen's work area, smaller where there is no room: a run somebody watches at the project's own size.
 [[nodiscard]] bool fits_work_area(const Options& options) noexcept;
+// What the options say about a run's window; the title, the size and the fill come from the project.
+[[nodiscard]] platform::WindowDesc game_window(const Options& options) noexcept;
 // Whether the run measures, writes pictures by frame, asks a build's shaders or has no window: what it makes is finished, a shader's check included, before it goes on.
 [[nodiscard]] bool exact_run(const Options& options) noexcept;
 // Whether the run has a window and no server role or profile.

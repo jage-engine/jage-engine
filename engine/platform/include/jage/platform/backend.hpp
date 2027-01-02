@@ -141,6 +141,8 @@ void set_file_dialog_hooks(const FileDialogHooks& hooks) noexcept;
 #if defined(_WIN32)
 // Runs `fn` on the thread that polls the window events and waits for it; false when that thread did not take it within `wait_ms`.
 [[nodiscard]] bool win32_run_on_event_thread(const std::function<void()>& fn, unsigned wait_ms);
+// Tests: a window that is never shown, also in a session without a display; messages sent to it run through the window procedure.
+[[nodiscard]] WindowId win32_create_hidden_window(const WindowDesc& desc);
 #endif  // fatal: before init(), task-modal; false: nothing shown
 [[nodiscard]] CapabilityInfo native_capability(Capability c);  // Touch, MotionSensors, Haptics and FileDialogs of the desktop adapter
 

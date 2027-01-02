@@ -65,6 +65,7 @@ struct WindowRecord {
     bool activated = false;  // its first show asked for the foreground
     HIMC saved_imc = nullptr;  // IME context disassociated while a password field holds focus
     bool ime_disabled = false;
+    bool system_menu_keys = true;  // WindowDesc::system_menu_keys
     backend::Utf16TextDecoder text_decoder{};  // combines UTF-16 surrogate pairs arriving across two WM_CHAR messages
     HWND parent = nullptr;  // a hosted window's host (WindowDesc::host): the window is its child and fills its client area
     bool host_gone = false;  // WindowClose was sent for a host that went away
@@ -340,6 +341,18 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (WindowRecord* r = record(id); r != nullptr) backend::handle_win32_char(id, r->text_decoder, static_cast<std::uintptr_t>(wp));
             return 0;
         }
+        case WM_SYSCHAR: {
+            // a child's Alt+Space goes to its host, whose menu would hold this thread too
+            const WindowRecord* r = record(id);
+            if (r != nullptr && r->parent != nullptr && !r->system_menu_keys) return 0;
+            break;
+        }
+        case WM_SYSCOMMAND: {
+            // the system menu by a key; a click on the title bar's icon is SC_MOUSEMENU
+            const WindowRecord* r = record(id);
+            if (r != nullptr && !r->system_menu_keys && (wp & 0xFFF0) == SC_KEYMENU) return 0;
+            break;
+        }
         case WM_SETCURSOR: {
             if (LOWORD(lp) == HTCLIENT) {
                 if (const WindowRecord* r = record(id); r != nullptr) {
@@ -467,6 +480,22 @@ HICON load_app_icon(int width, int height) {
     return static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconResource), IMAGE_ICON, width, height, LR_DEFAULTCOLOR | LR_SHARED));
 }
 
+bool register_window_class() {
+    static const bool registered = [] {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof wc;
+        wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
+        wc.lpfnWndProc = &wnd_proc;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.hIcon = load_app_icon(::GetSystemMetrics(SM_CXICON), ::GetSystemMetrics(SM_CYICON));         // Alt+Tab and the taskbar
+        wc.hIconSm = load_app_icon(::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON));  // the title bar
+        wc.hCursor = ::LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW, wide in every character-set build
+        wc.lpszClassName = kClass;
+        return ::RegisterClassExW(&wc) != 0;
+    }();
+    return registered;
+}
+
 std::wstring wide(std::string_view s) {
     const int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
     std::wstring w(static_cast<std::size_t>(n), L'\0');
@@ -500,20 +529,11 @@ bool init() {
     g_main_thread = ::GetCurrentThreadId();
     g_initialised = true;
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof wc;
-    wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
-    wc.lpfnWndProc = &wnd_proc;
-    wc.hInstance = ::GetModuleHandleW(nullptr);
-    wc.hIcon = load_app_icon(::GetSystemMetrics(SM_CXICON), ::GetSystemMetrics(SM_CYICON));         // Alt+Tab and the taskbar
-    wc.hIconSm = load_app_icon(::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON));  // the title bar
-    wc.hCursor = ::LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW, wide in every character-set build
-    wc.lpszClassName = kClass;
     // a service or SSH session has no visible window station: windows open there, but nothing presents (CreateSwapChainForHwnd fails)
     USEROBJECTFLAGS station{};
     HWINSTA ws = ::GetProcessWindowStation();
     const bool visible = ws != nullptr && ::GetUserObjectInformationW(ws, UOI_FLAGS, &station, sizeof station, nullptr) && (station.dwFlags & WSF_VISIBLE) != 0;
-    g_has_display = visible && ::RegisterClassExW(&wc) != 0 && ::GetSystemMetrics(SM_CXSCREEN) > 0;
+    g_has_display = visible && register_window_class() && ::GetSystemMetrics(SM_CXSCREEN) > 0;
     if (g_has_display) backend::set_native_wait(&native_wait, &native_wake);
     g_running = g_has_display;
     if (g_running) (void)backend::set_keyboard_probe({&modifiers_now, &key_held_now});
@@ -604,10 +624,7 @@ static void follow_hosts() {
     }
 }
 
-WindowId create_window(const WindowDesc& desc) {
-    if (!g_running || batch_mode()) return 0;  // batch mode opens no windows
-    if (desc.host != nullptr) return create_hosted_window(desc);
-    if (desc.cover_displays) return create_cover_window(desc);
+static WindowId create_own_window(const WindowDesc& desc) {
     auto* r = new WindowRecord();
     const DWORD style = WS_OVERLAPPEDWINDOW & (desc.resizable ? ~0UL : ~static_cast<DWORD>(WS_THICKFRAME | WS_MAXIMIZEBOX));
     r->high_dpi = desc.high_dpi;
@@ -637,6 +654,22 @@ WindowId create_window(const WindowDesc& desc) {
     r->width = static_cast<std::uint32_t>(client.right); r->height = static_cast<std::uint32_t>(client.bottom);
     if (desc.visible) { r->activated = true; ::ShowWindow(r->hwnd, SW_SHOW); }
     return id;
+}
+
+static WindowId make_window(const WindowDesc& desc) {
+    const WindowId id = desc.host != nullptr ? create_hosted_window(desc) : desc.cover_displays ? create_cover_window(desc) : create_own_window(desc);
+    if (WindowRecord* r = record(id)) r->system_menu_keys = desc.system_menu_keys;
+    return id;
+}
+
+WindowId create_window(const WindowDesc& desc) {
+    return g_running && !batch_mode() ? make_window(desc) : 0;  // batch mode opens no windows
+}
+
+WindowId backend::win32_create_hidden_window(const WindowDesc& desc) {
+    WindowDesc hidden = desc;
+    hidden.visible = false;
+    return register_window_class() ? make_window(hidden) : 0;
 }
 
 void destroy_window(WindowId id) noexcept {

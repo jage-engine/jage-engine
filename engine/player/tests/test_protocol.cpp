@@ -653,6 +653,20 @@ JAGE_TEST(options, a_window_is_fitted_into_the_screen_only_at_the_projects_own_s
     JAGE_CHECK(exact([&view](pl::Options& o) { o.host_window = &view; }));
 }
 
+JAGE_TEST(options, a_game_window_takes_the_first_click_and_the_keys_of_the_system_menu) {
+    int view = 0;
+    pl::Options own, hosted, cover;
+    hosted.host_window = &view;
+    cover.cover_displays = true;
+    cover.high_dpi = false;
+    for (const pl::Options* o : {&own, &hosted, &cover}) {
+        const p::WindowDesc d = pl::detail::game_window(*o);
+        JAGE_CHECK(d.click_through && !d.system_menu_keys && !d.visible);
+        JAGE_CHECK(d.host == o->host_window && d.cover_displays == o->cover_displays && d.high_dpi == o->high_dpi);
+    }
+    JAGE_CHECK(p::WindowDesc{}.system_menu_keys);  // an editor window keeps the menu
+}
+
 // Bug: a windowed run with --frames whose start failed stood in a box nobody clicked, and its caller waited for the end.
 JAGE_TEST(options, a_run_that_ends_by_itself_or_is_scripted_never_opens_the_fatal_box) {
     for (const std::string_view flag : {"--frames", "--fixed-hz", "--input", "--screenshot"}) {

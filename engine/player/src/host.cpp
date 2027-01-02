@@ -1091,18 +1091,13 @@ struct Host::Impl {
         if (options.window) {
             if (!platform::init() || !platform::has_display()) { error = "no display to open the game window on (run with --offscreen)"; return false; }
             owns_platform = standalone;
-            platform::WindowDesc wd;
+            platform::WindowDesc wd = detail::game_window(options);
             wd.title = options.title.empty() ? settings.product : options.title;
             wd.width = options.width != 0 ? options.width : settings.width;
             wd.height = options.height != 0 ? options.height : settings.height;
-            wd.visible = false;  // shown with the first frame
-            wd.high_dpi = options.high_dpi;
             wd.drawable_scale = detail::run_drawable_scale(options, settings.drawable_scale);
             report.drawable_scale = wd.drawable_scale;
             if (background != nullptr) std::copy(background, background + 3, wd.background);
-            wd.click_through = true;
-            wd.host = options.host_window;
-            wd.cover_displays = options.cover_displays;
             window = platform::create_window(wd);
             if (window == 0) { error = "the game window did not open"; return false; }
             platform::set_surface_lost_handler(&Impl::surface_lost_fn, this);

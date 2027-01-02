@@ -104,6 +104,7 @@ struct WindowDesc {
     bool resizable = true;
     bool visible = true;
     bool high_dpi = true;
+    bool system_menu_keys = true;  // Windows: Alt+Space opens the window's system menu, which holds the program while it is open; false (a game window): the keys are input alone
     bool click_through = false;  // the click that makes the window key also reaches it (a game window; an editor window only takes the focus)
     // Fill colour before the first present (display-encoded sRGB, 0 to 1): the splash background.
     float background[3] = {0.0f, 0.0f, 0.0f};
