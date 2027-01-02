@@ -122,6 +122,30 @@ On a mesh these nodes and the Lit stack follow its local ambient light. A `Rende
 wins over an `AmbientVolume`, including a black value. The three Ambient outputs sample the
 selected probe along world +Y, +X and -Y. See chapter 15, "Ambient light in a moving room".
 
+### The engine's own values in a Custom Function
+
+The engine runs a graph several times for one picture: in the prepass, which writes depth and
+normals, in the shadow passes and in the forward pass, which writes the colour. A Custom
+Function runs in each of them. Its inputs and the functions that start with `sg_` are made for
+every pass, so use those where you can. The ones that give light give black where no colour is
+written.
+
+The code can also read `gPush`, the values of the current draw, and the engine's lists of lamps
+and shadow views. Some of them mean another thing in another pass:
+
+| value | prepass | shadow passes | forward pass |
+| --- | --- | --- | --- |
+| `gPush.ssao` | nothing (`0xFFFFFFFF`) | the shadow view that is drawn | the texture of the ambient occlusion, or nothing |
+| `gPush.depth`, `gPush.opaque` | nothing | nothing | the copies of the scene's depth and colour, or nothing |
+| `caster_view(gPush.ssao)` | not the view of this draw | the shadow view that is drawn | not the view of this draw |
+| `gPush.material`, `gPush.instance_base` | this draw | this draw | this draw |
+| the lamps near a point (`gClusterLights`) | may be those of an older picture | may be those of an older picture | this picture |
+
+Test a value against `0xFFFFFFFF` before you use it as a texture. `caster_view` gives the last
+shadow view of the list for an index that is too large: that is safe to read and means nothing.
+Let the alpha, the position and the normal depend only on values that are the same in all
+passes. Otherwise the prepass cuts another shape than the forward pass.
+
 ## Engine reference
 
 `engine/shadergraph` (`jage::shadergraph`) is JAGE's shader graph on Slang: a deterministic JSON graph document, a node library with JAGE's own node functions, a code generator that writes one Slang program per keyword variant through the renderer's material pipeline, Lit and Unlit master stacks with their surface options, graph materials in the renderer, and the Shader Graph panel of the editor. The large-world game's nine graphs are in the shader library and render in the shader graph scene against a stored reference.
