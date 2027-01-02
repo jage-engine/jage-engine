@@ -659,6 +659,7 @@ JAGE_TEST(streamedassets, a_model_file_is_read_once_for_all_its_meshes_their_ski
         env.drain(sa, 2, {}, steps);
         std::printf("    a second load: %d reads more\n", files->reads() - whole);
         JAGE_CHECK(files->reads() - whole == 1);
+        drain_levels(r, sa);  // a level still being made holds the file, and the scene would read none
         sa.release(2);
         sa.upload();
         // the same meshes bound whole with a scene
