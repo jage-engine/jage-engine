@@ -6,7 +6,7 @@ namespace Jage.Native
     public static class Abi
     {
         public const uint Version = 3;
-        public const ulong Layout = 0xdaa3e71a7010dcf9UL;
+        public const ulong Layout = 0x3a50bdf723a1a6dfUL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
@@ -3447,5 +3447,13 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, void> ui_label_settle;
         /// <summary>one owned text: the key of JagePenState.tablet, a line end and its name; the key is pen for one the system does not name; exact byte length, free text with memory_free</summary>
         public delegate* unmanaged<uint, byte**, uint> input_tablet_snapshot;
+        /// <summary>sunrise, sunset in solar hours and noon height in degrees into out[3]. Both hours are -1 without a crossing. Returns 0 without a Sky, 1 for a normal day, 2 for polar day or 3 for polar night</summary>
+        public delegate* unmanaged<JageWorld*, float*, int> sky_daylight;
+        /// <summary>pick a panel, return distance, layout x and y, point and obstruction</summary>
+        public delegate* unmanaged<JageWorld*, float*, float, float*, ulong> ui_panel_raycast;
+        /// <summary>drive a panel pointer with id 16 through 31</summary>
+        public delegate* unmanaged<JageWorld*, float*, uint, uint, float, int> ui_panel_pointer;
+        /// <summary>give keyboard input to a world panel</summary>
+        public delegate* unmanaged<JageWorld*, ulong, void> ui_panel_focus;
     }
 }
