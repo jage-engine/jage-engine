@@ -19,6 +19,8 @@ else()
     list(APPEND JAGE_PLATFORM_SOURCES src/common/backup_none.cpp)
 endif()
 if(JAGE_EXTERNAL_PLATFORM_REPLACES_OS_SOURCES)
+    # the child deadline and the stacks file are common code; the stacks themselves are the system's, and a stand-in says there are none
+    list(APPEND JAGE_PLATFORM_SOURCES src/common/process_stacks.cpp src/common/stacks_none.cpp)
     # a console: its sources carry files, threads, time, processes, sockets and windows
     list(APPEND JAGE_PLATFORM_SOURCES src/common/list_all_none.cpp src/common/held_folder_none.cpp src/common/memory_none.cpp src/common/cpu_allowance_none.cpp src/common/library_none.cpp src/common/backend_none.cpp src/common/tls_none.cpp src/common/tls_listener_none.cpp src/common/sleep_clock_none.cpp src/common/system_font_none.cpp)
 elseif(WIN32)

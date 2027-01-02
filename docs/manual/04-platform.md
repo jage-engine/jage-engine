@@ -430,6 +430,8 @@ Tests: `editor.mcp_reach` `a_cli_tool_ends_when_its_server_is_killed` (a `jage m
 
 ## Child deadline
 
+An external platform that replaces the OS sources has the deadline and the file's name from the same common code; reading the stacks is each system's own, and its stand-in answers "this platform reads no stacks of another process" in `ProcessResult::stacks_error`.
+
 `set_child_deadline(at_ns, stacks_file, ended)` is for a program that has a limit itself, a test: a child of `run_process` or `run_tied` that still runs at that moment (`monotonic_ns`) is ended, with its job on Windows and by its pid elsewhere. `ProcessResult::timed_out` says so, `stdout_text` and `stderr_text` hold what the child had written, the stacks of its threads are read first as for a watched run ("Stacks of a child that stands"), and `ended` gets the command line and the result. The deadline is one moment for the whole process, so a child that starts late gets less time; 0 lifts it. `run_watched`, which has its own limit, and `Process` do not look at it. Nothing in the engine or the editor sets it: a build or a server may take as long as it needs. The test runner sets it from `JAGE_TEST_LIMIT_S` (chapter 01, "Test limits"). Test: `test.child_limit`.
 
 ## Children end with their parent

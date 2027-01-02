@@ -1,0 +1,3 @@
+add_executable(jage_os_sources_check check.cpp)
+target_link_libraries(jage_os_sources_check PRIVATE jage::platform)
+jage_apply_warnings(jage_os_sources_check)

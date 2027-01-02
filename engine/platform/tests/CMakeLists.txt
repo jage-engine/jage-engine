@@ -229,3 +229,14 @@ elseif(EMSCRIPTEN)
     jage_fp_class(jage_platform_large_blocks_tests STRICT)
     add_test(NAME platform.large_blocks COMMAND jage_platform_large_blocks_tests large_blocks)
 endif()
+# an external platform that replaces the OS sources: its check links jage::platform
+# over the fixture's sources alone; no Windows, whose files an external platform replaces with its own
+if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT JAGE_IOS)
+    add_test(NAME platform.os_sources COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${JAGE_ROOT} -DBINARY_DIR=${JAGE_BINARY_ROOT}-os-sources -DBUILD_TYPE=${CMAKE_BUILD_TYPE} -DDEPS_DIR=${JAGE_DEPS_DIR}
+        -DFIXTURE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/os_sources_fixture -DCXX=${CMAKE_CXX_COMPILER} -DC=${CMAKE_C_COMPILER} -DGENERATOR=${CMAKE_GENERATOR}
+        -DOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET} -DEXCEPTIONS=${JAGE_EXCEPTIONS} -DVERSION=${JAGE_VERSION}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/os_sources_fixture/run_fixture.cmake)
+    set_tests_properties(platform.os_sources PROPERTIES TIMEOUT 1800 LABELS "no-sanitizer" RESOURCE_LOCK jage_deps_fetch)
+    jage_test_builds(platform.os_sources)
+endif()
