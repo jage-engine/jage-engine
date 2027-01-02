@@ -10,8 +10,9 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `aa.sharpness` | renderer | aa_sharpness | settings | 0..1 | 0 | frame | per pixel | aa.method |  | coherent | the resolved image is presented without the sharpen pass | renderer.taa | manual 15 "Temporal anti-aliasing cost": 0.075 ms at 1920 x 1080 on Metal with sharpness 0.3 |
 | `aa.specular` | renderer | specular_aa | settings | false\|true | false | frame | per pixel |  |  | coherent | glossy surfaces that curve within a pixel keep their roughness: the same light, small highlights that flicker in motion | renderer.specular_aa specular_aa_off_is_the_picture_before | manual 15 "Specular anti-aliasing": none measured |
 | `aa.temporal_quality` | renderer | aa_temporal_quality | settings | low\|high | low | resource | per pixel | aa.method |  | coherent | the low resolve omits the previous depth test | renderer.taa_history | manual 15 "Temporal anti-aliasing cost": 0.342 ms low, 0.485 ms high resolve at 1920 x 1080 on Metal |
-| `ao.form` | renderer | ambient_occlusion | settings | off\|half\|full | off | frame | per pixel | ao.ssao |  | coherent | material occlusion alone: no depth-normals prepass, no pyramid, no horizon search; creases take their indirect light back | renderer.aogpu zero_intensity_and_the_form_off_pay_nothing_and_still_frames_follow_the_form; renderer.quality_calibration test-scene ao.form off (expected pass) | manual 15 "Ambient occlusion": 1.14 ms full, 0.86 ms half, 0 off at 1920 x 1080 (Mac mini M5 Pro) |
-| `ao.ssao` | renderer | the AmbientOcclusion renderer feature, which makes GTAO up to ao.form | feature list | absent\|inactive\|present | absent | frame | per pixel |  |  | coherent | the materials' own occlusion stays; creases take their indirect light back | renderer.aogpu off_records_no_prepass_no_pyramid_and_draws_the_image_without_the_feature; renderer.quality_calibration test-scene ao.ssao (expected pass) | manual 15 "Ambient occlusion": 1.14 ms full, 0.86 ms half, 0 off at 1920 x 1080 (Mac mini M5 Pro) |
+| `ao.form` | renderer | ambient_occlusion | settings | off\|half\|full | off | frame | per pixel | ao.ssao |  | coherent | material occlusion alone: no depth-normals prepass, no pyramid, no horizon search; creases take their indirect light back | renderer.aogpu zero_intensity_and_the_form_off_pay_nothing_and_still_frames_follow_the_form; renderer.quality_calibration test-scene ao.form off (expected pass) | manual 15 "Ambient occlusion": 1.371 ms full, 1.091 ms half, 0 off at 1920 x 1080 (Metal, M5 Pro, room) |
+| `ao.ssao` | renderer | the AmbientOcclusion renderer feature, which makes GTAO up to ao.form | feature list | absent\|inactive\|present | absent | frame | per pixel |  |  | coherent | the materials' own occlusion stays; creases take their indirect light back | renderer.aogpu off_records_no_prepass_no_pyramid_and_draws_the_image_without_the_feature; renderer.quality_calibration test-scene ao.ssao (expected pass) | manual 15 "Ambient occlusion": 1.371 ms full, 1.091 ms half, 0 off at 1920 x 1080 (Metal, M5 Pro, room) |
+| `ao.thickness` | renderer | ao_thickness | settings | positive metres |  | frame | per pixel | ao.form |  | parameter |  | renderer.quality occlusion_thickness_is_positive_on_every_tier | manual 15 Ambient occlusion, same samples and attachments for every value |
 | `culling.frustum` | renderer | frustum_culling | settings | true\|false | false | frame | cpu |  |  | same image | the same image; every instance is drawn | renderer.scene an_instance_whose_sphere_meets_the_view_but_whose_box_does_not_is_culled | none measured |
 | `culling.occlusion` | renderer | occlusion | settings | off\|on\|auto | off | variant | per instance | draws.indirect | compute_buffers | same image | the same image; hidden draws are rasterised and rejected by the depth test | renderer.occlusiongpu frames_are_byte_equal_with_occlusion_on_and_off_over_turns_jumps_and_movers_on_both_stages | manual 15 "Occlusion culling" |
 | `culling.occlusion_depth_normals` | renderer | occlusion_depth_normals | settings | off\|on\|auto | off | variant | per instance | culling.occlusion | compute_buffers | same image | the same image; the depth-normals prepass rasterises hidden draws and rejects them by the depth test | renderer.occlusiongpu depth_normals_prepass_draws_only_what_the_test_left_at_one_and_four_samples | manual 15 "Depth-normals prepass" |
@@ -200,6 +201,7 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `aa.specular` | Edges | Highlight smoothing | Small bright highlights shimmer less when the camera moves. |
 | `aa.temporal_quality` | Edges | Temporal detail | Higher quality preserves fine lines as the camera moves. |
 | `ao.form` | Light | Ambient occlusion | Creases and places where surfaces meet look darker and more grounded. |
+| `ao.thickness` | Light | Occluder thickness | Smaller values let more light reach the ground behind grass and railings. Measured in metres at a distance of 3 m. |
 | `culling.frustum` | Limits | Skip objects outside the view | Objects beyond the edge of the picture disappear from the draw list while the view stays the same. |
 | `culling.occlusion` | Limits | Skip hidden objects | Walls and other solid objects can hide the work of drawing things behind them. |
 | `culling.occlusion_depth_normals` | Limits | Skip hidden surface detail | Hidden surfaces can be left out when the scene records depth and slope. |
@@ -336,7 +338,10 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `terrain.stochastic` | Limits | Break up ground patterns | Varying texture placement makes repeated tiles harder to spot. |
 | `textures.anisotropy` | Sharpness and scale | Textures at an angle | Roads and floors keep their detail farther into the distance. |
 | `textures.mip_limit` | Sharpness and scale | Texture detail limit | Skipping larger texture levels makes close surfaces look softer. 0 to 4 levels |
+| `ui.world.label_budget` | Sharpness and scale | World label limit | The most name plates and markers that one camera shows at once. |
+| `ui.world.occlusion_rays` | Sharpness and scale | World label wall checks | More checks per frame hide a label sooner when its figure goes behind a wall. |
 | `ui.world.panel_mips` | Sharpness and scale | World panel mipmaps | Smaller copies reduce shimmer on distant panels. |
+| `ui.world.panel_scale` | Sharpness and scale | World panel detail | Fewer pixels per point save memory and blur small text on panels. |
 | `ui.world.text_min_pixels` | Sharpness and scale | World text minimum size | A lower pixel limit keeps distant labels visible for longer. |
 | `vegetation.cells` | Limits | Group plants by area | Plants outside the view can be skipped a whole patch at a time. |
 | `vegetation.density` | Limits | Plant density | Higher density fills gaps between grass and small plants. |
@@ -367,7 +372,7 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 
 ## Gaps
 
-2 of 184 keys.
+2 of 185 keys.
 
 - `lights.clusters`: no switch. no lever: the cluster grid is fixed at 16 x 9 x 24 and no project or profile key sets it
 - `lights.record_caps`: no switch. lights past 1024 records are dropped: missing light, no lever; every shadow view keeps its record (a storage buffer in every profile)
