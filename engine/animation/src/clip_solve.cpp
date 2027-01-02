@@ -1292,13 +1292,16 @@ ClipSource solve(Task& task, const Avatar& avatar, const SolveSettings& settings
     if (!task.map.twists.empty()) {
         std::vector<std::vector<D4>> rolled(task.map.twists.size());
         std::vector<float> rolls;
+        const bool keyed = std::any_of(task.map.twists.begin(), task.map.twists.end(), [](const auto& t) { return t.source >= 0; });
+        Pose before, model;
         for (int n = 0; n < s.samples; ++n) {
             Pose local = rig.rest;
             const int f = std::min(n / s.fine, s.frames - 1), g = std::min(f + 1, s.frames - 1);
             const auto u = static_cast<float>(static_cast<double>(n - f * s.fine) / static_cast<double>(s.fine));
             for (std::size_t b = 0; b < local.size(); ++b) local[b] = lerp(task.base[ix(f)][b], task.base[ix(g)][b], u);
+            if (keyed) { before = local; rig.to_model(before, model); }
             for (const Joint& j : s.joints) { const Frame l = s.local(j.bone, n); local[ix(j.bone)].r = narrow(l.r); local[ix(j.bone)].t = narrow(l.t); }
-            detail::roll_twists(task.map, rig, local, &rolls);
+            detail::roll_twists(task.map, rig, local, &rolls, model, keyed ? &before : nullptr);
             for (std::size_t i = 0; i < rolled.size(); ++i) rolled[i].push_back(wide(local[ix(task.map.twists[i].bone)].r));
         }
         for (std::size_t i = 0; i < rolled.size(); ++i) turns(curve_of(task.map.twists[i].bone), rolled[i], s.step);
@@ -1357,7 +1360,7 @@ ClipSource carry_clip(const Clip& clip, const Avatar& source, const Avatar& targ
     Task task;
     task.source = &clip;
     task.source_avatar = &source;
-    task.map = make_retarget(source, target);
+    task.map = detail::clip_retarget(clip, source, target);
     task.out = bake_retargeted(clip, source, target);
     const Clip plain = compress(task.out);
     task.contacts = contacts_for(clip, source, target, task.map);
@@ -1422,7 +1425,7 @@ ClipSource solve_clip(const Clip& clip, const Avatar& avatar, const SolveSetting
     task.source = &clip;
     task.source_avatar = &avatar;
     task.own = true;
-    task.map = make_retarget(avatar, avatar);
+    task.map = detail::clip_retarget(clip, avatar, avatar);
     task.contacts = contacts_for(clip, avatar, avatar, task.map);
     ClipSource& out = task.out;
     out.name = clip.name;

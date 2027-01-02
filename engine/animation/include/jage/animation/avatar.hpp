@@ -89,7 +89,7 @@ struct RigCheck {
 };
 [[nodiscard]] RigCheck check_rig(const Skeleton& rig, const Profile& profile, const Avatar* keep = nullptr);
 // Keys every model import: raised with each change of the mapper, the profiles or the check, so cached rig lines go.
-inline constexpr std::uint32_t kRigCheckVersion = 4;
+inline constexpr std::uint32_t kRigCheckVersion = 5;
 // The rig of the model's first skin, the one `jage anim avatar` maps; a model without a skin fails.
 [[nodiscard]] RigCheck check_model_rig(const assets::Model& model, const Profile& profile);
 
@@ -102,7 +102,14 @@ struct Retarget {
     float scale = 1;
     Quat align{};                              // turns the source's facing onto the target's (rigs stored facing +z, -z or turned)
     std::vector<std::string> issues;           // target slots the source does not have: they follow their parent
-    struct Twist { int bone = -1, slot_bone = -1, child_bone = -1; float child = 0, undo = 0; Quat rest_turn{}; };  // rest_turn: the slot bone's rest turned to the twist bone's
+    struct Twist {
+        int bone = -1, slot_bone = -1, child_bone = -1;
+        float child = 0, undo = 0;
+        Quat rest_turn{};  // the slot bone's rest turned to the twist bone's
+        int source = -1, source_slot = -1;  // only on a clip with a matching rotation track
+        Vec3 source_axis{};
+        Quat source_rest{};
+    };
     std::vector<Twist> twists;                 // the target's twist bones, set after the slots, a bone below another twist bone after it
 };
 [[nodiscard]] Retarget make_retarget(const Avatar& source, const Avatar& target);

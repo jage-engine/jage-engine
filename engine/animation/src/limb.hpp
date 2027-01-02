@@ -49,8 +49,10 @@ inline Bone segment(const Skeleton& rig, const Pose& pose, int from, int to) {
     return b;
 }
 
+Retarget clip_retarget(const Clip& clip, const Avatar& source, const Avatar& target);
+
 // the target's twist bones after its slots; `rolls` (two per twist entry, 1e30 for none yet) keeps a clip's rolls continuous
-void roll_twists(const Retarget& r, const Skeleton& target_rig, Pose& target, std::vector<float>* rolls);
+void roll_twists(const Retarget& r, const Skeleton& target_rig, Pose& target, std::vector<float>* rolls, const Pose& model, const Pose* before = nullptr);
 
 }  // namespace jage::animation::detail
 

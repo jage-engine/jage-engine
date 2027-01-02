@@ -845,7 +845,13 @@ Avatar auto_map(const Skeleton& rig, const Profile& profile, const Avatar* keep)
             if (c == g.a || slot_bone[static_cast<std::size_t>(c)] != 0 || beside.contains(c) || !topo.helper(c)) continue;
             const Vec3 off = sub(topo.pos(c), topo.pos(g.a));
             const float f = dot(off, g.axis) / g.len2;
-            if (f > -0.02f && f < 0.98f && length(sub(off, mul(g.axis, f))) < 0.1f * std::sqrt(g.len2)) beside[c] = s;
+            if (f <= -0.02f || f >= 0.98f || length(sub(off, mul(g.axis, f))) >= 0.1f * std::sqrt(g.len2)) continue;
+            // A helper at a shared endpoint can be the last one of the preceding segment.
+            const auto& words = main.words[static_cast<std::size_t>(c)];
+            const auto names = [&](std::string_view hint) { return hint_match(words, hint) != 0; };
+            if (g.slot->kind == "lower_leg" && (names("thigh") || names("upperleg") || names("upleg"))) continue;
+            if (g.slot->kind == "lower_arm" && (names("upperarm") || names("uparm"))) continue;
+            beside[c] = s;
         }
     }
     auto end_bone = [](const std::string& name) { const std::string n = lower(name); return n.ends_with("_end") || n.ends_with(".end") || n.ends_with("nub"); };
@@ -1188,6 +1194,40 @@ Retarget make_retarget(const Avatar& source, const Avatar& target) {
     return r;
 }
 
+Retarget detail::clip_retarget(const Clip& clip, const Avatar& source, const Avatar& target) {
+    Retarget r = make_retarget(source, target);
+    if (r.twists.empty() || source.twists.empty()) return r;
+    const auto& rig = source.skeleton;
+    Pose rest;
+    rig.to_model(rig.rest, rest);
+    const auto from = [&](int bone) {
+        for (const auto& pair : r.pairs) if (pair.second == bone) return pair.first;
+        return -1;
+    };
+    for (auto& tw : r.twists) {
+        if (tw.child == 0 && tw.undo == 0) continue;
+        const int a = from(tw.slot_bone), b = from(tw.child_bone);
+        if (a < 0 || b < 0) continue;
+        const Vec3 axis = sub(rest[static_cast<std::size_t>(b)].t, rest[static_cast<std::size_t>(a)].t);
+        if (length(axis) < 1e-6f) continue;
+        const auto& name = target.skeleton.names[static_cast<std::size_t>(tw.bone)];
+        for (const auto& helper : source.twists) {
+            if (source.bone_of(helper.slot) != a || (helper.bone != name && std::abs(helper.child - tw.child) > 1e-4f)) continue;
+            const int bone = rig.find(helper.bone);
+            if (bone < 0 || std::none_of(clip.tracks.begin(), clip.tracks.end(), [&](const Track& t) {
+                return t.kind == 1 && t.bone < clip.bones.size() && clip.bones[t.bone] == helper.bone;
+            })) continue;
+            tw.source = bone;
+            tw.source_slot = a;
+            const Quat inverse_slot = qconj(rest[static_cast<std::size_t>(a)].r);
+            tw.source_axis = qrotate(inverse_slot, normalize(axis));
+            tw.source_rest = qmul(inverse_slot, rest[static_cast<std::size_t>(bone)].r);
+            if (helper.bone == name) break;
+        }
+    }
+    return r;
+}
+
 namespace {
 // the nearest of angle + k turns to `previous`, which then holds it; the first call only stores it
 float unwrap(float angle, float& previous) {
@@ -1199,7 +1239,7 @@ float unwrap(float angle, float& previous) {
 
 }  // namespace
 
-void detail::roll_twists(const Retarget& r, const Skeleton& target_rig, Pose& target, std::vector<float>* rolls) {
+void detail::roll_twists(const Retarget& r, const Skeleton& target_rig, Pose& target, std::vector<float>* rolls, const Pose& model, const Pose* before) {
     Pose dst_model;
     if (!r.twists.empty()) target_rig.to_model(target, dst_model);
     if (rolls != nullptr && rolls->size() != 2 * r.twists.size()) rolls->assign(2 * r.twists.size(), 1e30f);
@@ -1210,8 +1250,23 @@ void detail::roll_twists(const Retarget& r, const Skeleton& target_rig, Pose& ta
         const Vec3 axis = normalize(rest_b.t);
         float child = roll_about(qmul(segment(target_rig, target, tw.slot_bone, tw.child_bone).r, qconj(rest_b.r)), axis);
         float own = roll_about(qmul(target[static_cast<std::size_t>(tw.slot_bone)].r, qconj(rest_a.r)), qrotate(rest_a.r, axis));
+        float keyed = 0;
+        if (tw.source >= 0) {
+            // The bake takes the authored turn. The solve adds only what it changed.
+            const auto relative = [&](int a, int b) { return qmul(qconj(model[static_cast<std::size_t>(a)].r), model[static_cast<std::size_t>(b)].r); };
+            if (before == nullptr) {
+                keyed = roll_about(qmul(relative(tw.source_slot, tw.source), qconj(tw.source_rest)), tw.source_axis);
+                child = own = 0;
+            } else {
+                keyed = roll_about(qmul(relative(tw.slot_bone, tw.bone), qconj(tw.rest_turn)), axis);
+                child -= roll_about(qmul(segment(target_rig, *before, tw.slot_bone, tw.child_bone).r, qconj(rest_b.r)), axis);
+                own -= roll_about(qmul((*before)[static_cast<std::size_t>(tw.slot_bone)].r, qconj(rest_a.r)), qrotate(rest_a.r, axis));
+                child = std::remainder(child, kRound);
+                own = std::remainder(own, kRound);
+            }
+        }
         if (rolls != nullptr) { child = unwrap(child, (*rolls)[2 * i]); own = unwrap(own, (*rolls)[2 * i + 1]); }
-        const Quat turn = qaxis_angle(axis, tw.child * child - tw.undo * own);
+        const Quat turn = qaxis_angle(axis, keyed + (tw.child * child - tw.undo * own));
         const int parent = target_rig.parents[static_cast<std::size_t>(tw.bone)];
         if (parent == tw.slot_bone) { target[static_cast<std::size_t>(tw.bone)].r = qnormalize(qmul(turn, target_rig.rest[static_cast<std::size_t>(tw.bone)].r)); continue; }
         // beside the slot bone or below another twist bone: the world turn of a twist bone below the slot bone, from the parent's world turn
@@ -1247,7 +1302,7 @@ void retarget_rolling(const Retarget& r, const Skeleton& source_rig, const Skele
         // later pairs read this bone's new model transform
         target_rig.to_model(target, dst_model);
     }
-    detail::roll_twists(r, target_rig, target, rolls);
+    detail::roll_twists(r, target_rig, target, rolls, src_model);
 }
 }  // namespace
 
@@ -1264,7 +1319,7 @@ ClipSource bake_retargeted(const Clip& clip, const Avatar& source, const Avatar&
     out.markers = clip.markers;
     out.warp = clip.warp;
     out.settings = clip.settings;
-    const Retarget r = make_retarget(source, target);
+    const Retarget r = detail::clip_retarget(clip, source, target);
     // a pinned bone becomes the target rig's bone in its slot; a bone the retarget does not map loses its pin
     for (std::size_t i = 0; i < out.warp.size(); ++i) {
         WarpWindow& w = out.warp[i];

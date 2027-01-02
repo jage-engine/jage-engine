@@ -738,3 +738,81 @@ JAGE_TEST(rigs, unnamed_links_on_the_limb_leave_the_elbow_and_the_ball_in_place)
     JAGE_CHECK(body.bone_of("LeftLowerArm") == elbow && body.bone_of("LeftHand") == hand);
     JAGE_CHECK(body.bone_of("LeftFoot") == foot && body.bone_of("LeftToes") == ball);
 }
+
+namespace {
+an::Avatar roll_chain() {
+    auto rig = joint_chain(0.16f, false);
+    for (const auto& [start, end] : {std::pair{"thigh_l", "calf_l"}, {"calf_l", "foot_l"}, {"upperarm_l", "lowerarm_l"}, {"lowerarm_l", "hand_l"}}) {
+        const int parent = rig.find(start);
+        const Vec3 axis = rig.rest[static_cast<std::size_t>(rig.find(end))].t;
+        for (int i = 1; i <= 3; ++i) {
+            rig.parents.push_back(parent);
+            rig.names.push_back(std::string(start) + "_twist_" + std::to_string(i));
+            rig.rest.push_back(an::Bone{an::mul(axis, static_cast<float>(i) / 3)});
+        }
+    }
+    return an::auto_map(rig, *an::builtin_profile("humanoid"));
+}
+
+an::Clip held_turns(const std::vector<std::pair<std::string, Quat>>& turns) {
+    an::ClipSource take;
+    take.duration = 0.4f;
+    for (const auto& [name, q] : turns) {
+        an::BoneCurves b;
+        b.bone = name;
+        b.has_r = true;
+        const float v[] = {q.x, q.y, q.z, q.w};
+        for (int i = 0; i < 4; ++i) b.r[i].keys = {{0, v[i]}, {take.duration, v[i]}};
+        take.bones.push_back(std::move(b));
+    }
+    return packed(take);
+}
+}  // namespace
+
+JAGE_TEST(twist, a_helper_at_the_knee_or_elbow_belongs_to_the_bone_that_ends_there) {
+    const auto body = roll_chain();
+    const auto& rig = body.skeleton;
+    constexpr float deg = 57.29578f;
+    const auto bend = [](float angle) { return an::qaxis_angle({1, 0, 0}, angle / 57.29578f); };
+    const auto seat = held_turns({{"thigh_l", bend(-49)}, {"calf_l", bend(98)}, {"foot_l", bend(-49)},
+                                  {"lowerarm_l", an::qaxis_angle({0, 0, 1}, 98 / deg)}, {"hand_l", an::qaxis_angle({0, 1, 0}, 45 / deg)}});
+    const auto clip = packed(an::bake_retargeted(seat, body, body));
+    an::Pose pose = rig.rest;
+    an::sample_to_end(clip, an::bind_clip(clip, rig), 0.2f, pose);
+    JAGE_CHECK(std::fabs(an::qangle(pose[static_cast<std::size_t>(rig.find("calf_l"))].r) * deg - 98) < 0.1f);
+    JAGE_CHECK(body.twists.size() == 12);
+    for (const auto& t : body.twists) {
+        const auto b = static_cast<std::size_t>(rig.find(t.bone));
+        const int owner = rig.parents[b];
+        const Vec3 axis = an::normalize(rig.rest[b].t);
+        const Quat q = pose[b].r;
+        const float swing = an::qangle(an::qmul(q, an::qconj(an::qtwist(q, axis)))) * deg;
+        std::printf("    %s on %s, bend %.3f degrees\n", t.bone.c_str(), t.slot.c_str(), static_cast<double>(swing));
+        JAGE_CHECK(body.bone_of(t.slot) == owner && swing < 1);
+    }
+}
+
+JAGE_TEST(twist, a_hand_roll_is_shared_and_an_authored_helper_keeps_only_its_axial_turn) {
+    const auto body = roll_chain();
+    const auto& rig = body.skeleton;
+    constexpr float deg = 57.29578f;
+    const auto roll = [](float angle) { return an::qaxis_angle({1, 0, 0}, angle / 57.29578f); };
+    const auto check = [&](const an::ClipSource& out, float middle) {
+        an::Pose pose = rig.rest;
+        const auto clip = packed(out);
+        an::sample_to_end(clip, an::bind_clip(clip, rig), 0.2f, pose);
+        for (int i = 1; i <= 3; ++i) {
+            const auto b = static_cast<std::size_t>(rig.find("lowerarm_l_twist_" + std::to_string(i)));
+            const Quat q = pose[b].r;
+            const float expected = i == 2 ? middle : 30 * static_cast<float>(i);
+            std::printf("    helper %d turn %.3f degrees, expected %.1f\n", i, static_cast<double>(an::qangle(q) * deg), static_cast<double>(expected));
+            JAGE_CHECK(an::qangle(an::qmul(q, an::qconj(roll(expected)))) * deg < 0.2f);
+        }
+    };
+    check(an::bake_retargeted(held_turns({{"hand_l", roll(90)}}), body, body), 60);
+    const Quat authored = an::qmul(an::qaxis_angle({0, 1, 0}, 0.6f), roll(35));
+    const auto source = held_turns({{"hand_l", roll(90)}, {"lowerarm_l_twist_2", authored}});
+    check(an::bake_retargeted(source, body, body), 35);
+    an::SolveReport report;
+    check(an::carry_clip(source, body, body, {}, report), 35);
+}
