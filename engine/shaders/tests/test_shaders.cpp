@@ -1751,14 +1751,14 @@ JAGE_TEST(uniformity, every_motion_site_takes_its_current_clip_position_from_its
     const std::map<std::string, std::size_t> expected_out = {
         {"renderer/lit.slang", 2}, {"renderer/ground_splat.slang", 2}, {"renderer/shadergraph.slang", 3}, {"renderer/particles.slang", 1},
         {"renderer/terrain_lit.slang", 1}, {"renderer/terrain_cdlod.slang", 1}, {"renderer/impostor.slang", 1}, {"renderer/hlod.slang", 1},
-        {"renderer/water_common.slang", 1}, {"renderer/water.slang", 1}, {"renderer/skinned_velocity.slang", 2}, {"renderer/sprite.slang", 1}, {"renderer/plain_lit_surface.slang", 1}};
+        {"renderer/water_common.slang", 1}, {"renderer/water.slang", 1}, {"renderer/skinned_velocity.slang", 2}, {"renderer/sprite.slang", 1}, {"renderer/plain_lit_surface.slang", 1}, {"renderer/world_text.slang", 1}};
     const std::map<std::string, std::size_t> expected_ndc = {{"renderer/skybox.slang", 1}};
     // the first argument each file's sites may pass: the interpolated clip_now, the impostor its reconstructed point
     const std::map<std::string, std::set<std::string>> allowed_first = {
         {"renderer/lit.slang", {"i.clip_now"}}, {"renderer/ground_splat.slang", {"i.clip_now"}}, {"renderer/shadergraph.slang", {"i.clip_now", "clip_now"}},
         {"renderer/particles.slang", {"i.clip_now"}}, {"renderer/terrain_lit.slang", {"i.clip_now"}}, {"renderer/terrain_cdlod.slang", {"i.clip_now"}},
         {"renderer/impostor.slang", {"clip"}}, {"renderer/hlod.slang", {"i.clip_now"}}, {"renderer/water_common.slang", {"clip_now"}}, {"renderer/water.slang", {"i.clip_now"}},
-        {"renderer/skinned_velocity.slang", {"i.clip_now"}}, {"renderer/sprite.slang", {"i.clip_now"}}, {"renderer/plain_lit_surface.slang", {"clip_now"}}};
+        {"renderer/skinned_velocity.slang", {"i.clip_now"}}, {"renderer/sprite.slang", {"i.clip_now"}}, {"renderer/plain_lit_surface.slang", {"clip_now"}}, {"renderer/world_text.slang", {"i.now"}}};
     const auto allowed = [&allowed_first](const std::string& file, const std::string& a) {
         const auto row = allowed_first.find(file);
         return row != allowed_first.end() && row->second.count(a) != 0;
