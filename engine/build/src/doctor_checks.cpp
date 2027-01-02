@@ -14,6 +14,7 @@
 #include "jage/assets/http.hpp"
 #include "jage/assets/packages.hpp"
 #include "jage/build/codesign.hpp"
+#include "jage/build/devices.hpp"
 #include "jage/build/engine_parts.hpp"
 #include "jage/build/engine_selection.hpp"
 #include "jage/build/export_install.hpp"
@@ -171,9 +172,13 @@ void check_install(const DoctorScope& s, std::vector<Finding>& out) {
 // exports: the configured feeds, then each platform's runtime, from the engine itself or an export package
 void check_exports(const DoctorScope& s, std::vector<Finding>& out) {
     std::vector<FeedSource> sources;
-    std::string error;
+    std::string error, ignored;
+    PlayerList own;
+    const bool lists_players = own_player_list(own, ignored) && !own.players.empty();
     if (s.offline) out.push_back(make("exports.feeds", Severity::Ok, "no feed read: --offline"));
     else if (!read_feed_sources(s.home, sources, error)) out.push_back(make("exports.feeds", Severity::Error, "the configured feeds do not read", error, "jage export feeds list"));
+    else if (sources.empty() && lists_players)
+        out.push_back(make("exports.feeds", Severity::Ok, "no feed is configured: the release of this engine has the players of other platforms"));
     else if (sources.empty())
         out.push_back(make("exports.feeds", Severity::Warning, "no feed is configured: a platform without the engine's own runtime gets none", s.home, "jage export feeds add <name> <folder or URL>"));
     else {
@@ -183,14 +188,17 @@ void check_exports(const DoctorScope& s, std::vector<Finding>& out) {
     }
     std::vector<PlatformState> rows;
     std::vector<std::string> problems;
-    if (!platform_states(s.home, sources, {}, rows, problems, error)) { out.push_back(make("exports.home", Severity::Error, "the export home does not read", error, "check the folder JAGE_EXPORT_HOME names")); return; }
+    if (!platform_states(s.home, sources, {}, rows, problems, error, android::project_abis(s.project))) { out.push_back(make("exports.home", Severity::Error, "the export home does not read", error, "check the folder JAGE_EXPORT_HOME names")); return; }
     doctor::export_findings(s, !sources.empty(), rows, problems, out);
 }
 
 bool fix_exports(const DoctorScope& s, std::string_view id, std::string& done, std::string& error) {
     const std::string platform(id.substr(id.find('.') + 1));
     InstalledExport x;
-    if (!install_export_from_feeds(s.home, platform, {}, x, error)) return false;
+    std::vector<InstalledExport> own;
+    bool listed = false;
+    if (install_listed_players(s.home, platform, android::project_abis(s.project), own, listed, error)) x = own.back();
+    else if (listed || !install_export_from_feeds(s.home, platform, {}, x, error)) return false;
     done = "installed the export package " + x.manifest.platform + " " + x.manifest.engine_version + "+" + x.manifest.engine_commit + " in " + x.folder;
     return true;
 }
@@ -560,7 +568,8 @@ void export_findings(const DoctorScope& s, bool feeds_configured, const std::vec
             if (why.empty() && !mismatches.empty()) why = std::to_string(mismatches.size()) + " files differ, the first " + mismatches.front();
             if (!verified || !mismatches.empty()) out.push_back(make(id, Severity::Error, "the installed export package does not verify", why, install, feeds_configured));
             else out.push_back(make(id, Severity::Ok, "export package " + x.manifest.engine_version + "+" + x.manifest.engine_commit + ", class " + x.manifest.access, x.folder));
-        } else if (r.state == "available") out.push_back(make(id, Severity::Warning, "not installed: the feed " + r.feed + " offers it", r.file, install, true));
+        } else if (r.listed) out.push_back(make(id, Severity::Warning, "not installed: " + r.feed + " has it, " + download_size(r.size), r.file, install, !s.offline));
+        else if (r.state == "available") out.push_back(make(id, Severity::Warning, "not installed: the feed " + r.feed + " offers it", r.file, install, true));
         else if (r.state == "needs-licence")
             out.push_back(make(id, Severity::Warning, "the feed " + r.feed + " offers it to licensed accounts", r.detail, "ask the engine's vendor for the licensed class, then " + install));
         else out.push_back(make(id, Severity::Warning, "no runtime: neither the engine's own nor an export package, and no configured feed offers one", r.detail,

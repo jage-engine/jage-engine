@@ -9,6 +9,7 @@
 #include "json_members.hpp"
 #include "package_internal.hpp"
 #include "jage/assets/http.hpp"
+#include "jage/build/engine_parts.hpp"
 #include "jage/build/feed.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/sha256.hpp"
@@ -251,21 +252,16 @@ Download::~Download() {
     if (!file.empty()) (void)platform::remove_file(file);
 }
 
-bool fetch_file(std::string_view home, const FeedSource& s, const std::string& access, const std::string& name, std::uint64_t size, const std::string& sha256, Download& out, std::string& error,
-                ProgressSink* progress, bool* needs_access) {
-    if (needs_access != nullptr) *needs_access = false;
+// the download itself: one process fetches a file, another that needs it waits for it; false with an empty `error` when the server's answer, in `r`, says why
+static bool fetch_to_home(std::string_view home, const std::string& url, const std::string& name, std::uint64_t size, const std::string& sha256, http::DownloadOptions o, Download& out,
+                          http::DownloadResult& r, std::string& error, ProgressSink* progress) {
+    error.clear();
     if (!detail::private_home(home, error)) return false;
-    const std::string folder = platform::join(detail::package_home(home), "downloads"), step = "download " + name, path = "/v1/packages/" + access + "/" + name;
+    const std::string folder = platform::join(detail::package_home(home), "downloads"), step = "download " + name;
     const std::string target = platform::join(folder, std::string(kFeedDownload) + sha256.substr(0, 16) + "-" + name);
     if (!platform::create_private_directories(folder)) { error = "cannot create " + folder; return false; }
     sweep_downloads(folder);
-    http::DownloadOptions o;
     if (!report_progress(progress, step, 0, size, error)) return false;
-    if (!request_access(s, o.bearer, o.tls_pin, error)) {
-        if (std::string ignored; needs_access != nullptr) *needs_access = o.bearer.empty() && check_feed_url(s.location, ignored);
-        return false;
-    }
-    // one process fetches a file, another that needs it waits for it
     for (bool busy = false; !out.lock.acquire(target + ".lock", &busy);) {
         if (!busy) { error = "cannot lock " + target + ".lock"; return false; }
         if (!report_progress(progress, step, 0, size, error)) return false;
@@ -278,11 +274,10 @@ bool fetch_file(std::string_view home, const FeedSource& s, const std::string& a
     o.progress = [&](std::uint64_t done, std::uint64_t) {
         if (progress != nullptr && !stop.load() && !progress->report(step, done, size)) stop.store(true);
     };
-    http::DownloadResult r;
     std::uint64_t had = 0;
     // a cut connection continues where it ended while each try brings bytes
     for (int i = 0; i < kDownloadTries; ++i) {
-        const bool ok = http::download(s.location + path, target, o, r);
+        const bool ok = http::download(url, target, o, r);
         if (stop.load()) {
             if (ok) out.file = target;
             error = std::string(kProgressStopped);
@@ -294,12 +289,40 @@ bool fetch_file(std::string_view home, const FeedSource& s, const std::string& a
         if (r.tls_failed || r.wrong_bytes || (r.status != 200 && r.status != 206) || has <= had) break;
         had = has;
     }
+    return false;
+}
+
+bool fetch_file(std::string_view home, const FeedSource& s, const std::string& access, const std::string& name, std::uint64_t size, const std::string& sha256, Download& out, std::string& error,
+                ProgressSink* progress, bool* needs_access) {
+    if (needs_access != nullptr) *needs_access = false;
+    const std::string path = "/v1/packages/" + access + "/" + name;
+    http::DownloadOptions o;
+    if (!request_access(s, o.bearer, o.tls_pin, error)) {
+        if (std::string ignored; needs_access != nullptr) *needs_access = o.bearer.empty() && check_feed_url(s.location, ignored);
+        return false;
+    }
+    http::DownloadResult r;
+    if (fetch_to_home(home, s.location + path, name, size, sha256, o, out, r, error, progress)) return true;
+    if (!error.empty()) return false;
     if (needs_access != nullptr) *needs_access = r.status == 401 || r.status == 403;
     if (r.tls_failed) error = untrusted_certificate(s, o.tls_pin);
     else if (r.wrong_bytes) error = "the feed service " + s.location + " sent " + name + " with another size or SHA-256 than its index names";
     else if (r.status == 0) error = "the feed service " + s.location + " does not answer";
     else if (r.status != 200 && r.status != 206) error = status_refusal(s, path, r.status);
     else error = r.error;
+    return false;
+}
+
+bool fetch_player(std::string_view home, const PlayerList& list, const ListedPlayer& p, Download& out, std::string& error, ProgressSink* progress) {
+    const std::string url = list.address + p.file;
+    http::DownloadResult r;
+    if (fetch_to_home(home, url, p.file, p.size, p.sha256, {}, out, r, error, progress)) return true;
+    if (!error.empty()) return false;
+    std::string why = r.wrong_bytes ? "the file there has another size or SHA-256 than this engine's list names"
+                    : r.tls_failed  ? "the certificate of the server is not one this computer trusts"
+                    : r.status == 0 ? "the server does not answer"
+                    : r.status != 200 && r.status != 206 ? "the server answers with " + std::to_string(r.status) : r.error;
+    error = player_purpose(p) + " (" + download_size(p.size) + ") did not load: " + why + ". Load " + url + " in a browser, on another computer if this one has no network, then install the file with jage export install --from <file>";
     return false;
 }
 

@@ -4118,8 +4118,10 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 bool installed = false;
                 const std::string engine_error = error;
                 const std::string pkg_key = o.platform + "-" + abi;
-                if (!installed_runtime({}, pkg_key, package, installed, error)) {
+                std::string why;
+                if (!installed_runtime({}, pkg_key, package, installed, error) && (installed || !core::fetch_engine_part(pkg_key, why) || !installed_runtime({}, pkg_key, package, installed, error))) {
                     if (installed) return false;
+                    if (!why.empty()) { error = why; return false; }
                     // a single-ABI build may still take an unsuffixed export package whose runtime.json matches this ABI
                     if (want_abis.size() == 1 && installed_runtime({}, o.platform, package, installed, error)) {
                         Value pkg_rt;
@@ -4139,7 +4141,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 export_pkgs.emplace_back(Object{{"platform", Value(package.manifest.platform)}, {"engine", Value(package.manifest.engine_version + "+" + package.manifest.engine_commit)},
                                                 {"class", Value(package.manifest.access)}, {"signing", Value(package.signing)}, {"folder", Value(package.folder)}});
                 result.report_lines.push_back("  runtime from the export package " + package.manifest.platform + " " + package.manifest.engine_version + "+" + package.manifest.engine_commit + " (" +
-                                              package.manifest.access + ", " + package.signing + " signed) in " + package.folder);
+                                              package.manifest.access + ", " + vouched_by(package.signing) + ") in " + package.folder);
             }
             if (export_pkgs.size() == 1) result.report.emplace_back("export_package", std::move(export_pkgs[0]));
             else if (export_pkgs.size() > 1) result.report.emplace_back("export_packages", Value(std::move(export_pkgs)));
@@ -4152,6 +4154,9 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 if (error.starts_with("several")) return false;
                 const std::string engine_error = error;
                 exported = installed_runtime({}, o.platform, package, installed, error);
+                // a release brings the players of devices, none for the simulator
+                const bool released = o.platform != host_platform() && (variant.empty() || variant == "iphoneos");
+                if (!exported && !installed && released && core::fetch_engine_part(o.platform, why)) exported = installed_runtime({}, o.platform, package, installed, error);
                 if (!exported && installed) return false;
                 // else this system's own runtime, a part of the engine
                 if (!exported && !(o.platform == host_platform() && core::fetch_engine_part(kPartPlayer, why) && find_runtime(engine_root_directory(), o.platform, variant, found, error))) {
@@ -4165,7 +4170,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 result.report.emplace_back("export_package", Value(Object{{"platform", Value(package.manifest.platform)}, {"engine", Value(package.manifest.engine_version + "+" + package.manifest.engine_commit)},
                                                                           {"class", Value(package.manifest.access)}, {"signing", Value(package.signing)}, {"folder", Value(package.folder)}}));
                 result.report_lines.push_back("  runtime from the export package " + package.manifest.platform + " " + package.manifest.engine_version + "+" + package.manifest.engine_commit + " (" +
-                                              package.manifest.access + ", " + package.signing + " signed) in " + package.folder);
+                                              package.manifest.access + ", " + vouched_by(package.signing) + ") in " + package.folder);
             }
             named_runtimes.push_back(std::move(found));
         }

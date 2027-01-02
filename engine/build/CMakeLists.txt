@@ -15,7 +15,7 @@ target_link_libraries(jage_build_keys INTERFACE
     $<IF:$<BOOL:$<TARGET_PROPERTY:JAGE_NO_BUILD_TREE>>,jage_build_keys_shipped,jage_build_keys_default>)
 # jage::packages: export and engine packages, the feeds a user reads, the access file and the engine update, without the builder (manual 28, "Export packages");
 # jage, the editor and other tools link it, a player the manifest and package pins
-add_library(jage_packages_obj OBJECT src/zip.cpp src/package_manifest.cpp src/engine_name.cpp src/export_package.cpp src/engine_package.cpp src/engine_parts.cpp src/part_fetch.cpp src/feed_client.cpp src/engine_update.cpp)
+add_library(jage_packages_obj OBJECT src/zip.cpp src/package_manifest.cpp src/engine_name.cpp src/export_package.cpp src/player_list.cpp src/engine_package.cpp src/engine_parts.cpp src/part_fetch.cpp src/feed_client.cpp src/engine_update.cpp)
 target_sources(jage_packages_obj PRIVATE src/module_pins.cpp)
 target_include_directories(jage_packages_obj PUBLIC include)
 target_link_libraries(jage_packages_obj PUBLIC jage::core jage::platform jage::assets PRIVATE jage::codesign jage::jobs)
@@ -90,7 +90,7 @@ jage_apply_warnings(jage_build)
 # package manager (manual 45), jage doctor, the platform modules' checks and their tool home (manual 28, "Platform modules"), the device lists and launchers ("Devices and Build & Run"); jage and the editor link it, a player never
 jage_third_party_notice(NAME "butler" VERSION "15.32.0" LICENSE MIT URL "https://github.com/itchio/butler/releases/tag/v15.32.0"
     USE "External itch.io publishing tool" FILES "${JAGE_ROOT}/engine/build/butler-LICENSE.txt" ENGINE_ONLY)
-add_library(jage_export_feed STATIC src/publish_itch.cpp src/export_commands.cpp src/engine_commands.cpp src/engine_app.cpp src/part_commands.cpp src/export_install.cpp src/feed_service.cpp src/feed_commands.cpp
+add_library(jage_export_feed STATIC src/publish_itch.cpp src/export_commands.cpp src/engine_commands.cpp src/engine_app.cpp src/part_commands.cpp src/export_install.cpp src/player_fetch.cpp src/feed_service.cpp src/feed_commands.cpp
     src/package_resolve.cpp src/package_archive.cpp src/package_store.cpp src/package_feed.cpp src/package_git.cpp src/package_commands.cpp src/doctor_checks.cpp src/doctor_commands.cpp
     src/modules/apple_module.cpp src/modules/android_module.cpp src/modules/native_module.cpp src/tool_home.cpp src/module_commands.cpp
     src/modules/android_deploy.cpp src/modules/ios_devices.cpp src/device_cli.cpp)

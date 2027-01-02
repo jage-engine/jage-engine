@@ -10,6 +10,7 @@
 #include "package_internal.hpp"
 #include "runtime_files.hpp"
 #include "jage/build/build.hpp"
+#include "jage/build/devices.hpp"
 #include "jage/build/export_install.hpp"
 #include "jage/build/exporter_plugin.h"
 #include "jage/build/feed.hpp"
@@ -44,7 +45,8 @@ bool version_below(std::string_view a, std::string_view b) {
 
 bool check_archive(std::vector<std::uint8_t> bytes, std::string_view archive, std::string_view key_file, std::string_view home, std::shared_ptr<ZipTree>& tree, InstalledExport& out,
                    std::vector<std::string>& mismatches, std::string& error) {
-    if (!detail::open_package_bytes(std::move(bytes), archive, key_file, home, tree, out.manifest, out.signing, mismatches, error)) return false;
+    PlayerList own;
+    if (!own_player_list(own, error) || !detail::open_package_bytes(std::move(bytes), archive, key_file, home, tree, out.manifest, out.signing, mismatches, error, &own)) return false;
     return export_installs_here(out.manifest, error);
 }
 
@@ -158,7 +160,16 @@ bool pack_export(const ExportPackOptions& o, ExportPackResult& out, std::string&
     if (m.hosts.empty()) { error = "no desktop system builds " + m.display_name + " clients with this runtime"; return false; }
     if (o.exporter.empty()) m.tools = exporter->host_tools(rt);
     SigningKey key;
-    if (!detail::package_signing_key(o.access, o.signing_key, key, out.signing, error)) return false;
+    std::string in_place_of_signature;
+    if (!o.listed.empty()) {
+        if (!o.feed.empty() || o.access != "public" || !o.compatible.empty() || !o.engine_version.empty() || o.address.empty()) {
+            error = "a player for this engine's list is of class public, states no range, goes to --out <file> and needs --address <the folder its release is loaded from>";
+            return false;
+        }
+        if (m.engine_commit != engine_commit_name()) { error = "the runtime at " + runtime + " is of engine commit " + m.engine_commit + ", and this engine is " + engine_full_name() + ": its list names its own players alone"; return false; }
+        in_place_of_signature = detail::listed_signature_text();
+        out.signing = kSigningListed;
+    } else if (!detail::package_signing_key(o.access, o.signing_key, key, out.signing, error)) return false;
     // the files: the runtime folder below runtime/ and the plug-in's modules, in byte order of the whole path, which a folder walk does not give
     std::vector<std::string> rels;
     if (!detail::walk_files(runtime, false, rels, error)) return false;
@@ -178,7 +189,9 @@ bool pack_export(const ExportPackOptions& o, ExportPackResult& out, std::string&
     const std::string name = detail::feed_file_name(m);
     const std::string archive = o.feed.empty() ? platform::normalize_as_used(o.out) : platform::join(platform::normalize_as_used(o.feed), name);
     if (!o.feed.empty() && !detail::check_feed_class(platform::normalize_as_used(o.feed), m.access, key, error)) return false;
-    if (!detail::write_package(m, std::move(sources), key, archive, out, error)) return false;
+    if (!detail::write_package(m, std::move(sources), key, archive, out, error, in_place_of_signature)) return false;
+    if (!o.listed.empty())
+        return add_to_player_list(platform::normalize_as_used(o.listed), ListedPlayer{m.platform, base_platform, rt_abi, m.display_name, std::string(platform::file_name(archive)), out.sha256, out.manifest_sha256, out.size}, o.address, error);
     if (o.feed.empty()) return true;
     FeedEntry added;
     out.pruned = FeedPruned{};
@@ -398,7 +411,7 @@ bool install_export_from_feeds(std::string_view home, std::string_view platform,
 }
 
 bool platform_states(std::string_view home, const std::vector<FeedSource>& sources, std::span<const std::string> key_files, std::vector<PlatformState>& out,
-                     std::vector<std::string>& problems, std::string& error) {
+                     std::vector<std::string>& problems, std::string& error, std::span<const std::string> abis) {
     out.clear();
     problems.clear();
     (void)check_key_files(key_files, problems);
@@ -424,6 +437,30 @@ bool platform_states(std::string_view home, const std::vector<FeedSource>& sourc
         r.state = "installed";
         r.access = x.manifest.access;
         r.detail = x.folder;
+    }
+    // what the release of this engine holds needs no feed
+    PlayerList own;
+    if (std::string why; !own_player_list(own, why)) problems.push_back(why);
+    const std::vector<std::string> usual = abis.empty() ? android::project_abis({}) : std::vector<std::string>{};
+    const std::span<const std::string> wanted = abis.empty() ? std::span<const std::string>(usual) : abis;
+    std::set<std::string> offered;
+    for (const ListedPlayer& p : own.players) offered.insert(p.platform);
+    for (const std::string& name : offered) {
+        // one row for a platform with several ABIs: installed when the project finds each of its players
+        PlatformState& r = row(name);
+        if (r.state == "installed") continue;
+        r.state = "installed";
+        r.access = "public";
+        for (const ListedPlayer* p : listed_players(own, name, wanted)) {
+            if (r.display_name.empty()) r.display_name = p->display_name;
+            if (const auto there = rows.find(p->name); p->name != name && there != rows.end() && there->second.state == "installed") { r.detail = there->second.detail; continue; }
+            if (!r.listed) r.file = p->file;
+            r.state = "available";
+            r.feed = "the release of JAGE " + own.version;
+            r.size += p->size;
+            r.listed = true;
+        }
+        if (r.listed) r.detail.clear();
     }
     std::vector<PlatformState> class_rows;
     for (const FeedSource& s : sources) {
