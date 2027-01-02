@@ -243,6 +243,50 @@ JAGE_TEST(project_window, tree_and_list_are_in_natural_order_and_the_sort_is_kep
     JAGE_CHECK(ed::asset_index(e.s).rebuilds() == built);
 }
 
+JAGE_TEST(project_window, a_narrow_list_keeps_the_file_name_beside_the_details) {
+    Editor e("pw-narrow", {"art/a.json", "ui/b.json"});
+    if (!e.ok) { JAGE_CHECK(false); return; }
+    constexpr const char* file = "Sweet Flower.png";
+    jage::assets::Image img;
+    img.width = img.height = 1;
+    img.pixels = {244, 179, 72, 255};
+    JAGE_CHECK(p::write_file(p::join(e.dir.path(), "assets/Sweet Flower.png"), jage::assets::encode_png(img)));
+    e.app.set_size(1280, 800);
+    JAGE_CHECK(e.s.run("asset.scan").ok);
+    e.frames(2);
+    e.press(e.row("data-asset", file));
+    JAGE_CHECK(e.s.run("window.show", obj({{"panel", j::Value("build")}})).ok);
+    e.frames(3);
+    e.still("narrow");
+    auto* body = e.find("assets-body");
+    auto* detail = e.find("assets-detail");
+    auto* head = e.find("assets-columns");
+    if (!body || !detail || !head) { JAGE_CHECK(false); return; }
+    const auto check = [&](int width, std::size_t visible) {
+        body->set_inline_property("width", std::to_string(width) + "px");
+        e.frames(2);
+        auto* row = e.row("data-asset", file);
+        if (!row) { JAGE_CHECK(false); return; }
+        std::printf("    body %.0f list %.0f name %.0f\n", static_cast<double>(body->box().world.width), static_cast<double>(head->box().world.width), static_cast<double>(row->child(2)->box().world.width));
+        JAGE_CHECK(row->child(2)->text() == file && row->child(2)->box().world.width >= 120);
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto& column = *head->child(i);
+            JAGE_CHECK((column.style().display != ui::Display::None) == (i < visible));
+            if (i > 0) JAGE_CHECK((row->child(i + 4)->style().display != ui::Display::None) == (i < visible));
+            if (i >= visible) continue;
+            const auto r = column.box().world;
+            JAGE_CHECK(r.x + r.width <= detail->box().world.x);
+            if (i > 0) JAGE_CHECK(std::abs(r.x - row->child(i + 4)->box().world.x) < 1);
+        }
+    };
+    check(960, 4);
+    check(890, 3);
+    check(800, 2);
+    check(730, 1);
+    check(615, 1);
+    check(960, 4);
+}
+
 // A script another program puts below source/ comes into the open Scripts folder while nobody touches the editor.
 JAGE_TEST(project_window, a_script_another_program_adds_comes_into_the_open_folder) {
     Editor e("foreign-script");

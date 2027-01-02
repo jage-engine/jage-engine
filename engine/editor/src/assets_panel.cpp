@@ -165,7 +165,10 @@ public:
         build_tree(s, body);
         build_splitter(s, body);
         ui::Element& content = add_child(body, "VisualElement", "", "jage-browser__content jage-grow");
-        if (!view_.thumbnails) build_columns(s, content);
+        if (!view_.thumbnails) {
+            body.add_class("jage-browser--list");
+            build_columns(s, content);
+        }
         build_list(s, content);
         const auto record = shown_record(*db);
         detail_ = record;
@@ -728,6 +731,16 @@ private:
     // ---- the folder's content ----
     void build_columns(Session& s, ui::Element& content) {
         ui::Element& head = add_child(content, "VisualElement", "assets-columns", "jage-columns");
+        head.on_geometry_changed = [&content](ui::Element& row, const ui::Rect&, const ui::Rect& now) {
+            float left = now.width - content.style().min_width.value;
+            const auto fit = [&](std::size_t i, const char* hidden) {
+                left -= row.child(i)->style().width.value;
+                content.toggle_class(hidden, left < 0);
+            };
+            fit(1, "jage-hide-type");
+            fit(2, "jage-hide-date");
+            fit(3, "jage-hide-size");
+        };
         struct Column { AssetSort sort; const char* name; const char* label; const char* classes; };
         static constexpr Column kColumns[] = {{AssetSort::Name, "assets-sort-name", "Name", "jage-column jage-grow"}, {AssetSort::Type, "assets-sort-type", "Type", "jage-column jage-col-type"},
                                               {AssetSort::Date, "assets-sort-date", "Changed", "jage-column jage-col-date"}, {AssetSort::Size, "assets-sort-size", "Size", "jage-column jage-col-size"}};

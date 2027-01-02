@@ -74,6 +74,8 @@ The detail of a model also holds **Model import settings**: **Faces**, **Normals
 > [!TIP]
 > Use the search field at the top of the Project panel to find an asset in a large project. It takes several words, and `t:model` or `t:texture` keeps one type. The refresh button rescans the `assets` folder at once.
 
+When you select a file, its details open on the right. If only the names fit in the list, drag the divider beside the folders to the left to see more columns.
+
 ## Step 4: Know what happens to the materials
 
 JAGE turns each glTF or FBX material into a Lit material with physically based values:

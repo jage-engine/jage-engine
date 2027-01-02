@@ -549,6 +549,11 @@
 .jage-col-type { width: var(--w-col-type); flex-shrink: 0; }
 .jage-col-date { width: var(--w-col-date); flex-shrink: 0; }
 .jage-col-size { width: var(--w-col-size); flex-shrink: 0; }
+.jage-browser--list .jage-browser__content { min-width: var(--w-label); overflow: hidden; }
+.jage-browser--list .jage-folders, .jage-browser--list .jage-browser__detail { flex-shrink: 1; }
+.jage-browser__list .jage-row__name { min-width: var(--w-label-min); }
+.jage-browser__list .jage-row__state { flex-shrink: 1; }
+.jage-hide-type .jage-col-type, .jage-hide-date .jage-col-date, .jage-hide-size .jage-col-size { display: none; }
 .jage-rename { min-height: var(--ctl-h); margin: var(--space-0); min-width: 0px; }
 .jage-cell__rename { width: 100%; }
 .jage-row__state { max-width: var(--w-state); color: var(--warning); font-size: var(--type-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: var(--space-4); flex-shrink: 0; }
