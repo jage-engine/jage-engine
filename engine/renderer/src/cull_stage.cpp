@@ -2041,7 +2041,7 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         c.casters_dirty = false;
     } else if (c.seats_dirty) {
         c.group_casters.resize(static_cast<std::size_t>(groups) * cull::kGroupLevels, 0u);
-        c.group_marks.each([&](std::uint32_t g) { std::fill_n(c.group_casters.begin() + static_cast<std::ptrdiff_t>(g) * cull::kGroupLevels, cull::kGroupLevels, 0u); });
+        c.group_marks.each([&](std::uint32_t g) { std::fill_n(c.group_casters.data() + std::size_t{g} * cull::kGroupLevels, cull::kGroupLevels, 0u); });
         c.seat_marks.each([&](std::uint32_t s) { if (s < slots) count(s); });
     }
     if (std::exchange(c.seats_dirty, false)) { c.group_marks.none(); c.seat_marks.none(); }
